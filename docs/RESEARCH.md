@@ -1,0 +1,2 @@
+# Research
+Pillow for decode/EXIF/filter; verify exact release and transitive licenses before release. FastAPI/Pydantic boundary only; engine depends only on Pillow. Preserve alpha. Opaque white ambiguous: no background removal until explicit segmentation/user action. Byte/pixel caps plus Pillow bomb warning. Median filter off by default to protect narrow detail. Python 3.12 target; host is 3.11.7. Research needed: segmentation/topology corpus, polygon offsets/satin limits, DST semantics with independent tools and sew-outs. ML after deterministic baseline.

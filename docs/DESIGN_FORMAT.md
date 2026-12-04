@@ -1,0 +1,2 @@
+# STAI format
+Planned, not implemented: versioned ZIP containing manifest.json/design.json plus optional allowed source and preview. Store schema version, mm units, centered origin/+Y up, hoop, palette, stable object IDs, outer rings and holes, source/derived geometry separately, strategy/settings, needle paths, ordering, jumps/trims/color changes, provenance and validation. Finite coordinates and machine bounds validated. Unknown optional fields round-trip; unsupported major version fails. Safe archive paths/size caps, canonical serialization and migrations required.

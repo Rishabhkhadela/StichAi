@@ -1,0 +1,2 @@
+# API specification
+Implemented: GET /health returns status/service/version. Planned: POST /v1/uploads bounded multipart -> asset metadata; POST /v1/digitizations -> async job; GET /v1/jobs/{id}; GET/PATCH /v1/designs/{id} versioned; GET design preview; POST design exports (DST first); GET export status/link. Later projects/accounts. Pydantic validation, auth/tenant scope, request IDs, consistent errors, pagination, idempotency and temporary download links. No other routes exist today.

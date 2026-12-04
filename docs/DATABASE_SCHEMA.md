@@ -1,0 +1,2 @@
+# Database schema
+No DB implemented. Proposed PostgreSQL: users; organizations/memberships; projects; assets (key, mime, size, dimensions, hash, validation); designs; design_revisions (STAI JSON/version/author); digitization_jobs (state/progress/error/engine settings); exports (format/state/key/report/expiry); usage_events/subscriptions. Tenant FKs and RLS. Large data in object storage. Establish retention/deletion/audit before launch. Proposal only.
