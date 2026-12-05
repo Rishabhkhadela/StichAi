@@ -37,6 +37,8 @@ def load_image(source:bytes|bytearray|str|Path|BinaryIO,config:PreprocessConfig|
             if cfg.denoise_radius: rgba=rgba.filter(ImageFilter.MedianFilter(2*cfg.denoise_radius+1))
             return PreprocessResult(rgba,fmt,original,rgba.size,transparent,orientation not in (0,1),cfg.background_mode,cfg.denoise_radius)
     except ImageValidationError: raise
+    except Image.DecompressionBombError as e:
+        raise ImageValidationError(f"image exceeds Pillow decompression safety limit: {e}") from e
     except (UnidentifiedImageError,OSError,SyntaxError,ValueError,Warning) as e: raise ImageValidationError(f"invalid or corrupt image: {e}") from e
 class ImagePreprocessor:
     def __init__(self,config:PreprocessConfig|None=None): self.config=config or PreprocessConfig()

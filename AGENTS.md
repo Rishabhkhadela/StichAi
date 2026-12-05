@@ -1,7 +1,13 @@
 # StitchAI instructions
-- Own deterministic embroidery engine; never use another engine/paid digitizing API. AI suggests strategies, deterministic geometry emits paths.
-- Engine independent from FastAPI/frontend. Units mm, centered origin, +Y up; preserve holes/topology.
-- No fake outputs or claims of unimplemented work. No production claim without physical sew-outs.
-- Keep secrets out; no GitHub push without owner approval. Review dependency licenses.
-- Windows PowerShell compatible; Python 3.12 target. Test each implemented algorithm. No ML before deterministic baseline.
-- Update docs/TASKS.md truthfully. Phase 1 only preprocessing, package, health, tests. No frontend, billing, DB, ML or DST encoder.
+
+- Build the proprietary deterministic embroidery engine. Never use another embroidery engine or paid digitizing API as its core.
+- AI may recommend stitch strategies; deterministic geometry generates needle paths.
+- Keep the engine independent of FastAPI and the frontend.
+- Geometry uses millimeters, centered origin, positive Y up; preserve polygon holes and topology.
+- Never emit fake outputs or claim planned features work. Never claim production readiness without physical sew-outs.
+- Keep secrets out of source control. Do not push to GitHub without explicit owner approval.
+- Review and record third-party licenses before introducing dependencies.
+- Maintain Windows PowerShell compatibility. Python 3.12 is the target; Python 3.11.7 is acceptable for development, but 3.12 compatibility remains unverified.
+- Unit-test every implemented algorithm. Do not train ML before a deterministic baseline exists.
+- Keep docs/TASKS.md truthful and distinguish implemented from planned features.
+- Current implemented scope: image preprocessing, deterministic raster color segmentation, a segmentation CLI and debug artifact generation. Stitch geometry, frontend, billing, persistence, ML, STAI editing, preview, and machine encoders remain planned.

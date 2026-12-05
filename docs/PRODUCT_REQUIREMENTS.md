@@ -1,2 +1,9 @@
 # Product requirements
-Commercial AI-first digitizing SaaS for hobbyists and professional shops, using our own engine, no paid digitizing services. Import PNG/JPG; inspect/edit colors, shapes, contours and regions; choose stitch strategy/settings; sequence; preview; revise STAI; export machine files. Planned stitches: running, satin, tatami, underlay; density, angle, pull compensation, jumps, trims, color changes. DST first, PES/EXP/JEF later. SaaS includes accounts, projects, jobs, storage and billing. AI recommends only; deterministic algorithms generate paths. Acceptance requires bounded input, editable topology-preserving design, valid constrained paths, accurate preview, independent export validation and physical sew-outs. Implemented Phase 1: intake/preprocessing, health and tests. Everything else planned.
+
+StitchAI is planned as a commercial AI-first digitizing SaaS for hobbyists and professional embroidery shops. Raster logos should become editable, accurate, machine-valid stitch designs through an in-house engine; no Wilcom dependency or paid digitizing service is part of the design.
+
+Planned user workflow: import PNG/JPEG; inspect and edit colors, shapes, contours and regions; choose running, satin, tatami and underlay strategies; set density, angle and pull compensation; sequence objects and travel; preview stitches; revise an editable STAI document; export DST first, with PES/EXP/JEF later. Projects, background jobs, storage, collaboration and billing are later platform work.
+
+The engine preserves topology and treats AI as a strategy recommender. Deterministic geometry creates needle paths. Acceptance for each algorithm requires tests, explicit warnings and traceable exclusions. Machine export requires independent validation and physical sew-outs before production claims.
+
+Implemented: bounded PNG/JPEG preprocessing and deterministic color segmentation, including Lab, seeded K-means, binary masks, connected regions and hole counts. Vector contours, stitch generation, STAI, preview, exports, UI, persistence and ML remain planned.

@@ -32,3 +32,10 @@ def test_synthetic_files_load_from_dataset():
     root = Path(__file__).resolve().parents[1] / "datasets" / "synthetic"
     assert load_image(root / "synthetic_logo_transparent.png").had_transparency
     assert load_image(root / "synthetic_logo.jpg").format.value == "JPEG"
+
+def test_pillow_decompression_bomb_is_normalized(monkeypatch):
+    from PIL import Image as PillowImage
+    monkeypatch.setattr(PillowImage, "MAX_IMAGE_PIXELS", 100)
+    payload = make("PNG", size=(20, 20), mode="RGB", color=(2, 3, 4))
+    with pytest.raises(ImageValidationError, match="decompression safety limit"):
+        load_image(payload)

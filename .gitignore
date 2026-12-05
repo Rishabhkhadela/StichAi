@@ -13,3 +13,22 @@ build/
 !.env.example
 .DS_Store
 Thumbs.db
+
+# Local diagnostics and sensitive local material
+/outputs/
+/secrets/
+/credentials/
+*.pem
+*.key
+*.p12
+*-service-account*.json
+
+
+env/
+credentials.*
+secrets.*
+*_credentials.json
+*_secrets.json
+*.pfx
+*.token
+*.secret
