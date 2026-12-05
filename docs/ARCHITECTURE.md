@@ -2,20 +2,32 @@
 
 ## Monorepo modules
 
-- apps/web: planned Next.js, TypeScript, Tailwind and shadcn user interface.
-- services/api: FastAPI health route implemented; product routes planned.
-- packages/embroidery-engine: framework-independent Pillow preprocessing and NumPy color segmentation implemented; stitch geometry planned.
-- packages/shared-schemas: health transport schema implemented; product schemas planned.
-- infrastructure: planned PostgreSQL/Supabase, object storage, Redis/Celery and deployment.
-- datasets/synthetic: non-customer synthetic logo fixtures.
-- docs and tests: product specifications and regression suite.
+- `apps/web`: planned Next.js, TypeScript, Tailwind and shadcn user interface.
+- `services/api`: FastAPI health route implemented; product routes planned.
+- `packages/embroidery-engine`: framework-independent PNG/JPEG preprocessing, deterministic color segmentation, pixel-boundary vectorization, geometry analysis, and local CLI tools implemented.
+- `packages/shared-schemas`: health transport schema implemented; product schemas planned.
+- `infrastructure`: planned PostgreSQL/Supabase, object storage, Redis/Celery and deployment.
+- `datasets/synthetic`: deterministic non-customer raster fixtures for Phases 1–3.
+- `docs` and `tests`: product specifications, audits, and regression suite.
 
-## Boundaries and flow
+## Data flow
 
-Raster flow: upload -> signature/decode and limits -> EXIF/RGBA normalization -> alpha foreground -> exact palette or seeded Lab K-means -> perceptual merge -> binary masks -> connected regions and hole accounting -> CLI debug artifacts (implemented) -> user review (planned) -> deterministic stitch planning (planned) -> preview/export (planned).
+Raster flow: upload/read -> signature and decoder validation -> EXIF/RGBA normalization -> alpha foreground -> exact colors or seeded Lab K-means -> configured CIE76 merging -> mutually exclusive color masks -> 8-connected regions / 4-connected background holes -> exact pixel-cell boundary tracing -> valid Polygon/MultiPolygon -> centered millimeter coordinates with positive Y up -> metrics, skeleton widths, advisory quality warnings -> SVG/debug reports.
 
-The engine has no FastAPI, database, cloud SDK or frontend dependency. Shared schemas are transport-only. Image coordinates remain pixels in this phase; future geometry maps pixels explicitly to millimeters, centers bounds and flips raster Y to positive-up. Polygon outer rings and holes must survive future operations. AI may suggest settings but cannot bypass deterministic path generation.
+Phase 3 contours are traced by project-owned directed grid-edge traversal. Shapely/GEOS supplies planar validity checks, optional repair when self-touching grid contours arise, topology-preserving Douglas–Peucker simplification, and spatial measurements. The source masks remain the raster reference. Repairs and simplification decisions are recorded; simplification is disabled by default. Local width values come from project-owned Euclidean distance-transform and Zhang–Suen algorithms and are marked approximate.
+
+The quality layer estimates possible compression artifacts, narrow details, and regions needing review. It never filters or merges source regions. The vectorization CLI defaults to zero CIE76 color merging so nearby exact colors remain separate.
+
+## Boundaries and dependencies
+
+The engine has no FastAPI, database, cloud SDK, or frontend dependency. Pillow and NumPy handle raster operations; Shapely is the declared planar-geometry dependency and uses GEOS. Review and include relevant third-party notices when distributing the package. See `docs/THIRD_PARTY_NOTICES.md`.
+
+Geometry stays in pixel coordinates until an explicit `CoordinateTransform` maps pixel-cell boundaries to millimeters. Artwork bounds or canvas bounds are centered at the origin; physical Y points upward. The default 1 mm per pixel is an uncalibrated fallback when no target dimension is provided.
+
+## Complexity and limitations
+
+The vectorizer enforces image pixel, region, total boundary-edge, and vertex limits. It supports up to 1,000 regions by default because hierarchy and quality diagnostics compare regions pairwise. Inputs beyond limits fail with structured complexity errors. Width estimates, JPEG suspicion scores, and SVG previews are engineering diagnostics, not stitchability or machine-ready results. Physical sew-out, thread/material calibration, and machine-specific validation remain unimplemented.
 
 ## Implemented versus planned
 
-Preprocessing, segmentation, engine models, synthetic fixtures, CLI/debug artifact writer, tests and health endpoint exist. SaaS accounts, jobs, storage, database, UI and embroidery outputs remain planned.
+Implemented: Phase 1 preprocessing, Phase 2 raster segmentation/debug CLI, Phase 3 vector geometry and local analysis CLI, synthetic fixtures, unit tests, and the minimal health endpoint. Planned: web product, accounts, uploads/jobs/storage, stitch strategies, sequencing, STAI editing, stitch preview, machine encoding, billing, and ML recommendations.

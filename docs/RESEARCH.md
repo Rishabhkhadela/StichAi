@@ -1,18 +1,29 @@
 # Research and decisions
 
-## Phase 1 and Phase 2 decisions
+## Phases 1 and 2
 
-- Pillow handles raster decoding, EXIF and median filtering. Review exact release and transitive licenses before deployment.
-- NumPy provides array math for color conversion, sampling and clustering. NumPy is BSD-3-Clause licensed; confirm bundled native-library notices and include required notices when distributing.
-- No OpenCV, scikit-image, SciPy, embroidery engine or paid API is used in this phase. Connected components use project-owned scanline union-find.
-- CIELAB is D65/2-degree with standard sRGB transfer; merge metric is CIE76 Euclidean Delta E (default threshold 10; default cap 8 colors). Delta E is perceptual distance, not thread or fabric matching.
-- K-means uses seeded weighted K-means++ initialization and deterministic Lloyd updates on sampled colors. All input foreground pixels are assigned in chunks.
-- Alpha-selected pixels alone become thread candidates. Opaque white remains foreground. Coverage and component filters default to no removal; explicit filters return excluded masks and warning counts.
-- Connectivity is 8 for color regions and 4 for background holes. This dual convention avoids diagonal foreground/background ambiguity. Raw binary masks retain topology without morphological repair.
-- Python 3.12 is the target, but implementation/testing currently uses Python 3.11.7; 3.12 is unverified.
+- Pillow handles raster decoding, EXIF, and median filtering. NumPy provides array math. Existing dependency licenses and transitive notices still need deployment review.
+- CIELAB uses the sRGB transfer curve, D65 reference white, and 2-degree observer. Perceptual merging uses CIE76 Euclidean Delta E; it is not thread/fabric color calibration.
+- Phase 2's default merge threshold is 10. Phase 3 vectorization defaults to zero merging so exact nearby colors stay separate. Merge policy is configurable and an audit compares 5, 10, and 15.
+- Color regions use 8-connectivity; enclosed background uses 4-connectivity. No morphology or default filtering is applied.
+- Phase 2 K-means uses deterministic seeded weighted K-means++ and deterministic Lloyd updates.
+
+## Phase 3 geometry choices
+
+- Pixel-cell edge tracing and image-to-mm transforms are project-owned. Shapely and its GEOS dependency provide planar validity/repair, guarded simplification, spatial indexing, and metric operations; they are not an embroidery engine.
+- Invalid self-touching raster rings are repaired by default and report area/boundary change. For digital corner contacts, polygon interior-ring counts may differ from 4-connected raster hole counts; validation reconstructs the raster and compares the source and result under the same connectivity convention.
+- Simplification is disabled by default. When enabled, it must pass topology, area, boundary, and raster-reconstruction tolerances or the unsimplified geometry is restored.
+- Skeleton-derived width estimates and geometry-based compression suspicion are heuristic. They do not prove sewability or identify JPEG provenance, and they never delete or merge a region.
+- Shapely is declared as `shapely>=2.0,<3`; the audited development environment has Shapely 2.1.2 with GEOS 3.13.1.
+
+## Dependency license review
+
+- Shapely is BSD 3-Clause licensed. Its documentation describes the package license: https://shapely.readthedocs.io/en/latest/.
+- GEOS is licensed under the GNU Lesser General Public License (LGPL): https://libgeos.org/.
+- See `docs/THIRD_PARTY_NOTICES.md` for the dependency record and distribution follow-up.
 
 ## Open research
 
-Validate thresholds and outputs on licensed logos with JPEG artifacts, antialiasing, transparency, white details, narrow counters and tiny islands. Determine when to present user choices instead of auto-merging. Later evaluate physical thread color calibration, material-specific pull, robust polygon offsets and DST semantics with independent tools and sew-outs.
+Validate all thresholds on licensed logos with JPEG artifacts, antialiasing, transparency, white details, narrow counters, and tiny islands. Determine when to present review choices instead of automatic color merging. Later evaluate physical thread calibration, material-specific pull, robust polygon offsets, stitch-length constraints, and DST semantics with independent tools and sew-outs.
 
-The Phase 2 synthetic audit compared thresholds 5, 10 and 15. Two intentional red fills remain separate at 5 and 10; at 15 they merge. A JPEG artifact fixture produced 8, 6 and 5 candidates respectively with the default 8-color cap. This supports 10 as a conservative starting default for the supplied fixtures; licensed customer artwork and thread/fabric evaluation are still needed before broader claims.
+The Phase 3 two-color fixture has CIE76 Delta E 8.576. Threshold 5 keeps both colors; thresholds 10 and 15 merge them. Therefore the vectorization CLI defaults to threshold zero. The separate Phase 2 `synthetic_logo.jpg` audit reproduces 81 regions at the Phase 2 default settings; Phase 3 quality warnings preserve all 81.

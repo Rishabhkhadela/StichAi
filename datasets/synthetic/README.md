@@ -1,11 +1,18 @@
 # Synthetic image fixtures
 
-The image generator tools/generate_phase2_fixtures.py creates five deterministic Phase 2 cases under datasets/synthetic/phase2/:
+The Phase 2 generator `tools/generate_phase2_fixtures.py` creates deterministic color-segmentation cases under `datasets/synthetic/phase2/`. They cover transparent/white artwork, letter counters, disconnected same-color islands, nearby red colors, and JPEG compression artifacts.
 
-- transparent_artwork.png: hidden RGB under alpha zero, an opaque white foreground shape and a blue ring with a transparent hole.
-- letters_with_holes.png: A and O counters with a shared dark thread color.
-- disconnected_same_color.png: three disconnected islands sharing one RGB color.
-- similar_intentional_colors.png: two intentional red fills separated by a CIE76 distance between 10 and 15.
-- jpeg_compression_artifacts.jpg: four large conceptual colors with severe JPEG blocking/ringing artifacts.
+The Phase 3 generator `scripts/generate_phase3_fixtures.py` creates deterministic geometry cases under `datasets/synthetic/phase3/`:
 
-These are algorithm test fixtures, not representative customer logos or production-quality references. The two original Phase 1 fixtures at this directory root are included in the CLI audit as well.
+- `letters_A_B_O_P_R_holes.png`: five letter silhouettes with interior counters.
+- `disconnected_same_color.png`: three distinct regions of one color.
+- `similar_intentional_colors.png`: adjacent red fills at CIE76 Delta E 8.576.
+- `jpeg_compression_artifacts.jpg`: low-quality JPEG with blocking/ringing and fragmented colors.
+- `transparent_artwork.png`: alpha transparency, translucent fill, and opaque details.
+- `nested_ring_hole_and_island.png`: ring, hole, and nested island.
+- `concave_L_shape.png` and `concave_multi-turn.png`: concave polygon boundaries.
+- `diagonal_pixel_contacts.png`: diagonal cell contact.
+- `single_pixel_white_detail.png`: isolated white foreground pixel.
+- `thin_details_and_single_pixel.png`: narrow lines and a one-pixel detail.
+
+The Phase 1 root fixtures are also included in the batch audits. These files support deterministic algorithm tests; they are not a licensed corpus, representative customer designs, or production-quality references.

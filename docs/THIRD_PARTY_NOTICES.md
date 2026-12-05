@@ -1,0 +1,12 @@
+# Third-party notices and license review
+
+This file records direct runtime dependencies used by the standalone engine. It is not a substitute for reviewing exact distribution artifacts and transitive dependency notices before commercial release.
+
+| Dependency | Usage | License record | Distribution follow-up |
+|---|---|---|---|
+| Pillow | PNG/JPEG decoding, EXIF normalization, raster output | Existing dependency; exact installed distribution metadata must be checked at release | Preserve its license and notices in packaged distributions |
+| NumPy | Raster arrays, Lab math, deterministic clustering | Existing dependency; BSD-family licensing recorded in prior research; verify exact bundled notices at release | Preserve required notices for the selected wheel/build |
+| Shapely `>=2.0,<3` | Validity, repair, simplification, spatial index, geometric measurements | BSD 3-Clause; official docs: https://shapely.readthedocs.io/en/latest/ | Include license text and notices when distributing |
+| GEOS | Native geometry library used by Shapely | LGPL; official project license page: https://libgeos.org/ | Inspect whether the chosen Shapely wheel bundles GEOS and satisfy applicable LGPL notice/source/relinking terms for the distribution model |
+
+Phase 3 adds Shapely as the only new runtime dependency. It does not add OpenCV, SciPy, scikit-image, a third-party embroidery engine, a paid API, or a hosted service. The pixel edge tracer, coordinate conventions, raster reconstruction, quality policy, and all stitch planning remain project-owned. This is an engineering record, not legal advice; obtain a distribution-specific license review before shipping commercial binaries.

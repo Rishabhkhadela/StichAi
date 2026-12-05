@@ -2,24 +2,36 @@
 
 ## Implemented: raster preprocessing
 
-The standalone Pillow-based package validates PNG/JPEG signature and decoded format, encoded byte and pixel limits, corruption, and Pillow decompression safety errors. It applies EXIF orientation, RGBA normalization, alpha preservation, explicit compositing and optional median denoising. Opaque white is never removed implicitly.
+The standalone Pillow-based package validates PNG/JPEG signatures and decoded format, encoded byte and pixel limits, corruption, and Pillow decompression safety errors. It applies EXIF orientation, RGBA normalization, alpha preservation, explicit compositing, and optional median denoising. Opaque white is never removed implicitly.
 
-## Implemented: color segmentation
+## Implemented: deterministic color segmentation
 
-Input is a PIL RGBA image or Phase 1 PreprocessResult. Foreground is alpha > configurable threshold; transparent/below-threshold pixels never enter clustering. Opaque white is ordinary foreground color. No morphological operation is applied.
+Foreground is alpha greater than a configurable threshold; transparent pixels never enter clustering. Opaque white is ordinary foreground. Small clean palettes can use exact RGB classes; otherwise a seeded weighted K-means implementation quantizes in CIELAB. Color merging uses CIE76 Euclidean Delta E (D65/2-degree observer). Phase 2 defaults are 8 colors and threshold 10; filters default to no removal, and exclusions are explicitly counted. Connected components use 8-connectivity and holes use 4-connected background. No morphology is applied.
 
-For a small clean palette (unique RGB count <= both exact_color_limit and max_colors), exact RGB classes are retained. Otherwise seeded, deterministic weighted Lloyd K-means++ runs in CIELAB over a deterministic pixel sample; all foreground pixels are assigned to final centers in chunks. The configured random seed, sorted unique sample colors, stable argmin tie behavior, and fixed iteration/tolerance make results repeatable.
+The separate `stitchai-vectorize` CLI defaults to 16 maximum colors and merge threshold 0 so exact nearby intentional colors remain distinct. The default geometry region cap is 1,000. All settings are configurable.
 
-RGB conversion uses the standard sRGB transfer curve, D65 reference white, 2-degree observer and CIELAB equations. Perceptual merging uses CIE 1976 Delta E (Euclidean distance in Lab). The default merge threshold is 10.0 and the default output cap is 8 colors. Both are configurable. Closest eligible pairs are merged iteratively with sample/frequency-weighted centroids. This can merge a chain of nearby shades; inspect warnings and thresholds for designs where subtle shades are intentional.
+## Implemented: vector geometry and coordinate model
 
-minimum_color_coverage is relative to alpha-selected foreground and defaults to zero, retaining small colors. min_component_area defaults to zero; only explicit settings filter islands. Every such excluded pixel is represented in excluded_mask and warnings. Result validation enforces disjoint color masks and accounts for every foreground pixel as assigned or excluded.
+`vector_geometry.py` traces directed pixel-cell edges in project-owned code. Pixel `(x,y)` occupies `[x,x+1] × [y,y+1]`; contours follow cell boundaries rather than pixel centers. Exterior rings, interior rings, disconnected components, and diagonal contacts are represented as polygonal geometry. Self-touching contours are repaired by default through Shapely/GEOS; the repair flag, area delta, boundary deviation, and discarded non-polygon parts are recorded. Disabling repair makes unsupported invalid boundaries explicit errors.
 
-Connected components use an in-house scanline run union-find with 8-connectivity. Region masks are cropped boolean arrays retaining interior holes. Hole counts use 4-connected background, the dual convention. No dilation, erosion or contour simplification occurs. Color IDs hash representative RGB; region IDs derive from color ID, top-left position and pixel area. Segmentation statistics and coded warnings expose counts, algorithm, filtering and complexity. Pixel, scanline-run, output-mask-memory and region limits raise SegmentationComplexityError with a structured error warning.
+`CoordinateTransform` maps coordinates to millimeters using artwork bounds or the full canvas, preserves aspect ratio, centers the selected bounds at the origin, and flips raster Y so physical Y is positive upward. Explicit target width/height can be supplied. With neither value, the recorded fallback is 1 mm per pixel; this is not physical calibration.
+
+`VectorizationConfig` bounds pixels, regions, total boundary edges, vertices, skeleton iterations, simplification deviation, and width-quality thresholds. Simplification uses topology-preserving Douglas–Peucker and is off by default. A simplified output is accepted only if validity, component/hole counts, area change, boundary displacement, and raster reconstruction meet configured limits; otherwise the original polygon is kept and a warning records why.
+
+## Implemented: geometry analysis and quality
+
+Per-region metrics include source pixel and polygon area, area in mm², perimeter, centered bounding box, centroid, representative point, minimum rotated rectangle, covariance principal orientation, aspect ratio, compactness, polygon interior-ring count, component count, vertex count, and approximate local width min/mean/median/max. Width analysis uses a project-owned Euclidean distance transform and Zhang–Suen thinning. Centerline endpoints, branch points, iterations, and reliability level are recorded. Width and centerline estimates are explicitly approximate, especially for branched, diagonal, or very small regions.
+
+Quality diagnostics use region area, physical area, width, compactness, color-boundary adjacency, distance to a larger region, and nearest palette Delta E. They emit geometry-only warnings such as possible compression artifact, potentially unsewable width, or review. They do not identify JPEG provenance and never remove or merge a region. Cleanup is not implemented.
+
+The raster validation report independently reconstructs pixel centers and compares IoU, source/reconstructed raster hole counts, area and boundary deviations, transform round-trip error, repair changes, geometry validity, and cross-color overlap. `GeometryMetrics.hole_count` is the number of polygon interior rings. `RegionValidation.expected_holes` and `actual_holes` compare the source and reconstructed raster under the Phase 2 4-connected-background convention. A self-touching digital corner can change the count of OGC interior rings after repair while preserving the raster hole topology; that case remains measurable in the audit rather than being hidden.
+
+## CLI and generated outputs
+
+Run `stitchai-vectorize --input datasets\synthetic --output outputs\phase3 --width-mm 80`. Per-image outputs include the exact input copy, preprocessed RGBA image, segmentation visualization and per-color masks, raw and output contours, polygon/hole rendering, actual vector `vector_preview.svg` path elements, skeleton and width views, quality view, geometry metrics, complete vector-region JSON, segmentation statistics, validation report, and performance metrics. Similar-color fixtures also receive threshold comparisons. The documented 81-region Phase 2 JPEG fixture receives a compatibility quality report.
+
+Outputs are local, repeatable, and excluded from Git. The SVG contains geometry paths and no embedded raster; it is a diagnostic preview, not an STAI document and not an embroidery file.
 
 ## Planned
 
-Palette/region editing, topology-preserving vector contours, px-to-mm transform, geometric stitch paths (running, satin, tatami, underlay), sequencing, machine constraints, STAI, stitch preview, DST/PES/EXP/JEF, API upload/digitization jobs and ML recommendations are not implemented.
-
-## Debug CLI
-
-Run python -m stitchai_engine.segmentation_cli --input <file-or-directory> --output outputs\phase2 --recursive to process supported PNG/JPEG files. The CLI writes original, preprocessed, quantized, per-color masks, connected-region visualization, palette preview and statistics JSON for each image. Statistics include warnings and CIE76 comparisons at 5, 10 and 15. The CLI is part of the standalone engine package and has no API or frontend dependency. Local debug outputs are Git-ignored.
+No stitch generation, running/satin/tatami/underlay, stitch ordering, density, pull compensation, jumps, trims, color changes, STAI editing, stitch preview, DST/PES/EXP/JEF encoder, ML model, database, billing, or full web application is implemented. Physical sew-outs and machine validation have not occurred.
