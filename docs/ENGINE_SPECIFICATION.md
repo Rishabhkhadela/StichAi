@@ -35,3 +35,16 @@ Outputs are local, repeatable, and excluded from Git. The SVG contains geometry 
 ## Planned
 
 No stitch generation, running/satin/tatami/underlay, stitch ordering, density, pull compensation, jumps, trims, color changes, STAI editing, stitch preview, DST/PES/EXP/JEF encoder, ML model, database, billing, or full web application is implemented. Physical sew-outs and machine validation have not occurred.
+
+
+## Implemented: running-stitch generation (Phase 4)
+
+Reusable validated stitch models carry finite absolute millimeter coordinates, +Y up, source region/color provenance, stable path IDs, entry plus movement destinations, and deterministic JSON. Continuous arc-length resampling anchors endpoints and retained corners. Configurable Douglas-Peucker simplification and sampled Hausdorff deviation are bounded and reported. Minimum/maximum conflicts retain geometry and fail validation.
+
+Single running traverses each segment once. Double running traverses forward then back; open paths exit at entry. Bean expands each base segment A-B, B-A, A-B. A 40 mm straight path at 2.5 mm yields 16/32/48 movements and 40/80/120 mm geometric travel. This excludes tie-in/out and travel between paths.
+
+Callers explicitly select polygon exteriors, hole boundaries, all boundaries, user polylines, or supported unbranched skeletons. Holes/disconnected components remain separate; branched skeletons are rejected. Validation checks coordinates, commands/continuity, movement limits, endpoints/closure, corners, deviation, bounds and complexity. The CLI `stitchai-running` accepts raster artwork, existing Phase 3 vector-result JSON plus its source image, or an authored polyline; it writes actual-coordinate review SVG/PNG/JSON. Existing vector JSON already stores physical scale and cannot select skeletons without raster masks. Its geometric length is not thread consumption; no machine or production validation is claimed.
+
+## Still planned
+
+Satin/tatami/underlay, pull compensation, global sequencing, travel/jumps/trims/color changes, STAI editing, stitch-accurate preview, DST/PES/EXP/JEF, ML, persistence, billing and UI.

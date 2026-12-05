@@ -23,6 +23,19 @@ from .vectorization_models import (
     VectorizationResult, VectorizationStatistics,
 )
 
+from .path_geometry import (
+    clean_polyline, corner_indices, cumulative_lengths, interpolate_at, path_bounds,
+    path_deviation_mm, path_length, point_polyline_distance_mm, resample_polyline, reverse_polyline,
+    segment_lengths, simplify_polyline, stable_path_id,
+)
+from .stitch_models import (
+    RunningStitchConfig, RunningStitchResult, StitchCommand, StitchGenerationWarning,
+    StitchPath, StitchPathStatistics, StitchPoint, StitchValidationResult,
+)
+from .stitch_generation import StitchComplexityError, StitchSourcePath, generate_running_stitches
+from .path_selection import UnsupportedPathSelectionError, select_vector_paths, user_polyline_path
+from .stitch_validation import validate_stitch_paths
+
 __all__ = [
     "ImagePreprocessor", "ImageValidationError", "load_image", "BackgroundMode",
     "ImageFormat", "PreprocessConfig", "PreprocessResult", "ColorMask",
@@ -38,4 +51,12 @@ __all__ = [
     "RegionQualityAssessment", "RegionValidation", "VectorRegion",
     "VectorizationComplexityError", "VectorizationConfig", "VectorizationGeometryError",
     "VectorizationResult", "VectorizationStatistics",
+    "clean_polyline", "corner_indices", "cumulative_lengths", "interpolate_at",
+    "path_bounds", "path_deviation_mm", "path_length", "point_polyline_distance_mm", "resample_polyline",
+    "reverse_polyline", "segment_lengths", "simplify_polyline", "stable_path_id",
+    "RunningStitchConfig", "RunningStitchResult", "StitchCommand",
+    "StitchGenerationWarning", "StitchPath", "StitchPathStatistics", "StitchPoint",
+    "StitchValidationResult", "StitchComplexityError", "StitchSourcePath",
+    "generate_running_stitches", "UnsupportedPathSelectionError", "select_vector_paths",
+    "user_polyline_path", "validate_stitch_paths",
 ]

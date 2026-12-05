@@ -27,3 +27,15 @@
 Validate all thresholds on licensed logos with JPEG artifacts, antialiasing, transparency, white details, narrow counters, and tiny islands. Determine when to present review choices instead of automatic color merging. Later evaluate physical thread calibration, material-specific pull, robust polygon offsets, stitch-length constraints, and DST semantics with independent tools and sew-outs.
 
 The Phase 3 two-color fixture has CIE76 Delta E 8.576. Threshold 5 keeps both colors; thresholds 10 and 15 merge them. Therefore the vectorization CLI defaults to threshold zero. The separate Phase 2 `synthetic_logo.jpg` audit reproduces 81 regions at the Phase 2 default settings; Phase 3 quality warnings preserve all 81.
+
+
+## Phase 4 running paths
+
+- Arc-length resampling chooses integer stitch counts near target; maximum length takes precedence when minimum length cannot be met. Geometry is not silently distorted.
+- Raster boundaries can have dense vertices. Douglas-Peucker simplification is configurable (0.2 mm default), then compared to source geometry with a sampled Shapely Hausdorff estimate (0.25 mm default). Zero disables simplification but can leave short pixel-scale movements. Small details within tolerance may be approximated; licensed artwork review is required.
+- The 45-degree corner threshold anchors remaining corners. Defaults are engineering test values, not universal machine standards.
+- Double running is one forward/reverse traversal; bean bounces on every base segment. No inter-region travel is emitted.
+- Existing Pillow, NumPy and Shapely dependencies suffice; no dependency or paid service was added. Workspace Shapely is 2.1.2. Deviation code samples geometry directly instead of relying on a version-specific optional method argument.
+- Phase 2 profile remains 8 colors/CIE76 10; Phase 3 remains 16 colors/CIE76 0. The Phase 4 CLI exposes and records the profile.
+
+Open research includes licensed logo evaluation, thread/material stitch settings, small counters/details, and physical machine sew-outs.

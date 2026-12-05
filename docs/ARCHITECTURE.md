@@ -12,7 +12,7 @@
 
 ## Data flow
 
-Raster flow: upload/read -> signature and decoder validation -> EXIF/RGBA normalization -> alpha foreground -> exact colors or seeded Lab K-means -> configured CIE76 merging -> mutually exclusive color masks -> 8-connected regions / 4-connected background holes -> exact pixel-cell boundary tracing -> valid Polygon/MultiPolygon -> centered millimeter coordinates with positive Y up -> metrics, skeleton widths, advisory quality warnings -> SVG/debug reports.
+Raster flow: upload/read -> signature and decoder validation -> EXIF/RGBA normalization -> alpha foreground -> exact colors or seeded Lab K-means -> configured CIE76 merging -> mutually exclusive color masks -> 8-connected regions / 4-connected background holes -> exact pixel-cell boundary tracing -> valid Polygon/MultiPolygon -> centered millimeter coordinates with positive Y up -> metrics, skeleton widths, advisory warnings -> explicit path selection -> bounded arc-length resampling -> local running commands -> independent validation and coordinate-accurate diagnostics.
 
 Phase 3 contours are traced by project-owned directed grid-edge traversal. Shapely/GEOS supplies planar validity checks, optional repair when self-touching grid contours arise, topology-preserving Douglas–Peucker simplification, and spatial measurements. The source masks remain the raster reference. Repairs and simplification decisions are recorded; simplification is disabled by default. Local width values come from project-owned Euclidean distance-transform and Zhang–Suen algorithms and are marked approximate.
 
@@ -30,4 +30,9 @@ The vectorizer enforces image pixel, region, total boundary-edge, and vertex lim
 
 ## Implemented versus planned
 
-Implemented: Phase 1 preprocessing, Phase 2 raster segmentation/debug CLI, Phase 3 vector geometry and local analysis CLI, synthetic fixtures, unit tests, and the minimal health endpoint. Planned: web product, accounts, uploads/jobs/storage, stitch strategies, sequencing, STAI editing, stitch preview, machine encoding, billing, and ML recommendations.
+Implemented: Phase 1 through 3 preprocessing, segmentation, vectorization and analysis, plus Phase 4 local running-stitch generation, explicit selectors, validation, CLI artifacts and tests. Planned: satin/tatami/underlay, global sequencing, product routes, STAI editing, stitch preview, machine encoding, SaaS flows, billing and ML.
+
+
+## Phase 4 boundary
+
+`path_geometry`, `stitch_models`, `stitch_generation`, `path_selection`, and `stitch_validation` are engine-only modules. The CLI composes the existing image pipeline or loads existing Phase 3 vector-result JSON with explicit selections, then writes diagnostics. No automatic region assignment or inter-path travel occurs. JSON/SVG/PNG outputs are not an editable STAI or machine file.

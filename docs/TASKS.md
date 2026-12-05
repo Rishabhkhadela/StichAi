@@ -38,10 +38,27 @@ Updated 2026-12-05.
 - [ ] Python 3.12 compatibility verification.
 - [ ] Licensed real-logo evaluation, profiling at limits, and sew-out-based stitchability assessment.
 
-## Phase 4 and later
+## Phase 4: running-stitch generation
 
-- [ ] Deterministic running-stitch path generation and geometry tests.
-- [ ] Satin, tatami, and underlay algorithms with physical sew-outs.
-- [ ] Sequencing, jumps, trims, color changes, pull compensation, and machine/hoop limits.
-- [ ] Editable STAI, stitch-accurate preview, and DST encoder with independent parser checks and sew-outs.
-- [ ] Web UI, auth, projects, API uploads/jobs, database/storage, billing, more machine formats, and ML strategy recommendations after the deterministic baseline.
+- [x] Shared validated stitch models, finite mm coordinates, stable JSON, and common command vocabulary.
+- [x] Continuous arc-length resampling, open/closed paths, reversal, corner anchoring, bounded simplification, bounds and deviation.
+- [x] Deterministic single, double-running and per-segment bean strategies.
+- [x] Explicit exterior/interior/all-boundary/user-polyline/unbranched-skeleton selection; holes/disconnected paths preserved, branches rejected.
+- [x] Independent validation for movement constraints, continuity, endpoints/closure, corners, deviation, bounds, provenance and complexity.
+- [x] Installed `stitchai-running` CLI (image, existing vector JSON and user-polyline inputs) and actual-coordinate diagnostics under Git-ignored `outputs/phase4/`; safe manifest cleanup.
+- [x] Synthetic benchmarks for concavity, lettering with holes, curved outlines, disconnected regions and a selected largest JPEG region; see `docs/PHASE4_AUDIT.md`.
+- [x] Full suite result is recorded in the Phase 4 audit.
+- [x] Local Phase 4 commit created after final verification; no GitHub push.
+- [ ] Evaluate licensed artwork and calibrate settings.
+- [ ] Physical sew-outs on representative machines, materials and threads; production readiness remains unclaimed.
+- [ ] Python 3.12 verification.
+
+## Phase 5 and later
+
+- [ ] Satin rails, width-aware stitch angles, pull compensation and sew-outs.
+- [ ] Tatami fill and underlay geometry with density/angle controls and sew-outs.
+- [ ] Sequencing, jumps, trims, color changes, hoop and machine constraints.
+- [ ] Editable STAI/versioning and stitch-accurate preview.
+- [ ] DST with independent parser/sew-out checks; PES/EXP/JEF later.
+- [ ] Web UI, auth, projects, uploads/jobs, database/storage, Redis/Celery, billing and operations.
+- [ ] ML recommendations only after labeled deterministic-baseline data/evaluation.

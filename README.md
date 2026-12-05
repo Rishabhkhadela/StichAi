@@ -1,6 +1,6 @@
 # StitchAI
 
-StitchAI is an AI-first embroidery digitizing SaaS built around a proprietary deterministic engine. Implemented scope is safe PNG/JPEG intake, deterministic color segmentation, raster-to-polygon vectorization, coordinate transforms, geometry diagnostics, and local debug artifacts. Stitch paths, stitch previews, editable STAI documents, machine encoders, and SaaS product flows remain planned.
+StitchAI is an AI-first embroidery digitizing SaaS built around a proprietary deterministic engine. Implemented scope is safe PNG/JPEG intake, deterministic color segmentation, raster-to-polygon vectorization, geometry diagnostics, and explicit single/double/bean running-stitch paths with local diagnostics. Satin/tatami fills, sequencing, editable STAI, machine encoders, and SaaS product flows remain planned.
 
 ## Windows PowerShell setup
 
@@ -49,3 +49,22 @@ python -m pytest -q
 ```
 
 See [docs/ENGINE_SPECIFICATION.md](docs/ENGINE_SPECIFICATION.md), [docs/PHASE3_AUDIT.md](docs/PHASE3_AUDIT.md), [docs/ROADMAP.md](docs/ROADMAP.md), and [docs/TASKS.md](docs/TASKS.md) for implemented scope, measured results, and remaining work. No paid API is required. The project is not production-ready; no physical sew-out has been performed.
+
+## Phase 4 running-stitch paths
+
+Install the engine to expose `stitchai-running`:
+
+```powershell
+python -m pip install -e .\packages\embroidery-engine
+stitchai-running --input datasets\synthetic\phase3\concave_L_shape.png --list-regions
+stitchai-running --input datasets\synthetic\phase3\concave_L_shape.png --region-id region-... --path-selection exterior --strategy running --width-mm 80 --output outputs\phase4\my-design
+stitchai-running --input datasets\synthetic\phase3\concave_L_shape.png --vector-json outputs\phase3\concave_L_shape\vector_regions.json --region-id region-... --path-selection exterior --output outputs\phase4\from-vectors
+```
+
+Use `--list-regions` to inspect stable IDs. Existing Phase 3 vector result JSON can be used with `--vector-json` and its source `--input`; stored physical coordinates are reused, and skeleton mode requires raster segmentation. Selection is explicit: pass `--region-id` values or opt in to bounded `--all-regions`. Modes are exterior, interior, all polygon boundaries, and supported unbranched skeletons. User-authored millimeter paths use `--polyline-json file.json --path-selection polyline`. Branched skeletons are rejected.
+
+Strategies are `running`, `double_running`, and `bean`. Provisional defaults are target/minimum/maximum 2.5/0.5/4.0 mm, simplify 0.2 mm, and maximum deviation 0.25 mm. Infeasible constraints produce a failed report and exit code 2; review artifacts are still written. These are not universal machine settings.
+
+Artifacts under `outputs/phase4/` include the original, vector and selected path SVGs, actual stitch SVG, needle-point/direction/length PNGs, stitch JSON/statistics, and validation report. Paths remain separate; no global order/travel, tie-in/out, trims, or machine encoding are added. Geometric travel is not thread consumption.
+
+Profiles are recorded and explicit: `phase2` uses 8 colors/CIE76 10; `vectorization` uses 16 colors/CIE76 0. Existing CLIs are unchanged. See `docs/PHASE4_AUDIT.md`.
