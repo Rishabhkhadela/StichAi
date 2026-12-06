@@ -35,6 +35,16 @@ from .stitch_models import (
 from .stitch_generation import StitchComplexityError, StitchSourcePath, generate_running_stitches
 from .path_selection import UnsupportedPathSelectionError, select_vector_paths, user_polyline_path
 from .stitch_validation import validate_stitch_paths
+from .satin_models import (
+    RailCorrespondence, SatinColumn, SatinCrossSection, SatinGenerationWarning, SatinRail,
+    SatinStitchConfig, SatinStitchResult, SatinStitchStatistics, SatinSuitabilityAssessment,
+    SatinValidationReport,
+)
+from .satin_centerline import SkeletonComponent, SkeletonGraph, build_skeleton_graph, maximum_turn_degrees, smooth_centerline, tangents_and_normals
+from .satin_analysis import assess_satin_suitability
+from .satin_geometry import UnsupportedSatinGeometry, automatic_rail_correspondence, explicit_rail_correspondence, polygon_from_components
+from .satin_generation import generate_satin_for_region, generate_satin_from_centerline, generate_satin_from_explicit_rails
+from .satin_validation import validate_satin_paths
 
 __all__ = [
     "ImagePreprocessor", "ImageValidationError", "load_image", "BackgroundMode",
@@ -59,4 +69,11 @@ __all__ = [
     "StitchValidationResult", "StitchComplexityError", "StitchSourcePath",
     "generate_running_stitches", "UnsupportedPathSelectionError", "select_vector_paths",
     "user_polyline_path", "validate_stitch_paths",
+    "RailCorrespondence", "SatinColumn", "SatinCrossSection", "SatinGenerationWarning",
+    "SatinRail", "SatinStitchConfig", "SatinStitchResult", "SatinStitchStatistics",
+    "SatinSuitabilityAssessment", "SatinValidationReport", "SkeletonComponent", "SkeletonGraph",
+    "build_skeleton_graph", "maximum_turn_degrees", "smooth_centerline", "tangents_and_normals",
+    "assess_satin_suitability", "UnsupportedSatinGeometry", "automatic_rail_correspondence",
+    "explicit_rail_correspondence", "polygon_from_components", "generate_satin_for_region",
+    "generate_satin_from_centerline", "generate_satin_from_explicit_rails", "validate_satin_paths",
 ]

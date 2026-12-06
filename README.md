@@ -1,6 +1,6 @@
 # StitchAI
 
-StitchAI is an AI-first embroidery digitizing SaaS built around a proprietary deterministic engine. Implemented scope is safe PNG/JPEG intake, deterministic color segmentation, raster-to-polygon vectorization, geometry diagnostics, and explicit single/double/bean running-stitch paths with local diagnostics. Satin/tatami fills, sequencing, editable STAI, machine encoders, and SaaS product flows remain planned.
+StitchAI is an AI-first embroidery digitizing SaaS built around a proprietary deterministic engine. Implemented scope is safe PNG/JPEG intake, deterministic color segmentation, raster-to-polygon vectorization, geometry diagnostics, explicit single/double/bean running-stitch paths, and bounded satin-column paths with local diagnostics. Tatami fills, sequencing, editable STAI, machine encoders, and SaaS product flows remain planned.
 
 ## Windows PowerShell setup
 
@@ -68,3 +68,21 @@ Strategies are `running`, `double_running`, and `bean`. Provisional defaults are
 Artifacts under `outputs/phase4/` include the original, vector and selected path SVGs, actual stitch SVG, needle-point/direction/length PNGs, stitch JSON/statistics, and validation report. Paths remain separate; no global order/travel, tie-in/out, trims, or machine encoding are added. Geometric travel is not thread consumption.
 
 Profiles are recorded and explicit: `phase2` uses 8 colors/CIE76 10; `vectorization` uses 16 colors/CIE76 0. Existing CLIs are unchanged. See `docs/PHASE4_AUDIT.md`.
+
+## Phase 5 satin-column generation
+
+Install the engine (the package now exposes `stitchai-satin`) and inspect stable vector-region IDs:
+
+```powershell
+python -m pip install -e .\packages\embroidery-engine
+stitchai-satin --input datasets\synthetic\phase5\straight_column.png --list-regions --width-mm 30
+stitchai-satin --input datasets\synthetic\phase5\straight_column.png --region-id <region-id> --width-mm 30 --output outputs\phase5\straight_column
+```
+
+Use `--mode automatic` for conservative centerline-normal rail extraction. Existing vector JSON is accepted with its source raster; select the matching segmentation profile (`phase2` or `vectorization`) so source-region IDs match. Explicit millimeter rails can be supplied with `--mode explicit --rails-json file.json`; the file uses `rail_a_mm`, `rail_b_mm`, and can include `polygon: {exterior_mm, holes_mm}`. When a vector region is selected, its polygon is used for containment.
+
+Same-rail spacing defaults to 0.4 mm and alternating progression to 0.2 mm. Stitch lengths default to 0.5–7.0 mm; candidate column width defaults to 1.0–7.0 mm. These are configurable engineering test values. Incompatible widths, stitch lengths, rail correspondence, and containment are reported instead of clamping geometry. Automatic mode rejects branched/closed centerlines, holes, disconnected polygons, ambiguous sections, and over-wide regions. Some curved raster boundaries also fail review because pixel stair-steps create discontinuous rails. Explicit rails remain subject to full segment containment.
+
+`outputs/phase5/` contains the original normalized artwork, actual vector paths, suitability and skeleton views, rails and cross-sections, computed satin stitches, needle points, length/spacing heatmaps, unsupported-region view, columns/paths JSON, statistics, and validation report. Repeated runs remove only manifest-owned artifacts. `python scripts\benchmark_phase5.py` writes the synthetic report and a complete CLI artifact set. Generated outputs are Git-ignored.
+
+The common stitch model now permits `stitch_type: satin` and reuses `STITCH` movements. This does not implement tie-ins, global sequencing/travel, trims, machine encoding, STAI editing, or production validation. See `docs/PHASE5_AUDIT.md` for measured outcomes and remaining limitations.

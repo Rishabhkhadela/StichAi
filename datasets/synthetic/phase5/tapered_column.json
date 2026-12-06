@@ -1,0 +1,9 @@
+{
+  "description": "Tapered and variable-width explicit-rail column with unequal rail vertex counts.",
+  "polygon": {
+    "exterior_mm": [[0, -0.5], [30, -0.5], [30, 0.5], [15, 1.5], [0, 0.5], [0, -0.5]],
+    "holes_mm": []
+  },
+  "rail_a_mm": [[0, -0.5], [30, -0.5]],
+  "rail_b_mm": [[0, 0.5], [15, 1.5], [30, 0.5]]
+}

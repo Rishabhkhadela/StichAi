@@ -53,9 +53,24 @@ Updated 2026-12-05.
 - [ ] Physical sew-outs on representative machines, materials and threads; production readiness remains unclaimed.
 - [ ] Python 3.12 verification.
 
-## Phase 5 and later
+## Phase 5: bounded satin-column generation
 
-- [ ] Satin rails, width-aware stitch angles, pull compensation and sew-outs.
+- [x] Record the pre-change plan in `docs/PHASE5_PLAN.md`; preserve the Phase 1–4 baseline.
+- [x] Add validated JSON models and reuse the common stitch-point/command/path system with a satin strategy.
+- [x] Build deterministic skeleton graph topology, ordered path extraction, tangent/normal estimation, bounded smoothing, and source reliability diagnostics.
+- [x] Add deterministic rule-based satin suitability categories without invented confidence scores.
+- [x] Support explicit opposing rails with unequal vertices/lengths and monotonic normalized-arc-length correspondence.
+- [x] Support automatic normal cross-sections for a single unbranched centerline and a unique centerline-containing polygon interval; reject ambiguity and record terminal trims.
+- [x] Generate endpoint-inclusive alternating rail penetrations and validate length, width, spacing, full segment containment, holes, crossings and complexity.
+- [x] Add installed `stitchai-satin` CLI and all requested SVG/PNG/JSON artifacts with manifest-scoped cleanup.
+- [x] Add reproducible raster/geometry fixtures and explicit/automatic benchmark coverage, including unsupported outcomes.
+- [x] Focused Phase 5 suite: 14 tests passed; full suite: 137 passed with one pre-existing AnyIO deprecation warning. Benchmark measurements are recorded in `docs/PHASE5_AUDIT.md`.
+- [ ] Expand licensed-logo validation; broad raster typography and pixelated curves can remain unsupported or fail review.
+- [ ] Physical sew-outs on representative machines, fabrics, stabilizers and threads.
+- [ ] Verify Python 3.12 compatibility.
+
+## Phase 6 and later
+
 - [ ] Tatami fill and underlay geometry with density/angle controls and sew-outs.
 - [ ] Sequencing, jumps, trims, color changes, hoop and machine constraints.
 - [ ] Editable STAI/versioning and stitch-accurate preview.

@@ -4,7 +4,7 @@
 2. Deterministic color segmentation: implemented with exact/seeded Lab quantization, CIE76 merging, alpha masks, connected components, holes, warnings, limits, and local debug CLI. Synthetic audit is complete; licensed real-logo validation remains.
 3. Vectorization and geometry analysis: implemented with project-owned pixel-boundary tracing, polygon holes/components, centered pixel-to-mm transforms, validity repair, optional guarded simplification, geometry metrics, approximate centerline widths, advisory region-quality analysis, SVG diagnostics, fixtures, tests, and CLI outputs. Synthetic audit is recorded in `docs/PHASE3_AUDIT.md`.
 4. Running-stitch generation: implemented with deterministic geometry, selectors, validation, CLI diagnostics, tests and synthetic benchmarks. Licensed artwork evaluation and physical sew-outs remain.
-5. Satin, tatami and underlay, followed by object sequencing, jumps, trims, color changes, hoop and machine constraints.
+5. Satin: a bounded deterministic column engine is implemented and audited in `docs/PHASE5_AUDIT.md`; automatic pixel-art decomposition, customer-logo evaluation and physical sew-outs remain. Tatami and underlay are still planned.
 6. Editable STAI documents, versioning, and stitch-accurate previews.
 7. DST encoder with independent parser validation and physical sew-outs.
 8. SaaS UI, authentication, projects, PostgreSQL/Supabase, object storage, Redis/Celery, billing, and operational hardening.

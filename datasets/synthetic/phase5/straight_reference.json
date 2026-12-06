@@ -1,0 +1,14 @@
+{
+  "description": "Analytical 30 mm by 4 mm satin column; endpoint-inclusive alternating reference.",
+  "polygon": {
+    "exterior_mm": [[0, -2], [30, -2], [30, 2], [0, 2], [0, -2]],
+    "holes_mm": []
+  },
+  "rail_a_mm": [[0, -2], [30, -2]],
+  "rail_b_mm": [[0, 2], [30, 2]],
+  "same_rail_spacing_mm": 0.4,
+  "alternating_progression_mm": 0.2,
+  "expected_needle_positions": 151,
+  "expected_stitch_movements": 150,
+  "expected_diagonal_length_mm": 4.0049968789
+}

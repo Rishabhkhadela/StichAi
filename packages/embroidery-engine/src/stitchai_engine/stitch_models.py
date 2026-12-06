@@ -4,7 +4,7 @@ from dataclasses import asdict, dataclass
 from typing import Any, Literal
 import json, math
 
-StitchType = Literal["running", "double_running", "bean"]
+StitchType = Literal["running", "double_running", "bean", "satin"]
 CommandType = Literal["STITCH", "JUMP", "TRIM", "COLOR_CHANGE", "STOP", "END"]
 
 @dataclass(frozen=True)
@@ -89,7 +89,7 @@ class StitchPath:
     statistics: StitchPathStatistics
     def __post_init__(self):
         if not self.path_id.startswith("stitchpath-"): raise ValueError("invalid path ID")
-        if self.stitch_type not in ("running","double_running","bean"): raise ValueError("invalid strategy")
+        if self.stitch_type not in ("running","double_running","bean","satin"): raise ValueError("invalid strategy")
         if not self.provenance.strip(): raise ValueError("path provenance required")
         if self.source_region_id is not None and not self.source_region_id.startswith("region-"): raise ValueError("invalid region ID")
         if self.color_id is not None and not self.color_id.startswith("color-"): raise ValueError("invalid color ID")

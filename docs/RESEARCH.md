@@ -39,3 +39,12 @@ The Phase 3 two-color fixture has CIE76 Delta E 8.576. Threshold 5 keeps both co
 - Phase 2 profile remains 8 colors/CIE76 10; Phase 3 remains 16 colors/CIE76 0. The Phase 4 CLI exposes and records the profile.
 
 Open research includes licensed logo evaluation, thread/material stitch settings, small counters/details, and physical machine sew-outs.
+
+## Phase 5 satin geometry
+
+- Satin columns require a one-dimensional ordered progression. The MVP automatic extractor rejects branched/cyclic skeletons and holes; it does not infer a global decomposition of glyphs or logos.
+- Opposing rails are paired monotonically by normalized arc length. Automatic cross-sections are clipped against the polygon and selected only when the centerline belongs to exactly one connected interior interval. This avoids arbitrary nearest-boundary pairing, but raster stair-steps can still cause discontinuities and explicit unsupported results.
+- Same-rail penetration spacing is measured between every second needle point; alternating progression is the longitudinal interval between adjacent penetrations. Curvature can lengthen the outer rail, so automatic station count adapts to observed rail distances and validates the result.
+- End caps may not yield stable normal cross-sections. The extractor trims only ambiguous terminal stations, records the distance, and leaves interior ambiguity unsupported.
+- Provisional 0.4 mm same-rail, 0.2 mm alternating, 0.5–7 mm stitch length, and 1–7 mm width values are test defaults, not universal machine, thread, or fabric settings.
+- Raster width/reliability and compression-artifact labels are heuristics; no calibrated confidence is produced. Automatic output remains subject to explicit validation and physical sew-outs.

@@ -10,9 +10,11 @@
 - Maintain Windows PowerShell compatibility. Python 3.12 is the target; Python 3.11.7 is acceptable for development, but 3.12 compatibility remains unverified.
 - Unit-test every implemented algorithm. Do not train ML before a deterministic baseline exists.
 - Keep docs/TASKS.md truthful and distinguish implemented from planned features.
-- Implemented engine scope: image preprocessing, deterministic raster color segmentation, exact pixel-boundary vectorization, millimeter geometry diagnostics, and explicit single/double/bean running-stitch generation, validation, CLI, and debug artifacts.
+- Implemented engine scope: image preprocessing, deterministic raster color segmentation, exact pixel-boundary vectorization, millimeter geometry diagnostics, explicit single/double/bean running-stitch generation, and a bounded satin-column engine with suitability analysis, project-owned skeleton graphs, explicit/automatic rails, deterministic satin needle paths, full-segment validation, CLI, and debug artifacts.
 - Shapely/GEOS may support planar geometry validity, repair, simplification, spatial queries, and measurements; pixel-boundary tracing, mask reconstruction, coordinate conventions, quality policy, stitch planning, and needle paths remain project-owned.
 - The vectorizer never removes/merges regions as a quality cleanup action. Estimated widths and JPEG-artifact labels are advisory only.
-- Running paths are geometry diagnostics only. Satin/tatami/underlay, sequencing, pull compensation, machine encoders, stitch-accurate preview, STAI editing, frontend, billing, persistence, ML, and sew-out validation remain planned.
+- Running paths are geometry diagnostics only. Satin paths are generated only for explicitly selected, validated columns; automatic decomposition is limited and unsupported geometry must remain explicitly unsupported. Neither path class is machine-encoded or sew-out-validated.
+- Automatic satin rails require a single simple polygon and an ordered unbranched centerline. Cross-sections are selected only when one connected polygon interval contains the centerline. Endpoint trims and failed constraints are reported. Explicit rails still require full polygon-segment containment, including holes.
+- Tatami/underlay, sequencing, pull compensation, machine encoders, stitch-accurate preview, STAI editing, frontend, billing, persistence, ML, and sew-out validation remain planned.
 - Provisional running defaults: target/min/max 2.5/0.5/4.0 mm, simplification 0.2 mm, deviation 0.25 mm. Failed constraints remain failed.
 - Require explicit path/region selection and complexity caps; never connect disconnected paths with stitches.

@@ -30,9 +30,13 @@ The vectorizer enforces image pixel, region, total boundary-edge, and vertex lim
 
 ## Implemented versus planned
 
-Implemented: Phase 1 through 3 preprocessing, segmentation, vectorization and analysis, plus Phase 4 local running-stitch generation, explicit selectors, validation, CLI artifacts and tests. Planned: satin/tatami/underlay, global sequencing, product routes, STAI editing, stitch preview, machine encoding, SaaS flows, billing and ML.
+Implemented: Phase 1 through 3 preprocessing, segmentation, vectorization and analysis; Phase 4 local running-stitch generation; and Phase 5 bounded satin columns, suitability, skeleton graphs, explicit/automatic rail correspondence, satin paths, validation, CLI diagnostics and tests. Planned: tatami/underlay, global sequencing, product routes, STAI editing, stitch preview, machine encoding, SaaS flows, billing and ML.
 
 
 ## Phase 4 boundary
 
 `path_geometry`, `stitch_models`, `stitch_generation`, `path_selection`, and `stitch_validation` are engine-only modules. The CLI composes the existing image pipeline or loads existing Phase 3 vector-result JSON with explicit selections, then writes diagnostics. No automatic region assignment or inter-path travel occurs. JSON/SVG/PNG outputs are not an editable STAI or machine file.
+
+## Phase 5 boundary
+
+`satin_centerline`, `satin_analysis`, `satin_geometry`, `satin_generation`, `satin_validation`, and `satin_models` remain framework-independent. Shapely performs polygon clipping/containment and STRtree crossing candidates; project-owned code builds the skeleton graph, correspondence policy, alternating needle sequence, stable IDs, quality limits, and validation report. Automatic rails require an ordered single centerline and uniquely justified cross-section intervals. CLI selection is explicit; one run processes a selected region or authored rail pair. Unsupported geometry remains intact and is reported. No sequencing or machine commands beyond shared STITCH exist.

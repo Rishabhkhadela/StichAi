@@ -1,0 +1,9 @@
+{
+  "description": "Invalid explicit satin column whose cross-stitches cross a protected polygon hole.",
+  "polygon": {
+    "exterior_mm": [[0, 0], [30, 0], [30, 4], [0, 4], [0, 0]],
+    "holes_mm": [[[14, 1], [16, 1], [16, 3], [14, 3], [14, 1]]]
+  },
+  "rail_a_mm": [[0, 0], [30, 0]],
+  "rail_b_mm": [[0, 4], [30, 4]]
+}

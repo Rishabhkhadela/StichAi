@@ -8,3 +8,9 @@ The Phase 3 `vector_preview.svg` is only a local diagnostic artifact. It contain
 ## Phase 4 diagnostic model
 
 Implemented JSON carries strategy, source polyline, open/closed flag, stable path ID, source/color provenance, absolute needle positions, STITCH commands, movement statistics and validation. Shared vocabulary reserves JUMP/TRIM/COLOR_CHANGE/STOP/END for later work, while this phase emits STITCH only. It is diagnostic JSON, not the planned STAI archive; coordinates are not quantized to DST units.
+
+## Phase 5 satin JSON
+
+Implemented deterministic models include `SatinStitchConfig`, `SatinSuitabilityAssessment`, `SatinRail`, `SatinCrossSection`, `RailCorrespondence`, `SatinColumn`, `SatinGenerationWarning`, `SatinStitchStatistics`, `SatinValidationReport`, and `SatinStitchResult`. Satin needle paths use the common `StitchPath` structure with `stitch_type="satin"`, existing STITCH commands, absolute millimeter positions, source/color provenance, and stable IDs. JSON round-trips preserve geometry and validation. Runtime and memory observations stay in the CLI statistics sidecar so domain JSON stays deterministic.
+
+The CLI `stitch_paths.json` and `satin_columns.json` are diagnostics, not editable STAI. Polygon rings and holes are stored in the satin column record when known. Unsupported geometry is represented by structured status and reasons; no fake needle sequence is emitted.

@@ -32,9 +32,9 @@ Run `stitchai-vectorize --input datasets\synthetic --output outputs\phase3 --wid
 
 Outputs are local, repeatable, and excluded from Git. The SVG contains geometry paths and no embedded raster; it is a diagnostic preview, not an STAI document and not an embroidery file.
 
-## Planned
+## Implemented milestone status
 
-No stitch generation, running/satin/tatami/underlay, stitch ordering, density, pull compensation, jumps, trims, color changes, STAI editing, stitch preview, DST/PES/EXP/JEF encoder, ML model, database, billing, or full web application is implemented. Physical sew-outs and machine validation have not occurred.
+Phases 1–5 implement raster preprocessing, segmentation, vectorization, geometry analysis, running paths, and bounded satin-column paths. Tatami/underlay, stitch ordering, density, pull compensation, jumps, trims, color changes, STAI editing, stitch-accurate preview, DST/PES/EXP/JEF encoders, ML, database, billing, and the full web application are not implemented. Physical sew-outs and machine validation have not occurred.
 
 
 ## Implemented: running-stitch generation (Phase 4)
@@ -45,6 +45,20 @@ Single running traverses each segment once. Double running traverses forward the
 
 Callers explicitly select polygon exteriors, hole boundaries, all boundaries, user polylines, or supported unbranched skeletons. Holes/disconnected components remain separate; branched skeletons are rejected. Validation checks coordinates, commands/continuity, movement limits, endpoints/closure, corners, deviation, bounds and complexity. The CLI `stitchai-running` accepts raster artwork, existing Phase 3 vector-result JSON plus its source image, or an authored polyline; it writes actual-coordinate review SVG/PNG/JSON. Existing vector JSON already stores physical scale and cannot select skeletons without raster masks. Its geometric length is not thread consumption; no machine or production validation is claimed.
 
-## Still planned
+## Still planned after Phase 5
 
-Satin/tatami/underlay, pull compensation, global sequencing, travel/jumps/trims/color changes, STAI editing, stitch-accurate preview, DST/PES/EXP/JEF, ML, persistence, billing and UI.
+Tatami/underlay, pull compensation, global sequencing, travel/jumps/trims/color changes, STAI editing, stitch-accurate preview, DST/PES/EXP/JEF, ML, persistence, billing and UI.
+
+## Implemented: Phase 5 satin columns
+
+`satin_models.py` adds validated millimeter configuration, suitability assessment, rails, cross-sections, correspondence, columns, warnings, statistics, and validation/result models. Generated paths reuse the common `StitchPath`, `StitchPoint`, and `STITCH` command vocabulary with `stitch_type="satin"`; running strategies remain restricted to running/double/bean.
+
+The project-owned skeleton graph maps Zhang–Suen pixels into centered +Y-up millimeters, builds deterministic 8-neighbor connectivity with diagonal shortcut suppression, and reports components, endpoints, branches and cycles. Only a single ordered unbranched centerline is eligible for automatic rails. Tangents use a bounded local window. Optional Gaussian arc-length smoothing is applied only when sampled deviation and polygon containment pass; otherwise the source centerline is retained and warned.
+
+Automatic rail extraction clips normal cross-sections against the source polygon. It accepts the unique connected interior interval containing the validated centerline; multiple intervals containing it, missing intervals in the interior, rail swaps, discontinuities, crossing rails, holes, and unsupported topology are rejected. End sections may be trimmed inward when cap geometry creates ambiguous cross-sections; the trim distance is explicit in warnings. This does not decompose arbitrary concave designs.
+
+Explicit rail correspondence normalizes opposing-rail direction by endpoint cost, samples both rails by normalized arc length, constructs a monotonic midpoint station, and supports unequal vertex counts and lengths. Adaptive station count accounts for centerline progression and observed rail length. Widths and movements are measured from computed coordinates; incompatible limits fail validation rather than changing the rails.
+
+Needle penetrations are endpoint-inclusive and alternate rail sides. Same-rail spacing is measured every two penetrations; alternating progression is the centerline station spacing. A 30 mm by 4 mm straight reference at 0.4/0.2 mm yields 151 positions, 150 movements, and `sqrt(4^2 + 0.2^2) = 4.0049969 mm` diagonal movements. The validator checks full stitch segments and points against the selected polygon, including holes, plus widths, movement limits, same-rail spacing, rail/stitch crossings and complexity. Geometric path length is not thread consumption.
+
+`stitchai-satin` consumes PNG/JPEG artwork, existing vector JSON plus source raster, or explicit millimeter rails. It generates actual SVG paths and coordinate-mapped PNG diagnostics. Outputs are review artifacts, not a machine file. Supported automatic scope is narrow; broad raster lettering and curved pixel boundaries may return review/unsupported results. See `docs/PHASE5_AUDIT.md`.
