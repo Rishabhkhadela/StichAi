@@ -77,3 +77,10 @@ Updated 2026-12-05.
 - [ ] DST with independent parser/sew-out checks; PES/EXP/JEF later.
 - [ ] Web UI, auth, projects, uploads/jobs, database/storage, Redis/Celery, billing and operations.
 - [ ] ML recommendations only after labeled deterministic-baseline data/evaluation.
+
+## Phase 5.1
+
+- [x] Extend eligible endpoints, preserve extension decisions, evaluate local spacing and measure coverage independently.
+- [x] Generate and test the scale-labeled coverage overlay, endpoint detail, spacing profile and structured measurements.
+- [x] Compare both engines on the same 16 synthetic cases and record results in `PHASE5_1_AUDIT.md`.
+- [ ] Resolve the thin raster arc and evaluate additional artwork. The pointed tip requires explicit terminal-gap review at the configured minimum width.

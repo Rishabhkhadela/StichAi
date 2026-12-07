@@ -50,10 +50,17 @@ class SatinStitchConfig:
     max_cross_sections: int = 100_001
     max_vertices: int = 250_000
 
+    minimum_geometric_coverage_ratio: float = 0.95
+    maximum_endpoint_extension_mm: float = 12.0
+    normal_estimation_window_mm: float = 1.0
+    maximum_cross_section_angle_deg: float = 20.0
+
     def __post_init__(self):
         names = ("same_rail_spacing_mm", "alternating_progression_mm", "minimum_stitch_length_mm",
                  "maximum_stitch_length_mm", "maximum_satin_width_mm", "minimum_column_width_mm",
-                 "geometry_tolerance_mm", "centerline_smoothing_mm")
+                 "geometry_tolerance_mm", "centerline_smoothing_mm", "minimum_geometric_coverage_ratio",
+                 "maximum_endpoint_extension_mm", "normal_estimation_window_mm",
+                 "maximum_cross_section_angle_deg")
         for name in names:
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
@@ -67,6 +74,12 @@ class SatinStitchConfig:
             raise ValueError("minimum column width exceeds maximum satin width")
         if self.geometry_tolerance_mm < 0 or self.centerline_smoothing_mm < 0:
             raise ValueError("geometry tolerance and smoothing cannot be negative")
+        if not 0.0 <= self.minimum_geometric_coverage_ratio <= 1.0:
+            raise ValueError("minimum geometric coverage ratio must be between zero and one")
+        if self.maximum_endpoint_extension_mm <= 0 or self.normal_estimation_window_mm <= 0:
+            raise ValueError("endpoint extension and normal-estimation limits must be positive")
+        if not 0.0 < self.maximum_cross_section_angle_deg <= 90.0:
+            raise ValueError("maximum cross-section angle must be in (0, 90]")
         if self.start_side not in ("rail_a", "rail_b") or not isinstance(self.reverse_path, bool):
             raise ValueError("invalid start side or reversal flag")
         for name in ("max_stitches", "max_cross_sections", "max_vertices"):
@@ -191,6 +204,9 @@ class SatinColumn:
     polygon_exterior_mm: tuple[tuple[float, float], ...] | None = None
     polygon_holes_mm: tuple[tuple[tuple[float, float], ...], ...] = ()
     suitability: SatinSuitabilityAssessment | None = None
+    original_centerline_mm: tuple[tuple[float, float], ...] = ()
+    extended_centerline_mm: tuple[tuple[float, float], ...] = ()
+    endpoint_extensions: tuple["SatinEndpointExtension", ...] = ()
 
     def __post_init__(self):
         if not self.column_id.startswith("satin-"):
@@ -201,6 +217,10 @@ class SatinColumn:
             raise ValueError("invalid column color ID")
         if self.centerline_mm:
             _polyline(self.centerline_mm, "centerline")
+        if self.original_centerline_mm:
+            _polyline(self.original_centerline_mm, "original centerline")
+        if self.extended_centerline_mm:
+            _polyline(self.extended_centerline_mm, "extended centerline")
         if self.polygon_exterior_mm is not None:
             _polyline(self.polygon_exterior_mm, "polygon exterior", 4)
             if self.polygon_exterior_mm[0] != self.polygon_exterior_mm[-1]:
@@ -209,6 +229,71 @@ class SatinColumn:
             _polyline(hole, "polygon hole", 4)
             if hole[0] != hole[-1]:
                 raise ValueError("polygon hole ring must be closed")
+
+
+@dataclass(frozen=True)
+class SatinEndpointExtension:
+    side: Literal["start", "end"]
+    original_point_mm: tuple[float, float]
+    extended_point_mm: tuple[float, float]
+    distance_mm: float
+    applied: bool
+    reason: str
+
+    def __post_init__(self):
+        if self.side not in ("start", "end"):
+            raise ValueError("endpoint side must be start or end")
+        _point(self.original_point_mm, "original endpoint")
+        _point(self.extended_point_mm, "extended endpoint")
+        if not math.isfinite(self.distance_mm) or self.distance_mm < 0:
+            raise ValueError("extension distance must be finite and non-negative")
+        if not math.isclose(self.distance_mm, math.dist(self.original_point_mm, self.extended_point_mm), abs_tol=1e-7):
+            raise ValueError("extension distance does not match endpoint coordinates")
+        if not isinstance(self.applied, bool) or not self.reason.strip():
+            raise ValueError("endpoint decision requires a boolean outcome and reason")
+
+
+@dataclass(frozen=True)
+class SatinCoverageAssessment:
+    column_id: str
+    status: Literal["complete", "meets_target", "incomplete", "invalid"]
+    source_polygon_area_mm2: float
+    valid_satin_envelope_area_mm2: float
+    envelope_intersection_area_mm2: float
+    uncovered_polygon_area_mm2: float
+    envelope_overflow_area_mm2: float
+    geometric_area_coverage_ratio: float
+    required_area_coverage_ratio: float
+    longitudinal_coverage_ratio: float | None
+    source_longitudinal_span_mm: float | None
+    generated_longitudinal_span_mm: float | None
+    start_uncovered_distance_mm: float
+    end_uncovered_distance_mm: float
+    uncovered_region_count: int
+    maximum_uncovered_component_area_mm2: float
+    invalid_cell_count: int = 0
+    overlapping_cell_count: int = 0
+    warnings: tuple[str, ...] = ()
+
+    def __post_init__(self):
+        if not self.column_id.startswith("satin-") or self.status not in ("complete", "meets_target", "incomplete", "invalid"):
+            raise ValueError("coverage assessment has an invalid column or status")
+        values = (self.source_polygon_area_mm2, self.valid_satin_envelope_area_mm2,
+                  self.envelope_intersection_area_mm2, self.uncovered_polygon_area_mm2,
+                  self.envelope_overflow_area_mm2, self.start_uncovered_distance_mm,
+                  self.end_uncovered_distance_mm, self.maximum_uncovered_component_area_mm2)
+        if any(not math.isfinite(x) or x < 0 for x in values):
+            raise ValueError("coverage areas and distances must be finite and non-negative")
+        for name in ("geometric_area_coverage_ratio", "required_area_coverage_ratio"):
+            value = getattr(self, name)
+            if not math.isfinite(value) or not 0 <= value <= 1:
+                raise ValueError(f"{name} must be between zero and one")
+        optional = (self.longitudinal_coverage_ratio, self.source_longitudinal_span_mm,
+                    self.generated_longitudinal_span_mm)
+        if any(x is not None and (not math.isfinite(x) or x < 0) for x in optional):
+            raise ValueError("optional longitudinal metrics must be finite and non-negative")
+        if min(self.uncovered_region_count, self.invalid_cell_count, self.overlapping_cell_count) < 0:
+            raise ValueError("coverage counts must be non-negative")
 
 
 @dataclass(frozen=True)
@@ -251,6 +336,15 @@ class SatinStitchStatistics:
     unsupported_region_count: int
     validation_error_count: int
     validation_warning_count: int
+    minimum_same_rail_spacing_mm: float = 0.0
+    maximum_same_rail_spacing_mm: float = 0.0
+    minimum_rail_a_spacing_mm: float = 0.0
+    maximum_rail_a_spacing_mm: float = 0.0
+    mean_rail_a_spacing_mm: float = 0.0
+    minimum_rail_b_spacing_mm: float = 0.0
+    maximum_rail_b_spacing_mm: float = 0.0
+    mean_rail_b_spacing_mm: float = 0.0
+    maximum_cross_section_angle_change_deg: float = 0.0
 
     def __post_init__(self):
         count_names = ("satin_column_count", "stitch_path_count", "stitch_movement_count", "needle_position_count",
@@ -262,7 +356,10 @@ class SatinStitchStatistics:
         value_names = ("total_geometric_path_length_mm", "minimum_stitch_length_mm", "maximum_stitch_length_mm",
                        "mean_stitch_length_mm", "median_stitch_length_mm", "minimum_column_width_mm",
                        "maximum_column_width_mm", "mean_column_width_mm", "rail_a_length_mm", "rail_b_length_mm",
-                       "mean_same_rail_spacing_mm", "maximum_direction_change_deg")
+                        "mean_same_rail_spacing_mm", "maximum_direction_change_deg", "minimum_same_rail_spacing_mm",
+                        "maximum_same_rail_spacing_mm", "minimum_rail_a_spacing_mm", "maximum_rail_a_spacing_mm",
+                        "mean_rail_a_spacing_mm", "minimum_rail_b_spacing_mm", "maximum_rail_b_spacing_mm",
+                        "mean_rail_b_spacing_mm", "maximum_cross_section_angle_change_deg")
         if any(not math.isfinite(getattr(self, n)) or getattr(self, n) < 0 for n in value_names):
             raise ValueError("statistics values must be finite and non-negative")
 
@@ -282,15 +379,25 @@ class SatinValidationReport:
     short_stitch_count: int = 0
     long_stitch_count: int = 0
     deterministic: bool = True
+    invalid_envelope_cell_count: int = 0
+    overlapping_envelope_cell_count: int = 0
+    envelope_overflow_area_mm2: float = 0.0
+    incomplete_coverage_count: int = 0
+    endpoint_concentration_count: int = 0
+    stitch_path_valid: bool | None = None
 
     def __post_init__(self):
         if self.passed and self.errors:
             raise ValueError("passing satin validation cannot contain errors")
         counts = (self.checked_positions, self.checked_segments, self.out_of_region_stitch_count,
                   self.hole_crossing_count, self.rail_crossing_count, self.stitch_crossing_count, self.zero_length_movement_count,
-                  self.short_stitch_count, self.long_stitch_count)
+                  self.short_stitch_count, self.long_stitch_count, self.invalid_envelope_cell_count,
+                  self.overlapping_envelope_cell_count, self.incomplete_coverage_count,
+                  self.endpoint_concentration_count)
         if any(isinstance(x, bool) or not isinstance(x, int) or x < 0 for x in counts):
             raise ValueError("validation counts must be non-negative integers")
+        if not math.isfinite(self.envelope_overflow_area_mm2) or self.envelope_overflow_area_mm2 < 0:
+            raise ValueError("envelope overflow area must be finite and non-negative")
 
 
 @dataclass(frozen=True)
@@ -303,6 +410,7 @@ class SatinStitchResult:
     validation: SatinValidationReport
     config: SatinStitchConfig
     status: Literal["supported", "review", "unsupported"]
+    coverage_assessments: tuple[SatinCoverageAssessment, ...] = ()
 
     def __post_init__(self):
         if self.status not in ("supported", "review", "unsupported"):
@@ -311,6 +419,8 @@ class SatinStitchResult:
             raise ValueError("stitch path statistics mismatch")
         if self.status == "supported" and (not self.validation.passed or not self.stitch_paths):
             raise ValueError("supported result requires passing generated stitch paths")
+        if self.status == "supported" and any(c.status not in ("complete", "meets_target") for c in self.coverage_assessments):
+            raise ValueError("supported result cannot have incomplete or invalid coverage")
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -324,6 +434,8 @@ class SatinStitchResult:
         d = dict(value); d["config"] = SatinStitchConfig(**d["config"])
         d["assessments"] = tuple(SatinSuitabilityAssessment(**{**a, "reasons": tuple(a["reasons"]), "warnings": tuple(a["warnings"])}) for a in d["assessments"])
         d["warnings"] = tuple(SatinGenerationWarning(**w) for w in d["warnings"])
+        d["coverage_assessments"] = tuple(SatinCoverageAssessment(**{**c, "warnings": tuple(c.get("warnings", ()))})
+                                           for c in d.get("coverage_assessments", ()))
         d["validation"] = SatinValidationReport(**{**d["validation"], "errors": tuple(d["validation"]["errors"]), "warnings": tuple(d["validation"]["warnings"])})
         columns = []
         for raw in d["columns"]:
@@ -333,6 +445,10 @@ class SatinStitchResult:
             c["cross_sections"] = tuple(SatinCrossSection(**{**s, "rail_a_mm": tuple(s["rail_a_mm"]), "rail_b_mm": tuple(s["rail_b_mm"]), "normal_xy": None if s["normal_xy"] is None else tuple(s["normal_xy"])}) for s in c["cross_sections"])
             c["warnings"] = tuple(c["warnings"]); x["correspondence"] = RailCorrespondence(**c)
             x["centerline_mm"] = tuple(map(tuple, x["centerline_mm"]))
+            x["original_centerline_mm"] = tuple(map(tuple, x.get("original_centerline_mm", ())))
+            x["extended_centerline_mm"] = tuple(map(tuple, x.get("extended_centerline_mm", ())))
+            x["endpoint_extensions"] = tuple(SatinEndpointExtension(**{**e, "original_point_mm": tuple(e["original_point_mm"]),
+                "extended_point_mm": tuple(e["extended_point_mm"])}) for e in x.get("endpoint_extensions", ()))
             x["polygon_exterior_mm"] = None if x["polygon_exterior_mm"] is None else tuple(map(tuple, x["polygon_exterior_mm"]))
             x["polygon_holes_mm"] = tuple(tuple(map(tuple, h)) for h in x["polygon_holes_mm"])
             x["suitability"] = None if x["suitability"] is None else next(a for a in d["assessments"] if a.source_region_id == x["suitability"]["source_region_id"])

@@ -19,6 +19,7 @@ from .models import PreprocessConfig
 from .satin_centerline import build_skeleton_graph
 from .satin_generation import (generate_satin_for_region, generate_satin_from_explicit_rails,
                                unsupported_satin_result)
+from .satin_diagnostics import FILES, render
 from .satin_models import SatinStitchConfig
 from .segmentation import SegmentationConfig, segment_image
 from .vectorization import vectorize_segmentation
@@ -32,7 +33,7 @@ _ARTIFACTS = (
     "satin_stitches.svg", "needle_points.png", "stitch_directions.png", "stitch_length_heatmap.png",
     "rail_spacing_heatmap.png", "unsupported_regions.png", "satin_columns.json", "stitch_paths.json",
     "stitch_statistics.json", "validation_report.json",
-)
+) + FILES
 
 
 def build_parser():
@@ -54,10 +55,11 @@ def build_parser():
     p.add_argument("--min-stitch-mm", type=float, default=0.5); p.add_argument("--max-stitch-mm", type=float, default=7.0)
     p.add_argument("--min-column-width-mm", type=float, default=1.0); p.add_argument("--max-satin-width-mm", type=float, default=7.0)
     p.add_argument("--geometry-tolerance-mm", type=float, default=0.25); p.add_argument("--centerline-smoothing-mm", type=float, default=0.0)
+    p.add_argument("--minimum-coverage", type=float, default=0.95)
     p.add_argument("--start-side", choices=("rail_a", "rail_b"), default="rail_a"); p.add_argument("--reverse-path", action="store_true")
     p.add_argument("--max-stitches", type=int, default=100_000); p.add_argument("--max-cross-sections", type=int, default=100_001)
     p.add_argument("--max-vertices", type=int, default=250_000); p.add_argument("--max-pixels", type=int, default=40_000_000)
-    p.add_argument("--output", type=Path, default=Path("outputs/phase5"))
+    p.add_argument("--output", type=Path, default=Path("outputs/phase5_1"))
     return p
 
 
@@ -233,7 +235,7 @@ def _config(args):
         alternating_progression_mm=args.alternating_progression_mm, minimum_stitch_length_mm=args.min_stitch_mm,
         maximum_stitch_length_mm=args.max_stitch_mm, maximum_satin_width_mm=args.max_satin_width_mm,
         minimum_column_width_mm=args.min_column_width_mm, geometry_tolerance_mm=args.geometry_tolerance_mm,
-        centerline_smoothing_mm=args.centerline_smoothing_mm, start_side=args.start_side,
+        minimum_geometric_coverage_ratio=args.minimum_coverage, centerline_smoothing_mm=args.centerline_smoothing_mm, start_side=args.start_side,
         reverse_path=args.reverse_path, max_stitches=args.max_stitches,
         max_cross_sections=args.max_cross_sections, max_vertices=args.max_vertices)
 
@@ -295,6 +297,7 @@ def _run(args):
     original.save(directory / "original.png", optimize=False)
     transform = vectors.coordinate_transform
     _render_diagnostics(directory, original, vectors, result, transform, config, graph if args.mode == "automatic" else None)
+    render(directory,result,_region_polygon(region) if region else polygon if args.mode=="explicit" else None)
     _json(directory / "satin_columns.json", [asdict(x) for x in result.columns])
     _json(directory / "stitch_paths.json", {"paths": [asdict(x) for x in result.stitch_paths], "status": result.status,
         "config": asdict(config), "warnings": [asdict(x) for x in result.warnings]})
@@ -307,7 +310,7 @@ def _run(args):
         "assessments": [asdict(a) for a in result.assessments], "warnings": [asdict(w) for w in result.warnings]})
     _json(directory / _MANIFEST, {"artifacts": list(_ARTIFACTS)})
     print(f"{result.status.upper()}: {result.statistics.stitch_movement_count} satin movements; {directory}")
-    return 0 if result.validation.passed else 2
+    return 0 if result.status == "supported" else 2
 
 
 def main(argv=None):

@@ -4,7 +4,7 @@ StitchAI is an AI-first embroidery digitizing SaaS built around a proprietary de
 
 ## Windows PowerShell setup
 
-Python 3.11.7 is used for development in this workspace. Python 3.12 is the target but has not been verified.
+Phase 5 was tested on Windows with Python 3.11.7. Phase 5.1 was tested on Linux with Python 3.12.16.
 
 ```powershell
 py -3.12 -m venv .venv
@@ -76,7 +76,7 @@ Install the engine (the package now exposes `stitchai-satin`) and inspect stable
 ```powershell
 python -m pip install -e .\packages\embroidery-engine
 stitchai-satin --input datasets\synthetic\phase5\straight_column.png --list-regions --width-mm 30
-stitchai-satin --input datasets\synthetic\phase5\straight_column.png --region-id <region-id> --width-mm 30 --output outputs\phase5\straight_column
+stitchai-satin --input datasets\synthetic\phase5\straight_column.png --region-id <region-id> --width-mm 30 --output outputs\phase5_1\straight_column
 ```
 
 Use `--mode automatic` for conservative centerline-normal rail extraction. Existing vector JSON is accepted with its source raster; select the matching segmentation profile (`phase2` or `vectorization`) so source-region IDs match. Explicit millimeter rails can be supplied with `--mode explicit --rails-json file.json`; the file uses `rail_a_mm`, `rail_b_mm`, and can include `polygon: {exterior_mm, holes_mm}`. When a vector region is selected, its polygon is used for containment.
@@ -86,3 +86,14 @@ Same-rail spacing defaults to 0.4 mm and alternating progression to 0.2 mm. Stit
 `outputs/phase5/` contains the original normalized artwork, actual vector paths, suitability and skeleton views, rails and cross-sections, computed satin stitches, needle points, length/spacing heatmaps, unsupported-region view, columns/paths JSON, statistics, and validation report. Repeated runs remove only manifest-owned artifacts. `python scripts\benchmark_phase5.py` writes the synthetic report and a complete CLI artifact set. Generated outputs are Git-ignored.
 
 The common stitch model now permits `stitch_type: satin` and reuses `STITCH` movements. This does not implement tie-ins, global sequencing/travel, trims, machine encoding, STAI editing, or production validation. See `docs/PHASE5_AUDIT.md` for measured outcomes and remaining limitations.
+
+## Phase 5.1 satin coverage
+
+Run the 30 mm regression with the installed engine from the repository root.
+
+```powershell
+stitchai-satin --input datasets/synthetic/phase5/straight_column.png --region-id region-1cb8ea1b4729-00001e-00000f-00000c3b --width-mm 30 --segmentation-profile vectorization --output outputs/phase5_1/straight_column
+python -m pytest -q
+```
+
+Inspect `coverage_statistics.json` and `coverage_overlay.svg` in the output directory. The CLI returns 0 for supported, 2 for review or unsupported, and 1 for a processing error. A valid path can require review for a terminal gap. The default area target is 0.95 and can be set with `--minimum-coverage`. See [the Phase 5.1 audit](docs/PHASE5_1_AUDIT.md) for all benchmark cases, observed limits, and reproduction commands.

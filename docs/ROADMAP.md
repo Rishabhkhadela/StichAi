@@ -11,3 +11,7 @@
 9. PES/EXP/JEF and ML strategy recommendations only after a deterministic, labeled baseline.
 
 No phase is production-ready without physical sew-outs on representative machines, fabrics, stabilizers, and threads.
+
+## Phase 5.1 checkpoint
+
+The straight-column coverage regression meets its provisional target. Automatic raster arc handling and tip-width decisions remain bounded. Use the acceptance results in `PHASE5_1_AUDIT.md` when deciding Phase 6 scope. Physical embroidery validation remains open.

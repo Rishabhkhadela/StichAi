@@ -1,7 +1,7 @@
 """Deterministic satin needle paths from validated opposing rails."""
 from __future__ import annotations
 
-from dataclasses import asdict
+from dataclasses import asdict, replace
 import math
 import statistics
 import time
@@ -12,11 +12,12 @@ from .path_geometry import path_length, stable_path_id
 from .satin_analysis import assess_satin_suitability
 from .satin_centerline import SkeletonGraph, smooth_centerline
 from .satin_geometry import (UnsupportedSatinGeometry, automatic_rail_correspondence,
-                             explicit_rail_correspondence, make_rail, polygon_from_components)
+                             extend_endpoints, explicit_rail_correspondence, make_rail, polygon_from_components)
 from .satin_models import (RailCorrespondence, SatinColumn, SatinGenerationWarning, SatinRail,
                            SatinStitchConfig, SatinStitchResult, SatinStitchStatistics,
                            SatinSuitabilityAssessment, SatinValidationReport, stable_satin_id)
-from .satin_validation import validate_satin_paths
+from .satin_coverage import rail_profile, section_angles
+from .satin_validation import validate_satin_geometry
 from .stitch_models import StitchCommand, StitchPath, StitchPathStatistics, StitchPoint
 
 
@@ -30,7 +31,7 @@ def unsupported_satin_result(config: SatinStitchConfig, reason: str, *, source_r
                              assessment: SatinSuitabilityAssessment | None = None,
                              code="unsupported_geometry") -> SatinStitchResult:
     warning = SatinGenerationWarning(code, reason, "error", source_region_id)
-    validation = SatinValidationReport(passed=False, errors=(reason,), deterministic=True)
+    validation = SatinValidationReport(passed=False, errors=(reason,), deterministic=True, stitch_path_valid=False)
     return SatinStitchResult((), (), () if assessment is None else (assessment,), (warning,),
                              _empty_stats(unsupported=1, error_count=1), validation, config, "unsupported")
 
@@ -101,9 +102,17 @@ def _summarize(columns, paths, validation, config, started, warnings, unsupporte
         sum(x > config.maximum_stitch_length_mm + 1e-9 for x in lengths),
         sum(not c.correspondence.cross_sections[i].width_mm > 0 for c in columns for i in range(len(c.correspondence.cross_sections))),
         validation.out_of_region_stitch_count, validation.stitch_crossing_count, max(turn_angles, default=0.0), unsupported,
-        len(validation.errors), len(warnings) + len(validation.warnings),
+        len(validation.errors), sum(w.severity == "warning" for w in warnings) + len(validation.warnings),
     )
-    return stats
+    rows = [row for c,p in zip(columns,paths) for row in rail_profile(c,p,config)]
+    extra = dict(minimum_same_rail_spacing_mm=min(same,default=0.), maximum_same_rail_spacing_mm=max(same,default=0.),
+                 maximum_cross_section_angle_change_deg=max((a for c in columns for a in section_angles(c)), default=0.))
+    for side in ("A","B"):
+        values = [r["spacing_mm"] for r in rows if r["rail"]==side]
+        suffix = f"_rail_{side.lower()}_spacing_mm"
+        extra.update({"minimum"+suffix:min(values,default=0.), "maximum"+suffix:max(values,default=0.),
+                      "mean"+suffix:statistics.fmean(values) if values else 0.})
+    return replace(stats,**extra)
 
 
 def _result(columns, config, polygons, assessments=(), warnings=(), unsupported=0, started=None, timings=None):
@@ -113,7 +122,7 @@ def _result(columns, config, polygons, assessments=(), warnings=(), unsupported=
     if timings is not None:
         timings["stitch_generation_seconds"] = time.perf_counter() - generation_started
     validation_started = time.perf_counter()
-    validation = validate_satin_paths(tuple(columns), paths, config, polygons)
+    validation, coverage = validate_satin_geometry(tuple(columns), paths, config, polygons)
     if timings is not None:
         timings["validation_seconds"] = time.perf_counter() - validation_started
     warnings = tuple(warnings)
@@ -122,11 +131,11 @@ def _result(columns, config, polygons, assessments=(), warnings=(), unsupported=
     stats = _summarize(columns, paths, validation, config, started, warnings, unsupported)
     if not paths and unsupported:
         status = "unsupported"
-    elif validation.passed and not unsupported:
+    elif validation.passed and not unsupported and all(c.status in ("complete", "meets_target") for c in coverage):
         status = "supported"
     else:
         status = "review"
-    return SatinStitchResult(tuple(columns), paths, tuple(assessments), warnings, stats, validation, config, status)
+    return SatinStitchResult(tuple(columns), paths, tuple(assessments), warnings, stats, validation, config, status, coverage)
 
 
 def generate_satin_from_explicit_rails(rail_a_points, rail_b_points, *, polygon,
@@ -136,7 +145,7 @@ def generate_satin_from_explicit_rails(rail_a_points, rail_b_points, *, polygon,
                                        centerline=(), timings: dict[str, float] | None = None) -> SatinStitchResult:
     """Generate from user-provided millimeter rails; polygon containment is mandatory."""
     cfg = config or SatinStitchConfig(); started = time.perf_counter()
-    if polygon is None or polygon.is_empty or not polygon.is_valid:
+    if polygon is None or polygon.geom_type != "Polygon" or polygon.is_empty or not polygon.is_valid:
         return unsupported_satin_result(cfg, "a valid source polygon is required for segment containment checks",
                                         source_region_id=source_region_id, code="missing_source_polygon")
     try:
@@ -163,20 +172,22 @@ def generate_satin_from_centerline(centerline_mm, *, polygon, config: SatinStitc
                                    timings: dict[str, float] | None = None) -> SatinStitchResult:
     """Generate automatic opposing rails from a validated, ordered centerline."""
     cfg = config or SatinStitchConfig(); started = time.perf_counter()
-    if polygon is None or polygon.is_empty or not polygon.is_valid:
+    if polygon is None or polygon.geom_type != "Polygon" or polygon.is_empty or not polygon.is_valid:
         return unsupported_satin_result(cfg, "a valid source polygon is required for automatic rails",
                                         source_region_id=source_region_id, code="invalid_source_polygon")
     try:
         rail_started = time.perf_counter()
+        centerline_mm = tuple(map(tuple, centerline_mm))
+        extended, decisions = extend_endpoints(centerline_mm, polygon, cfg)
         correspondence, final_centerline = automatic_rail_correspondence(
-            centerline_mm, polygon, cfg, source_region_id=source_region_id
+            extended, polygon, cfg, source_region_id=source_region_id
         )
         if timings is not None:
             timings["rail_extraction_seconds"] = time.perf_counter() - rail_started
         exterior = tuple((float(x), float(y)) for x, y in polygon.exterior.coords)
         holes = tuple(tuple((float(x), float(y)) for x, y in ring.coords) for ring in polygon.interiors)
         column = SatinColumn(stable_satin_id(source_region_id, color_id, correspondence.correspondence_id),
-                             source_region_id, color_id, correspondence, final_centerline, exterior, holes)
+                             source_region_id, color_id, correspondence, final_centerline, exterior, holes, None, centerline_mm, extended, decisions)
         warnings = tuple(SatinGenerationWarning("endpoint_adjusted", message, "warning", source_region_id)
                          for message in correspondence.warnings)
         return _result((column,), cfg, {source_region_id: polygon} if source_region_id else {}, warnings=warnings,
@@ -208,7 +219,11 @@ def generate_satin_for_region(region, skeleton_graph: SkeletonGraph | None, *,
         centerline = next(c.centerline_mm for c in skeleton_graph.components if c.ordered and not c.is_cycle)
         smooth, deviation, smoothed = smooth_centerline(centerline, radius_mm=cfg.centerline_smoothing_mm,
                                                         tolerance_mm=cfg.geometry_tolerance_mm, polygon=polygon)
-        correspondence, final_centerline = automatic_rail_correspondence(smooth, polygon, cfg,
+        window = cfg.normal_estimation_window_mm
+        half_width = 0.5 * (assessment.local_width_median_mm or 0.0)
+        raster_cfg = replace(cfg, normal_estimation_window_mm=window * max(1, math.ceil(half_width / window)))
+        extended, decisions = extend_endpoints(smooth, polygon, raster_cfg)
+        correspondence, final_centerline = automatic_rail_correspondence(extended, polygon, raster_cfg,
                                                                            source_region_id=region.source_region_id)
         if timings is not None:
             timings["rail_extraction_seconds"] = time.perf_counter() - rail_started
@@ -222,7 +237,7 @@ def generate_satin_for_region(region, skeleton_graph: SkeletonGraph | None, *,
         exterior = tuple((float(x), float(y)) for x, y in polygon.exterior.coords)
         column = SatinColumn(stable_satin_id(region.source_region_id, region.color_id, correspondence.correspondence_id),
                              region.source_region_id, region.color_id, correspondence, final_centerline,
-                             exterior, (), assessment)
+                             exterior, (), assessment, tuple(centerline), extended, decisions)
         return _result((column,), cfg, {region.source_region_id: polygon}, (assessment,), warnings,
                        started=started, timings=timings)
     except (ValueError, TypeError, StopIteration) as exc:

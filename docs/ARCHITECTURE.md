@@ -40,3 +40,9 @@ Implemented: Phase 1 through 3 preprocessing, segmentation, vectorization and an
 ## Phase 5 boundary
 
 `satin_centerline`, `satin_analysis`, `satin_geometry`, `satin_generation`, `satin_validation`, and `satin_models` remain framework-independent. Shapely performs polygon clipping/containment and STRtree crossing candidates; project-owned code builds the skeleton graph, correspondence policy, alternating needle sequence, stable IDs, quality limits, and validation report. Automatic rails require an ordered single centerline and uniquely justified cross-section intervals. CLI selection is explicit; one run processes a selected region or authored rail pair. Unsupported geometry remains intact and is reported. No sequencing or machine commands beyond shared STITCH exist.
+
+## Satin endpoint and coverage flow
+
+Generation preserves the original ordered centerline, the candidate line extended to the exterior, and the line retained after terminal trimming. For raster columns, the normal-estimation window spans at least half the estimated median width, rounded up to a multiple of the configured window. Polygon clipping and the existing suitability gate constrain every candidate. Adaptive station refinement and bounded inward movement of chord endpoints reduce rail jumps and cell overflow. Final validation checks the resulting geometry independently. The coverage and diagnostic modules operate on the existing column and stitch path models. Phase 5 result JSON loads with defaults for newly recorded fields.
+
+Generation, geometric measurement and preview rendering remain independent of the web service. SVG and raster views use common millimeter coordinates. The CLI manifest owns generated output names.

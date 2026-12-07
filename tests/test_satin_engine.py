@@ -238,12 +238,14 @@ def test_cli_generates_actual_json_svg_png_artifacts_and_scoped_repeat_cleanup(t
     out = tmp_path / "out"
     args = ["--input", str(image_path), "--vector-json", str(vector_path), "--rails-json", str(rails_path),
             "--mode", "explicit", "--region-id", region.source_region_id, "--output", str(out)]
-    assert satin_cli(args) == 0
+    assert satin_cli(args) == 2  # 4 mm rails cover only 80% of the selected 5 mm artwork.
+    assert json.loads((out / "coverage_statistics.json").read_text())["coverage"]["status"] == "incomplete"
     assert all((out / name).is_file() for name in _ARTIFACTS)
     assert "<polyline" in (out / "satin_stitches.svg").read_text(encoding="utf-8")
     assert json.loads((out / "validation_report.json").read_text(encoding="utf-8"))["validation"]["passed"]
     (out / "user_notes.txt").write_text("preserve me", encoding="utf-8")
-    assert satin_cli(args) == 0
+    assert satin_cli(args) == 2  # 4 mm rails cover only 80% of the selected 5 mm artwork.
+    assert json.loads((out / "coverage_statistics.json").read_text())["coverage"]["status"] == "incomplete"
     assert (out / "user_notes.txt").read_text(encoding="utf-8") == "preserve me"
     assert all((out / name).is_file() for name in _ARTIFACTS)
     automatic_out = tmp_path / "automatic"

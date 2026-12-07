@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
+from .satin_coverage import cell
+from .satin_models import SatinEndpointExtension
 from typing import Iterable
 
 from shapely.geometry import GeometryCollection, LineString, MultiLineString, MultiPoint, Point, Polygon
@@ -29,7 +32,13 @@ def polygon_from_components(components) -> Polygon:
 
 
 def _as_points(values: Iterable[Iterable[float]]) -> tuple[tuple[float, float], ...]:
-    points = tuple((float(p[0]), float(p[1])) for p in values)
+    try:
+        coords = tuple(tuple(p) for p in values)
+        if any(len(p) != 2 or any(isinstance(v, bool) for v in p) for p in coords):
+            raise ValueError("expected coordinate pairs")
+        points = tuple((float(x), float(y)) for x,y in coords)
+    except (TypeError,ValueError,OverflowError) as exc:
+        raise UnsupportedSatinGeometry("invalid numeric coordinates") from exc
     if len(points) < 2 or any(not all(math.isfinite(v) for v in p) for p in points):
         raise UnsupportedSatinGeometry("rails need at least two finite points")
     cleaned = tuple(p for i, p in enumerate(points) if i == 0 or p != points[i - 1])
@@ -179,6 +188,84 @@ def _automatic_cross_section(polygon, center, tangent, station, index, extent):
     return SatinCrossSection(index, float(station), unique[0], unique[1], chord.length, (nx, ny))
 
 
+def extend_endpoints(centerline, polygon, config):
+    points = _as_points(centerline)
+    if len(points)>config.max_vertices or points[0]==points[-1]:
+        raise UnsupportedSatinGeometry("open centerline exceeds vertex limit or forms a loop")
+    line = LineString(points)
+    if polygon.geom_type != "Polygon" or polygon.interiors or not polygon.buffer(1e-9).covers(line) or not line.is_simple:
+        raise UnsupportedSatinGeometry("extension requires one contained open centerline in a simple hole-free polygon")
+    extended = list(points)
+    decisions = []
+    for side, ordered in (("start", points), ("end", points[::-1])):
+        local = LineString(ordered)
+        tip = ordered[0]
+        window = min(config.normal_estimation_window_mm, local.length / 3)
+        inner = local.interpolate(window)
+        dx, dy = tip[0]-inner.x, tip[1]-inner.y
+        norm = math.hypot(dx, dy)
+        accepted = tip
+        reason = "unstable terminal tangent"
+        if norm >= 0.9 * window:
+            reach = config.maximum_endpoint_extension_mm
+            ray = LineString((tip, (tip[0]+reach*dx/norm, tip[1]+reach*dy/norm)))
+            hits = _collect_intersection_points(ray.intersection(polygon.boundary))
+            reason = "no end boundary within extension limit"
+            if hits:
+                hit = min(hits, key=lambda p: math.dist(tip, p))
+                distance = math.dist(tip, hit)
+                reason = "already at boundary"
+                if distance > 1e-8:
+                    segment = LineString((tip, hit))
+                    reason = "ambiguous terminal extension"
+                    if polygon.buffer(1e-9).covers(segment) and segment.intersection(line).length < 1e-8:
+                        accepted = hit
+                        extended.insert(0 if side == "start" else len(extended), hit)
+                        reason = "first exterior boundary along terminal tangent"
+        decisions.append(SatinEndpointExtension(side,tip,accepted,math.dist(tip,accepted),accepted!=tip,reason))
+    if not LineString(extended).is_simple:
+        raise UnsupportedSatinGeometry("extended centerline self-intersects")
+    return tuple(extended), tuple(decisions)
+
+
+def inset_section(section, distance):
+    nx,ny = section.normal_xy
+    a,b = section.rail_a_mm,section.rail_b_mm
+    return replace(section, rail_a_mm=(a[0]+distance*nx,a[1]+distance*ny),
+                   rail_b_mm=(b[0]-distance*nx,b[1]-distance*ny),width_mm=section.width_mm-2*distance)
+
+
+def contain_cells(sections, polygon, config):
+    # For a simple convex cell, moving either chord endpoint inward shrinks the cell.
+    # Pick the smallest common inset that contains each edge pair, then revalidate.
+    inset = [0.] * len(sections)
+    guard = polygon.buffer(1e-9)
+    for i,(l,r) in enumerate(zip(sections,sections[1:])):
+        shape = cell(l,r)
+        if not shape.is_valid or guard.covers(shape):
+            continue
+        hi = min(config.geometry_tolerance_mm, (min(l.width_mm,r.width_mm)-config.minimum_column_width_mm)/2)
+        if hi <= 0 or not guard.covers(cell(inset_section(l,hi),inset_section(r,hi))):
+            continue
+        lo = 0.
+        for _ in range(18):
+            m = (lo+hi)/2
+            if guard.covers(cell(inset_section(l,m),inset_section(r,m))):
+                hi = m
+            else:
+                lo = m
+        inset[i] = max(inset[i],hi)
+        inset[i+1] = max(inset[i+1],hi)
+    # Taper boundary clearance across adjacent stations to avoid abrupt rail jumps.
+    for indices, step in ((range(1,len(inset)), -1), (range(len(inset)-2,-1,-1), 1)):
+        for i in indices:
+            j = i+step
+            limit = max(0., (sections[i].width_mm-config.minimum_column_width_mm)/2)
+            spacing = abs(sections[i].station_mm-sections[j].station_mm)
+            inset[i] = max(inset[i], min(limit, inset[j] - 0.5*spacing))
+    return [inset_section(s,d) if d else s for s,d in zip(sections,inset)]
+
+
 def automatic_rail_correspondence(centerline, polygon, config: SatinStitchConfig,
                                  *, source_region_id: str | None = None) -> tuple[RailCorrespondence, tuple[tuple[float, float], ...]]:
     if polygon.geom_type != "Polygon" or len(polygon.interiors):
@@ -195,11 +282,12 @@ def automatic_rail_correspondence(centerline, polygon, config: SatinStitchConfig
         raise UnsupportedSatinGeometry("automatic rails exceed configured stitch/cross-section limits")
     sections = []
     extent = math.hypot(polygon.bounds[2] - polygon.bounds[0], polygon.bounds[3] - polygon.bounds[1]) * 2 + 1.0
-    def sections_at(intervals):
+    def sections_at(intervals, stations=None):
         result = []; failures = []
-        tangent_span = min(0.5, max(config.alternating_progression_mm, 0.25), length / 10.0)
-        for i in range(intervals + 1):
-            station = length * i / intervals
+        tangent_span = min(config.normal_estimation_window_mm, length / 10.0)
+        if stations is None:
+            stations = [length * i / intervals for i in range(intervals + 1)]
+        for i,station in enumerate(stations):
             d0, d1 = max(0.0, station - tangent_span), min(length, station + tangent_span)
             p0, p1 = line.interpolate(d0), line.interpolate(d1)
             dx, dy = p1.x - p0.x, p1.y - p0.y; norm = math.hypot(dx, dy)
@@ -211,6 +299,11 @@ def automatic_rail_correspondence(centerline, polygon, config: SatinStitchConfig
                 failures.append(None)
             except UnsupportedSatinGeometry as exc:
                 result.append(None); failures.append(str(exc))
+        for edge in (range(len(result)), reversed(range(len(result)))):
+            for i in edge:
+                if result[i] and result[i].width_mm >= config.minimum_column_width_mm:
+                    break
+                result[i] = None
         valid = [i for i, section in enumerate(result) if section is not None]
         if len(valid) < 2:
             raise UnsupportedSatinGeometry("automatic rails have fewer than two valid cross-sections")
@@ -252,6 +345,24 @@ def automatic_rail_correspondence(centerline, polygon, config: SatinStitchConfig
         raise UnsupportedSatinGeometry("adaptive automatic rails exceed configured complexity limits")
     if adaptive_count != count:
         sections, trim_start, trim_end = sections_at(adaptive_count)
+    # Refine only abrupt rotations or excessive same-side travel. Near a pixel
+    # step, subdivision may cease to help. The independent validator decides.
+    for _ in range(3):
+        extra = []
+        for l, r in zip(sections, sections[1:]):
+            dot = sum(x*y for x,y in zip(l.normal_xy, r.normal_xy))
+            travel = max(math.dist(l.rail_a_mm,r.rail_a_mm), math.dist(l.rail_b_mm,r.rail_b_mm))
+            if (dot < math.cos(math.radians(config.maximum_cross_section_angle_deg)) or
+                    travel > (config.same_rail_spacing_mm + config.geometry_tolerance_mm)/2):
+                if min(math.dist(l.rail_a_mm,r.rail_a_mm), math.dist(l.rail_b_mm,r.rail_b_mm)) > config.same_rail_spacing_mm/3:
+                    extra.append((l.station_mm+r.station_mm)/2)
+        if not extra:
+            break
+        stations = sorted([s.station_mm for s in sections]+extra)
+        if len(stations) > min(config.max_cross_sections, config.max_stitches+1):
+            raise UnsupportedSatinGeometry("local curvature refinement exceeds complexity limit")
+        sections,trim_start,trim_end = sections_at(len(stations)-1,stations)
+    sections = contain_cells(sections, polygon, config)
     a_points = tuple(s.rail_a_mm for s in sections); b_points = tuple(s.rail_b_mm for s in sections)
     if any(math.dist(p, q) <= 1e-9 for p, q in zip(a_points, a_points[1:])) or any(math.dist(p, q) <= 1e-9 for p, q in zip(b_points, b_points[1:])):
         raise UnsupportedSatinGeometry("automatic rails are not monotonic along the centerline")
@@ -262,9 +373,9 @@ def automatic_rail_correspondence(centerline, polygon, config: SatinStitchConfig
         raise UnsupportedSatinGeometry("automatic opposing rails cross")
     trim_warnings = []
     if trim_start > 1e-9:
-        trim_warnings.append(f"automatic start endpoint adjusted inward by {trim_start:.4f} mm to obtain an unambiguous cross-section")
+        trim_warnings.append(f"automatic start endpoint adjusted inward by {trim_start:.4f} mm to meet terminal bracketing, minimum width and rail continuity constraints")
     if trim_end > 1e-9:
-        trim_warnings.append(f"automatic end endpoint adjusted inward by {trim_end:.4f} mm to obtain an unambiguous cross-section")
+        trim_warnings.append(f"automatic end endpoint adjusted inward by {trim_end:.4f} mm to meet terminal bracketing, minimum width and rail continuity constraints")
     correspondence = RailCorrespondence(_correspondence_id(a, b, "centerline_normal"), a, b,
                                         tuple(sections), "centerline_normal", True, False, tuple(trim_warnings))
     start, end = trim_start, length - trim_end

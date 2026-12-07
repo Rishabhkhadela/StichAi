@@ -7,7 +7,7 @@
 - Never emit fake outputs or claim planned features work. Never claim production readiness without physical sew-outs.
 - Keep secrets out of source control. Do not push to GitHub without explicit owner approval.
 - Review and record third-party licenses before introducing dependencies.
-- Maintain Windows PowerShell compatibility. Python 3.12 is the target; Python 3.11.7 is acceptable for development, but 3.12 compatibility remains unverified.
+- Maintain Windows PowerShell compatibility. Python 3.12 is the target. Phase 5.1 passed on Linux with Python 3.12.16. Phase 5 used Python 3.11.7 on Windows.
 - Unit-test every implemented algorithm. Do not train ML before a deterministic baseline exists.
 - Keep docs/TASKS.md truthful and distinguish implemented from planned features.
 - Implemented engine scope: image preprocessing, deterministic raster color segmentation, exact pixel-boundary vectorization, millimeter geometry diagnostics, explicit single/double/bean running-stitch generation, and a bounded satin-column engine with suitability analysis, project-owned skeleton graphs, explicit/automatic rails, deterministic satin needle paths, full-segment validation, CLI, and debug artifacts.

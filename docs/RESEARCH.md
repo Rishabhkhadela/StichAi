@@ -48,3 +48,7 @@ Open research includes licensed logo evaluation, thread/material stitch settings
 - End caps may not yield stable normal cross-sections. The extractor trims only ambiguous terminal stations, records the distance, and leaves interior ambiguity unsupported.
 - Provisional 0.4 mm same-rail, 0.2 mm alternating, 0.5–7 mm stitch length, and 1–7 mm width values are test defaults, not universal machine, thread, or fabric settings.
 - Raster width/reliability and compression-artifact labels are heuristics; no calibrated confidence is produced. Automatic output remains subject to explicit validation and physical sew-outs.
+
+## Phase 5.1 observations
+
+On the 30 mm rounded raster fixture the skeleton domain ends inside both caps. Same-rail spacing close to 0.4 mm and contained stitches can coexist with substantial uncovered artwork. Measuring the union of ordered section cells exposes this failure. Actual inner/outer penetration spacing varies with curvature. A large direction change between alternating satin movements is expected. The spacing profile classifies local curvature from successive section midpoints and reports same-side return distances. The area envelope describes a planar geometry construction. Physical thread coverage depends on material, thread and a sew-out. See the audit for synthetic measurements.

@@ -5,13 +5,19 @@ import math
 from shapely.geometry import LineString, Point
 from shapely.strtree import STRtree
 
+from .satin_coverage import measure_coverage
 from .satin_models import SatinColumn, SatinStitchConfig, SatinValidationReport
 
 
 def validate_satin_paths(columns: tuple[SatinColumn, ...], stitch_paths, config: SatinStitchConfig,
                          polygons: dict[str, object] | None = None) -> SatinValidationReport:
+    return validate_satin_geometry(columns, stitch_paths, config, polygons)[0]
+
+
+def validate_satin_geometry(columns, stitch_paths, config, polygons):
     polygons = polygons or {}; errors = []; warnings = []
     checked_positions = checked_segments = out_count = hole_count = rail_crossings = stitch_crossings = zero = short = long = 0
+    concentration = 0
     for column, path in zip(columns, stitch_paths):
         correspondence = column.correspondence
         if not correspondence.monotonic:
@@ -59,6 +65,8 @@ def validate_satin_paths(columns: tuple[SatinColumn, ...], stitch_paths, config:
         # Every second penetration returns to the same rail. Measure the actual path spacing.
         same_rail = [math.dist(positions[i], positions[i + 2]) for i in range(max(0, len(positions) - 2))]
         if same_rail:
+            terminal = [d for i, d in enumerate(same_rail) if i < 2 or i >= len(same_rail) - 2]
+            concentration += sum(d < 0.25 * config.same_rail_spacing_mm for d in terminal)
             maximum = max(same_rail)
             if maximum > config.same_rail_spacing_mm + config.geometry_tolerance_mm + 1e-8:
                 errors.append(f"{column.column_id}: same-rail spacing {maximum:.4f} mm exceeds configured tolerance")
@@ -87,6 +95,16 @@ def validate_satin_paths(columns: tuple[SatinColumn, ...], stitch_paths, config:
         errors.append("column and stitch path counts differ")
     if not stitch_paths:
         errors.append("no stitch paths were generated")
+    if concentration:
+        errors.append("excessive terminal same-rail penetration concentration")
+    path_valid = not errors
+    assessments = [measure_coverage(c, config, polygons.get(c.source_region_id))[0] for c in columns if c.polygon_exterior_mm or c.source_region_id in polygons]
+    for a in assessments:
+        if a.status == "invalid":
+            errors.append(f"{a.column_id}: invalid, overlapping or overflowing cross-section envelope")
+        warnings.extend(a.warnings)
     return SatinValidationReport(not errors, tuple(dict.fromkeys(errors)), tuple(warnings), checked_positions,
                                 checked_segments, out_count, hole_count, rail_crossings, stitch_crossings,
-                                zero, short, long, True)
+                                zero, short, long, True, sum(a.invalid_cell_count for a in assessments),
+                                sum(a.overlapping_cell_count for a in assessments),sum(a.envelope_overflow_area_mm2 for a in assessments),
+                                sum(a.status=="incomplete" for a in assessments), concentration, path_valid), tuple(assessments)
