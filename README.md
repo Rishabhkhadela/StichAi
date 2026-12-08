@@ -108,3 +108,7 @@ stitchai-tatami --input datasets/synthetic/phase6/rectangle_with_hole.png --widt
 ```
 
 Use `--angle 0` for horizontal rows or `--auto-angle` for a bounded candidate search. Results appear under `outputs/phase6/`. Exit 0 indicates all selected regions are supported, 2 indicates review or unsupported regions, and 1 indicates an input or processing error. See [the Phase 6 audit](docs/PHASE6_AUDIT.md) for reproduction commands, analytical results and limitations.
+
+## Phase 7 local layered plans
+
+Install the engine from `packages/embroidery-engine` to register `stitchai-underlay`. The planner retains source polygons and original needle paths, generates a compensated top and orders selected foundation layers beneath it. See [the Phase 7 audit](docs/PHASE7_AUDIT.md) for measured references, profile settings and CLI examples.

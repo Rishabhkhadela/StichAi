@@ -76,3 +76,9 @@ Tatami uses centered design coordinates in millimeters. Rotate each component by
 Explicit angles are reduced modulo 180°. Automatic selection evaluates angles from 0° through 165° in 15° steps. Minimize the lexicographic tuple of short intervals, excess intervals beyond one per occupied row, total intervals, lower bound on movements, and angle. A bounded search and configured resource limits can reject a candidate.
 
 The validator measures actual fill movements with flat-ended bands of half the row spacing on either side. Connectors contribute to path length only. Report raw band area, source intersection, both directional differences, hole overlap and component coverage. A component below 95% coverage requires review at the default settings. Raw boundary overflow, short intervals and narrow corridors remain visible in the result.
+
+## Phase 7 generation and acceptance
+
+Center walk runs along a validated satin centerline. Edge walk follows inset exterior rings and optionally hole rings. Zigzag uses inward-adjusted satin cross-sections with independent sparse spacing. Tatami foundations use inset polygons and the Phase 6 generator with independent spacing and an angle relative to the top fill. Sparse band coverage has no dense top-coverage threshold. Existing movement constraints still apply.
+
+Satin compensation expands opposing ends of each station in its local cross-column direction. Tatami compensation sweeps each outer polygon along a directed segment in design coordinates and subtracts the original holes. The maximum per-side setting bounds expansion. Topology changes, collisions and bounds violations require review. Missing neighbor context is recorded. Optional automatic running-path compensation remains unsupported.

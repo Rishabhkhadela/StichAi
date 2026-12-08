@@ -72,7 +72,7 @@ Updated 2026-12-05.
 ## Phase 6 and later
 
 - [x] Bounded tatami fill, staggered rows, angle selection, validation, diagnostics and synthetic benchmark.
-- [ ] Underlay, fabric calibration and physical sew-outs.
+- [ ] Fabric calibration and physical sew-outs.
 - [ ] Sequencing, jumps, trims, color changes, hoop and machine constraints.
 - [ ] Editable STAI/versioning and stitch-accurate preview.
 - [ ] DST with independent parser/sew-out checks; PES/EXP/JEF later.
@@ -89,3 +89,10 @@ Updated 2026-12-05.
 ## Phase 6 evaluation
 
 Keep pixelated satin arcs, constrained pointed caps, JPEG fragmentation, complex lettering, Windows Python 3.12 verification and physical testing open. See `PHASE6_AUDIT.md` for the fill benchmark and readiness decision.
+
+## Phase 7
+
+- [x] Generate center walk, edge walk, sparse zigzag and sparse tatami foundations.
+- [x] Regenerate compensated satin and tatami geometry, retain original paths, and validate ordered local layers.
+- [x] Exercise analytical and synthetic fixtures and record results in PHASE7_AUDIT.md.
+- [ ] Calibrate fabric presets and concentration advisories with physical sew-outs.

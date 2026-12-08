@@ -1,0 +1,490 @@
+"""Local foundation layers and directional compensation, in design millimeters."""
+
+from dataclasses import dataclass, asdict, replace
+from collections import Counter
+import math, json
+from shapely import affinity, get_num_coordinates
+from shapely.geometry import Polygon, LineString, Point, mapping
+from shapely.ops import unary_union
+from .tatami import components, generate_tatami
+from .tatami_validation import coverage_shapes
+from .satin_coverage import measure_coverage
+from .tatami_models import TatamiFillConfig
+from .stitch_generation import generate_running_stitches, StitchSourcePath
+from .stitch_models import RunningStitchConfig, StitchPath
+from .satin_models import SatinStitchConfig, stable_satin_id
+from .satin_generation import _result as regenerate_satin
+from .satin_generation import generate_satin_from_explicit_rails
+
+
+@dataclass(frozen=True)
+class Settings:
+    profile: str = "neutral"
+    version: int = 1
+    length: float = 2.5
+    spacing: float = 2.0
+    inset: float = 0.5
+    zigzag_spacing: float = 3.0
+    left: float = 0.0
+    right: float = 0.0
+    max_compensation: float = 1.0
+    minimum: float = 0.5
+    maximum: float = 7.0
+    angle: float = 0.0
+    relative_angle: float = 90.0
+    top_angle: float = 0.0
+    direction: float | None = None
+    holes: bool = False
+    max_stitches: int = 100000
+    max_vertices: int = 20000
+    max_paths: int = 2000
+    density_cell: float = 0.5
+    density_limit: int = 16
+    center_walk_width: float = 5.0
+    tatami_min_area: float = 25.0
+    coverage: float = 0.95
+
+    def __post_init__(self):
+        if (
+            self.profile
+            not in ("neutral", "woven", "knit", "denim", "piqué", "fleece", "custom")
+            or self.version != 1
+        ):
+            raise ValueError("unknown profile or version")
+        for k, v in vars(self).items():
+            if k in ("profile", "holes") or (k == "direction" and v is None):
+                continue
+            if type(v) not in (int, float) or not math.isfinite(v):
+                raise ValueError("invalid " + k)
+        if (
+            not 0 < self.minimum <= self.length <= self.maximum
+            or min(
+                self.spacing,
+                self.zigzag_spacing,
+                self.density_cell,
+                self.center_walk_width,
+                self.tatami_min_area,
+            )
+            <= 0
+            or min(self.left, self.right, self.inset, self.max_compensation) < 0
+            or not 0 <= self.coverage <= 1
+        ):
+            raise ValueError("invalid geometry settings")
+        if type(self.holes) != bool or any(
+            type(v) != int or v < 1
+            for v in (
+                self.max_paths,
+                self.max_stitches,
+                self.max_vertices,
+                self.density_limit,
+            )
+        ):
+            raise ValueError("invalid limits")
+
+
+def profile(name="neutral", **overrides):
+    presets = {
+        "knit": {"spacing": 2.4},
+        "denim": {"length": 3.0},
+        "fleece": {"spacing": 2.5},
+        "piqué": {"spacing": 2.2},
+        "woven": {"spacing": 2.1},
+    }
+    return Settings(profile=name, **(presets.get(name, {}) | overrides))
+
+
+@dataclass(frozen=True)
+class StitchLayer:
+    role: str
+    strategy: str
+    order: int
+    paths: tuple[StitchPath, ...]
+    permitted_geometry: dict
+
+
+def walk(lines, cfg, region, color, name):
+    src = [
+        StitchSourcePath(tuple(line.coords), line.is_ring, name, region, color)
+        for line in lines
+    ]
+    if sum(l.length for l in lines) / cfg.maximum > cfg.max_stitches:
+        raise ValueError("running complexity limit")
+    r = generate_running_stitches(
+        src,
+        RunningStitchConfig(
+            target_length_mm=cfg.length,
+            minimum_length_mm=cfg.minimum,
+            maximum_length_mm=cfg.maximum,
+            simplify_tolerance_mm=0,
+            max_paths=cfg.max_paths,
+            max_stitches=cfg.max_stitches,
+            max_vertices=cfg.max_vertices,
+        ),
+    )
+    if not r.validation.passed:
+        raise ValueError(str(r.validation.errors))
+    return r.paths
+
+
+def sweep(poly, left, right, angle):
+    """Minkowski sum of exterior with a segment, minus fixed protected holes."""
+    dx, dy = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+    shell = Polygon(poly.exterior)
+    pieces = [
+        affinity.translate(shell, -left * dx, -left * dy),
+        affinity.translate(shell, right * dx, right * dy),
+        shell,
+    ]
+    for a, b in zip(poly.exterior.coords, list(poly.exterior.coords)[1:]):
+        q = Polygon(
+            [
+                (x + t * dx, y + t * dy)
+                for (x, y), t in ((a, -left), (b, -left), (b, right), (a, right))
+            ]
+        )
+        if q.area:
+            pieces.append(q)
+    return unary_union(pieces).difference(
+        unary_union([Polygon(h) for h in poly.interiors])
+    )
+
+
+def rails(column, left, right):
+    a = []
+    b = []
+    for s in column.correspondence.cross_sections:
+        x, y = s.rail_a_mm
+        X, Y = s.rail_b_mm
+        dx, dy = (X - x) / s.width_mm, (Y - y) / s.width_mm
+        if s.width_mm + left + right <= 0:
+            raise ValueError("rail inset collapses column")
+        a.append((x - left * dx, y - left * dy))
+        b.append((X + right * dx, Y + right * dy))
+    return a, b
+
+
+def plan(
+    source,
+    strategy,
+    *,
+    cfg=None,
+    underlays=None,
+    satin=None,
+    neighbors=None,
+    bounds=None,
+    region="region-layer",
+    color="color-fill",
+    fragmented=False,
+):
+    from .layered_validation import validate
+
+    cfg = cfg or Settings()
+    original = source
+    geom = source
+    layers = []
+    issues = []
+    selection = "explicit"
+    original_paths = ()
+    top_paths = ()
+    coverage = {}
+    col = None
+    strategies = list(underlays or ())
+
+    def issue(code, message):
+        issues.append(dict(code=code, message=str(message)))
+
+    status = "supported"
+    insets = []
+    vectors = []
+    footprint = None
+    try:
+        if (
+            source.geom_type not in ("Polygon", "MultiPolygon")
+            or source.is_empty
+            or not source.is_valid
+            or get_num_coordinates(source) > cfg.max_vertices
+        ):
+            raise ValueError("invalid source or vertex limit")
+        if (
+            neighbors is not None
+            and sum(get_num_coordinates(n) for n in neighbors) > cfg.max_vertices
+        ):
+            raise ValueError("neighbor vertex limit")
+        if max(cfg.left, cfg.right) > cfg.max_compensation:
+            raise ValueError("compensation exceeds maximum")
+        tg = TatamiFillConfig(
+            angle=cfg.top_angle,
+            minimum_coverage=cfg.coverage,
+            max_stitches=cfg.max_stitches,
+            max_vertices=cfg.max_vertices,
+        )
+
+        def fill(g):
+            return generate_tatami(
+                g, tg, source_region_id=region, color_id=color, fragmented=fragmented
+            )
+
+        if strategy == "satin":
+            if satin is None or satin.status != "supported" or len(satin.columns) != 1:
+                raise ValueError("validated single satin column required")
+            col = satin.columns[0]
+            if col.source_region_id != region or col.color_id != color:
+                raise ValueError("satin provenance mismatch")
+            if not Polygon(col.polygon_exterior_mm, col.polygon_holes_mm).equals(
+                source
+            ):
+                raise ValueError("satin source mismatch")
+            original_paths = satin.stitch_paths
+            footprint = measure_coverage(col, satin.config)[1][1]
+            coverage["original"] = asdict(satin.coverage_assessments[0])
+        elif strategy == "tatami":
+            t = fill(source)
+            status = t.status
+            original_paths = tuple(f.path for f in t.paths)
+            coverage["original"] = t.coverage
+            footprint = coverage_shapes(components(source), t.paths, tg.row_spacing)[1]
+            for msg in t.validation["warnings"] + t.validation["errors"]:
+                issue("original_top", msg)
+            if status == "unsupported":
+                raise ValueError("unsupported original top")
+        elif strategy == "running":
+            original_paths = walk(
+                [p.exterior for p in components(source)],
+                cfg,
+                region,
+                color,
+                "running-top",
+            )
+        else:
+            raise ValueError("unknown top strategy")
+        top_paths = original_paths
+        coverage["top"] = coverage.get("original")
+        if cfg.left or cfg.right:
+            if strategy == "running":
+                raise ValueError("running compensation unavailable")
+            if col:
+                a, b = rails(col, cfg.left, cfg.right)
+                strip = Polygon(a + b[::-1])
+                if not strip.is_valid:
+                    raise ValueError("twisted compensated rails")
+                geom = source.union(strip)
+                vectors = [
+                    (s.rail_a_mm, x)
+                    for s, x in zip(col.correspondence.cross_sections, a)
+                ] + [
+                    (s.rail_b_mm, x)
+                    for s, x in zip(col.correspondence.cross_sections, b)
+                ]
+                # Preserve the validated station pairing while changing the rails.
+                # Normalized arc-length re-pairing can twist curved terminal cells.
+                corr = col.correspondence
+                if (
+                    not geom.is_valid
+                    or geom.geom_type != "Polygon"
+                    or LineString(a).intersects(LineString(b))
+                ):
+                    raise ValueError("invalid compensated rail geometry")
+                sections = tuple(
+                    replace(s, rail_a_mm=x, rail_b_mm=y, width_mm=math.dist(x, y))
+                    for s, x, y in zip(corr.cross_sections, a, b)
+                )
+                corr = replace(
+                    corr,
+                    cross_sections=sections,
+                    rail_a=replace(corr.rail_a, points_mm=tuple(a)),
+                    rail_b=replace(corr.rail_b, points_mm=tuple(b)),
+                )
+                newcol = replace(
+                    col,
+                    column_id=stable_satin_id(region, color, a, b),
+                    correspondence=corr,
+                    polygon_exterior_mm=tuple(geom.exterior.coords),
+                    polygon_holes_mm=tuple(tuple(h.coords) for h in geom.interiors),
+                )
+                cs = regenerate_satin((newcol,), satin.config, {region: geom})
+                if cs.status != "supported":
+                    status = "review"
+                    issue(
+                        "compensated_satin",
+                        list(cs.validation.errors) + list(cs.validation.warnings),
+                    )
+                col = cs.columns[0]
+                footprint = measure_coverage(col, cs.config)[1][1]
+                top_paths = cs.stitch_paths
+                coverage["top"] = asdict(cs.coverage_assessments[0])
+            else:
+                angle = cfg.direction if cfg.direction is not None else cfg.top_angle
+                geom = unary_union(
+                    [sweep(p, cfg.left, cfg.right, angle) for p in components(source)]
+                )
+                t = fill(geom)
+                if t.status != "supported":
+                    status = "review"
+                    issue("compensated_top", t.validation)
+                top_paths = tuple(f.path for f in t.paths)
+                coverage["top"] = t.coverage
+                footprint = coverage_shapes(components(geom), t.paths, tg.row_spacing)[
+                    1
+                ]
+                for p in components(source):
+                    for x, y in p.exterior.coords:
+                        for amount in (-cfg.left, cfg.right):
+                            vectors.append(
+                                (
+                                    (x, y),
+                                    (
+                                        x + amount * math.cos(math.radians(angle)),
+                                        y + amount * math.sin(math.radians(angle)),
+                                    ),
+                                )
+                            )
+        if get_num_coordinates(geom) > cfg.max_vertices:
+            raise ValueError("compensated vertex limit")
+        if underlays is None:
+            strategies = (
+                ["CENTER_WALK"]
+                if col
+                and max(s.width_mm for s in col.correspondence.cross_sections)
+                < cfg.center_walk_width
+                else ["ZIGZAG"]
+                if col
+                else ["TATAMI"]
+                if strategy == "tatami" and source.area >= cfg.tatami_min_area
+                else []
+            )
+            selection = f"automatic: satin width threshold {cfg.center_walk_width:g} mm, tatami area threshold {cfg.tatami_min_area:g} mm²"
+        if "NONE" in strategies and len(strategies) > 1:
+            raise ValueError("NONE cannot accompany another foundation")
+        if len(strategies) > 8 or len(set(strategies)) != len(strategies):
+            raise ValueError("duplicate or excessive layers")
+        total = sum(len(p.commands) for p in top_paths)
+        for kind in strategies:
+            if kind == "NONE":
+                continue
+            permitted = geom
+            if kind in ("EDGE_WALK", "TATAMI"):
+                parts = components(geom)
+                inset = [p.buffer(-cfg.inset, join_style="mitre") for p in parts]
+                permitted = unary_union(inset)
+                insets.append(mapping(permitted))
+                if any(g.is_empty for g in inset):
+                    raise ValueError("inset component collapsed")
+                if any(
+                    len(components(g)) != 1
+                    or sum(len(q.interiors) for q in components(g)) != len(p.interiors)
+                    for p, g in zip(parts, inset)
+                ):
+                    status = "review"
+                    issue("inset_topology", "inset changed component or hole count")
+            if kind == "CENTER_WALK" and col:
+                paths = walk([LineString(col.centerline_mm)], cfg, region, color, kind)
+            elif kind == "EDGE_WALK":
+                rings = [
+                    r
+                    for p in components(permitted)
+                    for r in (p.exterior, *(p.interiors if cfg.holes else ()))
+                ]
+                paths = walk(rings, cfg, region, color, kind)
+            elif kind == "TATAMI":
+                u = generate_tatami(
+                    permitted,
+                    replace(
+                        tg,
+                        row_spacing=cfg.spacing,
+                        target_length=cfg.length,
+                        minimum_length=cfg.minimum,
+                        maximum_length=cfg.maximum,
+                        angle=cfg.top_angle + cfg.relative_angle + cfg.angle,
+                        minimum_coverage=0,
+                        stagger_cycle=1,
+                    ),
+                    source_region_id=region,
+                    color_id=color,
+                )
+                if u.status != "supported":
+                    status = "review"
+                    issue("underlay_fill", u.validation)
+                paths = tuple(f.path for f in u.paths)
+            elif kind == "ZIGZAG" and col:
+                a, b = rails(col, -cfg.inset, -cfg.inset)
+                permitted = Polygon(a + b[::-1])
+                z = generate_satin_from_explicit_rails(
+                    a,
+                    b,
+                    polygon=permitted,
+                    config=SatinStitchConfig(
+                        same_rail_spacing_mm=cfg.zigzag_spacing,
+                        alternating_progression_mm=cfg.zigzag_spacing / 2,
+                        minimum_stitch_length_mm=cfg.minimum,
+                        maximum_stitch_length_mm=cfg.maximum,
+                        max_stitches=cfg.max_stitches,
+                    ),
+                    source_region_id=region,
+                    color_id=color,
+                )
+                if not z.validation.passed:
+                    raise ValueError("invalid zigzag correspondence")
+                paths = z.stitch_paths
+            else:
+                raise ValueError("incompatible underlay " + kind)
+            total += sum(len(p.commands) for p in paths)
+            if total > cfg.max_stitches:
+                raise ValueError("combined movement limit")
+            layers.append(
+                StitchLayer(
+                    "UNDERLAY", kind, len(layers), tuple(paths), mapping(permitted)
+                )
+            )
+        layers.append(
+            StitchLayer(
+                "TOP_STITCH", strategy, len(layers), tuple(top_paths), mapping(geom)
+            )
+        )
+    except ValueError as exc:
+        status = "unsupported"
+        issue("generation", exc)
+    checked_neighbors = (
+        neighbors
+        if neighbors is None
+        or sum(get_num_coordinates(n) for n in neighbors) <= cfg.max_vertices
+        else None
+    )
+    stats, errors = validate(
+        original, geom, layers, cfg, region, color, checked_neighbors, bounds
+    )
+    if errors and status == "supported":
+        status = "review"
+    issues.extend(dict(code="validation", message=m) for m in errors)
+    stats.update(
+        supported_count=int(status == "supported"),
+        review_count=int(status == "review"),
+        unsupported_count=int(status == "unsupported"),
+    )
+    for name, geometry in (("original", source), ("compensated", geom)):
+        widths = []
+        for part in components(geometry):
+            if part.is_valid and part.area > 0:
+                coords = list(part.minimum_rotated_rectangle.exterior.coords)
+                widths.append(min(math.dist(a, b) for a, b in zip(coords, coords[1:])))
+        stats[name + "_component_widths_mm"] = widths
+    return dict(
+        status=status,
+        region=region,
+        color=color,
+        strategy=strategy,
+        profile=asdict(cfg),
+        experimental=cfg.profile != "neutral",
+        original=mapping(source),
+        compensated=mapping(geom),
+        insets=insets,
+        original_paths=[asdict(p) for p in original_paths],
+        layers=[asdict(l) for l in layers],
+        selection=selection,
+        strategies=strategies,
+        coverage=coverage,
+        statistics=stats,
+        footprint=mapping(footprint) if footprint is not None else None,
+        issues=issues,
+        compensation_vectors=vectors,
+        neighbor_check="unchecked" if checked_neighbors is None else "checked",
+    )

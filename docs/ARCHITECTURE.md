@@ -50,3 +50,7 @@ Generation, geometric measurement and preview rendering remain independent of th
 ## Phase 6 engine boundary
 
 `tatami_models` holds configuration, rows, interval provenance and results. `tatami` plans and routes movements. `tatami_validation` checks the emitted common stitch commands independently and constructs coverage bands. `tatami_cli` supplies selected Phase 3 polygons and color IDs. `tatami_debug` renders diagnostic layers from those geometries. Raster preprocessing, vectorization and the running and satin engines retain their existing entry points.
+
+## Phase 7 layered planning
+
+The layered module accepts one polygonal region, provenance, a versioned profile, optional neighboring geometry and an optional design boundary. Satin uses a previously validated column. Existing generators produce common StitchPath records. Layered validation checks final segments, component topology, protected holes, provenance, local ordering and combined penetration counts. Rendering and CLI input processing remain separate from the engine.

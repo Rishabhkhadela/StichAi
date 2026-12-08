@@ -19,3 +19,7 @@ No phase is production-ready without physical sew-outs on representative machine
 The straight-column coverage regression meets its provisional target. Automatic raster arc handling and tip-width decisions remain bounded. Use the acceptance results in `PHASE5_1_AUDIT.md` when deciding Phase 6 scope. Physical embroidery validation remains open.
 
 Phase 7 design can consume local tatami paths and their explicit review states. Physical fabric behavior, global routing and machine encoding require separate validation.
+
+## Phase 7 checkpoint
+
+Local underlay, directional compensation and ordered region plans are implemented. Phase 8 design can consume separate paths and review states. Global routing, machine export, physical sew-outs and the earlier satin, lettering and JPEG limitations remain open.

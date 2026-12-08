@@ -1,0 +1,1 @@
+Verify the clean Phase 6 baseline and hash prior outputs. Implement versioned settings, directional expansion and an ordered per-region planner using existing generators. Validate final segments against their own permitted geometry, measure concentration and collisions, then exercise analytical fixtures, CLI and labeled synthetic benchmarks before committing.

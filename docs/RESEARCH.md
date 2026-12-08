@@ -56,3 +56,7 @@ On the 30 mm rounded raster fixture the skeleton domain ends inside both caps. S
 ## Phase 6 observations
 
 A good total area ratio can conceal an unfilled narrow connection. The engine checks whether an inward offset of half the row spacing splits a source component and flags such cases for review. A circular or sloping boundary can have a small positive raw band overflow even if every stitch lies inside. Coverage therefore reports raw overflow separately from stitch containment. The analytical rectangle isolates the effects of stagger, and the rectangular hole isolates clipping and routing. See the audit for timings and measured outcomes.
+
+## Phase 7 engineering assumptions
+
+Cross-column expansion uses each satin station’s validated pairing. Re-pairing curved rails by normalized arc length can move terminal sections. A directional sweep with protected-hole subtraction gives an explicit planar model for tatami compensation. An inscribed polygonal buffer can flag valid offsets near round corners; a residual fully contained in a disk centered on the source satisfies the displacement bound. No measured material coefficients or physical performance claims are used.

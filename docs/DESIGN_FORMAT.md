@@ -18,3 +18,7 @@ The CLI `stitch_paths.json` and `satin_columns.json` are diagnostics, not editab
 ## Tatami diagnostic records
 
 Each fill path wraps a common StitchPath with stitch_type tatami, a source component index, and one interval index per STITCH command. The index -1 identifies a local connector. Needle positions include the entry point. The intervals table contains the local row station, lower and upper along-row coordinates, acceptance flag and reason. Angle and millimeter geometry define the transformation into design coordinates. Timing observations are stored separately from deterministic domain JSON.
+
+## Phase 7 local JSON
+
+`layered_stitch_plan.json` carries GeoJSON-shaped original, compensated, inset and top-footprint geometry in centered millimeters, plus original stitch paths, ordered layers, per-layer permitted geometry, effective settings, metrics and structured issues. Role values are UNDERLAY and TOP_STITCH. Paths keep their geometric strategy and stable path ID. Runtime and traced-memory measurements live in the statistics sidecar.

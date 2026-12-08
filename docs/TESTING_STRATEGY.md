@@ -34,3 +34,7 @@ Run `python -m pytest -q` from the repository root. The analytical 30 × 4 mm re
 ## Phase 6 verification
 
 Run `python -m pytest -q` and `python scripts/benchmark_phase6.py` with the engine installed. The exact rectangle and rectangular hole use analytical row stations, lengths, movement counts and area. Negative tests modify emitted movements, remove a generated row, and measure raw overflow. Other tests cover finite configuration, safe region selection, serpentine ordering, reversal, deterministic IDs, angle evaluation, complexity limits, independent components and repeat-run cleanup. Expected synthetic labels remain visible alongside actual outcomes.
+
+## Phase 7 tests
+
+Run `python -m pytest -q` and `python scripts/benchmark_phase7.py` from the repository root with the engine installed. Check mathematical references A–F, combined layer containment, provenance, asymmetry, topology and collision cases, deterministic output, raster CLI and stale strategy-view cleanup. Prior output hashes are recorded under outputs/phase7.
