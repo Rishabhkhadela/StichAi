@@ -71,7 +71,8 @@ Updated 2026-12-05.
 
 ## Phase 6 and later
 
-- [ ] Tatami fill and underlay geometry with density/angle controls and sew-outs.
+- [x] Bounded tatami fill, staggered rows, angle selection, validation, diagnostics and synthetic benchmark.
+- [ ] Underlay, fabric calibration and physical sew-outs.
 - [ ] Sequencing, jumps, trims, color changes, hoop and machine constraints.
 - [ ] Editable STAI/versioning and stitch-accurate preview.
 - [ ] DST with independent parser/sew-out checks; PES/EXP/JEF later.
@@ -84,3 +85,7 @@ Updated 2026-12-05.
 - [x] Generate and test the scale-labeled coverage overlay, endpoint detail, spacing profile and structured measurements.
 - [x] Compare both engines on the same 16 synthetic cases and record results in `PHASE5_1_AUDIT.md`.
 - [ ] Resolve the thin raster arc and evaluate additional artwork. The pointed tip requires explicit terminal-gap review at the configured minimum width.
+
+## Phase 6 evaluation
+
+Keep pixelated satin arcs, constrained pointed caps, JPEG fragmentation, complex lettering, Windows Python 3.12 verification and physical testing open. See `PHASE6_AUDIT.md` for the fill benchmark and readiness decision.

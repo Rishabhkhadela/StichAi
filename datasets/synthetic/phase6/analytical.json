@@ -1,0 +1,17 @@
+{
+  "width_mm": 30,
+  "height_mm": 20,
+  "hole_bounds_mm": [
+    -3,
+    -2,
+    3,
+    2
+  ],
+  "area_mm2": 600,
+  "hole_case_area_mm2": 576,
+  "rows": 50,
+  "first_y_mm": -9.8,
+  "last_y_mm": 9.8,
+  "unstaggered_row_movements": 500,
+  "staggered_row_movements": 537
+}

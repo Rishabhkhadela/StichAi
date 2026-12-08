@@ -30,3 +30,7 @@ Benchmarks use synthetic L-shape, lettering with counters, circular outline, dis
 ## Phase 5.1 regression and comparison
 
 Run `python -m pytest -q` from the repository root. The analytical 30 × 4 mm rectangle checks 151 endpoint-inclusive penetrations, 150 movements, and 0.2 mm progression. The separate rounded raster regression measures coverage from its own 30 mm vector polygon. Tests cover endpoint containment, holes, concavities, overlapping cells, constrained tips, incomplete status, local rail spacing, repeatability, high-resolution diagnostics and CLI cleanup. A partial explicit path receives review even when every movement fits. The comparative benchmark retains all 12 Phase 5 cases and adds four. See `PHASE5_1_AUDIT.md` for the labels, procedure, and results.
+
+## Phase 6 verification
+
+Run `python -m pytest -q` and `python scripts/benchmark_phase6.py` with the engine installed. The exact rectangle and rectangular hole use analytical row stations, lengths, movement counts and area. Negative tests modify emitted movements, remove a generated row, and measure raw overflow. Other tests cover finite configuration, safe region selection, serpentine ordering, reversal, deterministic IDs, angle evaluation, complexity limits, independent components and repeat-run cleanup. Expected synthetic labels remain visible alongside actual outcomes.

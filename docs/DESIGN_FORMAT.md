@@ -14,3 +14,7 @@ Implemented JSON carries strategy, source polyline, open/closed flag, stable pat
 Implemented deterministic models include `SatinStitchConfig`, `SatinSuitabilityAssessment`, `SatinRail`, `SatinCrossSection`, `RailCorrespondence`, `SatinColumn`, `SatinGenerationWarning`, `SatinStitchStatistics`, `SatinValidationReport`, and `SatinStitchResult`. Satin needle paths use the common `StitchPath` structure with `stitch_type="satin"`, existing STITCH commands, absolute millimeter positions, source/color provenance, and stable IDs. JSON round-trips preserve geometry and validation. Runtime and memory observations stay in the CLI statistics sidecar so domain JSON stays deterministic.
 
 The CLI `stitch_paths.json` and `satin_columns.json` are diagnostics, not editable STAI. Polygon rings and holes are stored in the satin column record when known. Unsupported geometry is represented by structured status and reasons; no fake needle sequence is emitted.
+
+## Tatami diagnostic records
+
+Each fill path wraps a common StitchPath with stitch_type tatami, a source component index, and one interval index per STITCH command. The index -1 identifies a local connector. Needle positions include the entry point. The intervals table contains the local row station, lower and upper along-row coordinates, acceptance flag and reason. Angle and millimeter geometry define the transformation into design coordinates. Timing observations are stored separately from deterministic domain JSON.

@@ -30,7 +30,7 @@ The vectorizer enforces image pixel, region, total boundary-edge, and vertex lim
 
 ## Implemented versus planned
 
-Implemented: Phase 1 through 3 preprocessing, segmentation, vectorization and analysis; Phase 4 local running-stitch generation; and Phase 5 bounded satin columns, suitability, skeleton graphs, explicit/automatic rail correspondence, satin paths, validation, CLI diagnostics and tests. Planned: tatami/underlay, global sequencing, product routes, STAI editing, stitch preview, machine encoding, SaaS flows, billing and ML.
+Implemented: Phase 1 through 3 preprocessing, segmentation, vectorization and analysis; Phase 4 local running-stitch generation; and Phase 5 bounded satin columns, suitability, skeleton graphs, explicit/automatic rail correspondence, satin paths, validation, CLI diagnostics and tests. Planned: underlay, global sequencing, product routes, STAI editing, stitch preview, machine encoding, SaaS flows, billing and ML.
 
 
 ## Phase 4 boundary
@@ -46,3 +46,7 @@ Implemented: Phase 1 through 3 preprocessing, segmentation, vectorization and an
 Generation preserves the original ordered centerline, the candidate line extended to the exterior, and the line retained after terminal trimming. For raster columns, the normal-estimation window spans at least half the estimated median width, rounded up to a multiple of the configured window. Polygon clipping and the existing suitability gate constrain every candidate. Adaptive station refinement and bounded inward movement of chord endpoints reduce rail jumps and cell overflow. Final validation checks the resulting geometry independently. The coverage and diagnostic modules operate on the existing column and stitch path models. Phase 5 result JSON loads with defaults for newly recorded fields.
 
 Generation, geometric measurement and preview rendering remain independent of the web service. SVG and raster views use common millimeter coordinates. The CLI manifest owns generated output names.
+
+## Phase 6 engine boundary
+
+`tatami_models` holds configuration, rows, interval provenance and results. `tatami` plans and routes movements. `tatami_validation` checks the emitted common stitch commands independently and constructs coverage bands. `tatami_cli` supplies selected Phase 3 polygons and color IDs. `tatami_debug` renders diagnostic layers from those geometries. Raster preprocessing, vectorization and the running and satin engines retain their existing entry points.

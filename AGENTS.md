@@ -15,6 +15,8 @@
 - The vectorizer never removes/merges regions as a quality cleanup action. Estimated widths and JPEG-artifact labels are advisory only.
 - Running paths are geometry diagnostics only. Satin paths are generated only for explicitly selected, validated columns; automatic decomposition is limited and unsupported geometry must remain explicitly unsupported. Neither path class is machine-encoded or sew-out-validated.
 - Automatic satin rails require a single simple polygon and an ordered unbranched centerline. Cross-sections are selected only when one connected polygon interval contains the centerline. Endpoint trims and failed constraints are reported. Explicit rails still require full polygon-segment containment, including holes.
-- Tatami/underlay, sequencing, pull compensation, machine encoders, stitch-accurate preview, STAI editing, frontend, billing, persistence, ML, and sew-out validation remain planned.
+- Underlay, sequencing, pull compensation, machine encoders, stitch-accurate preview, STAI editing, frontend, billing, persistence, ML, and sew-out validation remain planned.
 - Provisional running defaults: target/min/max 2.5/0.5/4.0 mm, simplification 0.2 mm, deviation 0.25 mm. Failed constraints remain failed.
 - Require explicit path/region selection and complexity caps; never connect disconnected paths with stitches.
+
+- For tatami, keep the source geometry and all candidate intervals, including short intervals that need review. Label local connectors separately from row movements. Any accepted connector must remain inside one component and satisfy the same length constraints. Measure raw row-band overflow before clipping. Physical thread coverage requires separate validation.

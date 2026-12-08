@@ -1,6 +1,6 @@
 # StitchAI
 
-StitchAI is an AI-first embroidery digitizing SaaS built around a proprietary deterministic engine. Implemented scope is safe PNG/JPEG intake, deterministic color segmentation, raster-to-polygon vectorization, geometry diagnostics, explicit single/double/bean running-stitch paths, and bounded satin-column paths with local diagnostics. Tatami fills, sequencing, editable STAI, machine encoders, and SaaS product flows remain planned.
+StitchAI is an AI-first embroidery digitizing SaaS built around a proprietary deterministic engine. Implemented scope is safe PNG/JPEG intake, deterministic color segmentation, raster-to-polygon vectorization, geometry diagnostics, explicit single/double/bean running-stitch paths, and bounded satin-column paths with local diagnostics. Local tatami fill paths and geometric row-band diagnostics are available. Sequencing, editable STAI, machine encoders, and SaaS product flows remain planned.
 
 ## Windows PowerShell setup
 
@@ -97,3 +97,14 @@ python -m pytest -q
 ```
 
 Inspect `coverage_statistics.json` and `coverage_overlay.svg` in the output directory. The CLI returns 0 for supported, 2 for review or unsupported, and 1 for a processing error. A valid path can require review for a terminal gap. The default area target is 0.95 and can be set with `--minimum-coverage`. See [the Phase 5.1 audit](docs/PHASE5_1_AUDIT.md) for all benchmark cases, observed limits, and reproduction commands.
+
+## Phase 6 tatami fill
+
+Install the engine package, then use the following commands from the repository root. Listing regions prints the selection IDs. The CLI accepts multiple selections by repeating `--region-id`.
+
+```sh
+python -m pip install -e packages/embroidery-engine
+stitchai-tatami --input datasets/synthetic/phase6/rectangle_with_hole.png --width-mm 30 --list-regions
+```
+
+Use `--angle 0` for horizontal rows or `--auto-angle` for a bounded candidate search. Results appear under `outputs/phase6/`. Exit 0 indicates all selected regions are supported, 2 indicates review or unsupported regions, and 1 indicates an input or processing error. See [the Phase 6 audit](docs/PHASE6_AUDIT.md) for reproduction commands, analytical results and limitations.

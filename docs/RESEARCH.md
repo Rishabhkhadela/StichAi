@@ -52,3 +52,7 @@ Open research includes licensed logo evaluation, thread/material stitch settings
 ## Phase 5.1 observations
 
 On the 30 mm rounded raster fixture the skeleton domain ends inside both caps. Same-rail spacing close to 0.4 mm and contained stitches can coexist with substantial uncovered artwork. Measuring the union of ordered section cells exposes this failure. Actual inner/outer penetration spacing varies with curvature. A large direction change between alternating satin movements is expected. The spacing profile classifies local curvature from successive section midpoints and reports same-side return distances. The area envelope describes a planar geometry construction. Physical thread coverage depends on material, thread and a sew-out. See the audit for synthetic measurements.
+
+## Phase 6 observations
+
+A good total area ratio can conceal an unfilled narrow connection. The engine checks whether an inward offset of half the row spacing splits a source component and flags such cases for review. A circular or sloping boundary can have a small positive raw band overflow even if every stitch lies inside. Coverage therefore reports raw overflow separately from stitch containment. The analytical rectangle isolates the effects of stagger, and the rectangular hole isolates clipping and routing. See the audit for timings and measured outcomes.

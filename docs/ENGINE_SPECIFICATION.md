@@ -34,7 +34,7 @@ Outputs are local, repeatable, and excluded from Git. The SVG contains geometry 
 
 ## Implemented milestone status
 
-Phases 1–5 implement raster preprocessing, segmentation, vectorization, geometry analysis, running paths, and bounded satin-column paths. Tatami/underlay, stitch ordering, density, pull compensation, jumps, trims, color changes, STAI editing, stitch-accurate preview, DST/PES/EXP/JEF encoders, ML, database, billing, and the full web application are not implemented. Physical sew-outs and machine validation have not occurred.
+Phases 1–5 implement raster preprocessing, segmentation, vectorization, geometry analysis, running paths, and bounded satin-column paths. Underlay, stitch ordering, density, pull compensation, jumps, trims, color changes, STAI editing, stitch-accurate preview, DST/PES/EXP/JEF encoders, ML, database, billing, and the full web application are not implemented. Physical sew-outs and machine validation have not occurred.
 
 
 ## Implemented: running-stitch generation (Phase 4)
@@ -47,7 +47,7 @@ Callers explicitly select polygon exteriors, hole boundaries, all boundaries, us
 
 ## Still planned after Phase 5
 
-Tatami/underlay, pull compensation, global sequencing, travel/jumps/trims/color changes, STAI editing, stitch-accurate preview, DST/PES/EXP/JEF, ML, persistence, billing and UI.
+Underlay, pull compensation, global sequencing, travel/jumps/trims/color changes, STAI editing, stitch-accurate preview, DST/PES/EXP/JEF, ML, persistence, billing and UI.
 
 ## Implemented: Phase 5 satin columns
 
@@ -68,3 +68,11 @@ Needle penetrations are endpoint-inclusive and alternate rail sides. Same-rail s
 Widths, lengths, rail spacing, and terminal gaps use millimeters. Adjacent cross-sections define ordered quadrilateral cells. The validator unions valid cells, measures intersection and both directional differences against the full source polygon, and checks overlaps separately. Area ratios use the source polygon area, excluding holes. Invalid cells, positive-area overlaps above 1e-9 mm², or overflow above 1e-8 mm² invalidate the envelope. Component counts ignore components at or below 1e-9 mm². The area and gap values retain numerical residuals.
 
 For collinear section midpoints, longitudinal coverage divides the generated midpoint span by the projection span of the original exterior. Other paths omit this ratio and report first-exit distances on the terminal midpoint tangents. The provisional 95% target applies to area and, when defined, axial span. A terminal gap above the configured geometry tolerance also triggers review. `complete` means numerical agreement, `meets_target` retains a measured residual, `incomplete` requires review, and `invalid` indicates envelope errors. Check `stitch_path_valid` independently. Unresolved artwork, sewability, and physical thread coverage require their own assessment.
+
+## Phase 6 fill policy
+
+Tatami uses centered design coordinates in millimeters. Rotate each component by minus the selected angle about the design origin. Use the ceiling of component height divided by spacing as the row count, with numerical tolerance for exact multiples. Center the equally spaced rows between the two extrema. Intersect each line with the full component and retain the positive-length intervals. Default spacing is 0.4 mm, target length 3 mm, allowed range 0.5–4 mm, stagger cycle four rows.
+
+Explicit angles are reduced modulo 180°. Automatic selection evaluates angles from 0° through 165° in 15° steps. Minimize the lexicographic tuple of short intervals, excess intervals beyond one per occupied row, total intervals, lower bound on movements, and angle. A bounded search and configured resource limits can reject a candidate.
+
+The validator measures actual fill movements with flat-ended bands of half the row spacing on either side. Connectors contribute to path length only. Report raw band area, source intersection, both directional differences, hole overlap and component coverage. A component below 95% coverage requires review at the default settings. Raw boundary overflow, short intervals and narrow corridors remain visible in the result.

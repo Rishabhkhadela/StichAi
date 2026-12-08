@@ -14,6 +14,7 @@ stitchai-segment = "stitchai_engine.segmentation_cli:main"
 stitchai-vectorize = "stitchai_engine.vectorization_cli:main"
 stitchai-running = "stitchai_engine.running_cli:main"
 stitchai-satin = "stitchai_engine.satin_cli:main"
+stitchai-tatami = "stitchai_engine.tatami_cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
