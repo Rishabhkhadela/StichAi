@@ -42,3 +42,7 @@ Run `python -m pytest -q` and `python scripts/benchmark_phase7.py` from the repo
 ## Phase 8 regression checks
 
 Run the complete suite and the labeled benchmark described in PHASE8_AUDIT.md. Tests enumerate the travel reference, verify required color revisits and precedence, replay malformed and mutated streams, and inspect the emitted diagnostics after a repeat run. Compare accepted original path coordinates in their legal orientation and test exposure independently of stitch containment. The benchmark checks repeatability and reports baseline-only and optimized planning time, plus a separate Python allocation trace.
+
+## Phase 9
+
+Run python -m pytest -q followed by python scripts/benchmark_phase9.py with the engine installed. For optional external byte-stream verification install pyembroidery==1.5.1 in a test environment. The benchmark records whether the external reader was available.

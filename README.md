@@ -122,3 +122,21 @@ stitchai-sequence --input outputs/phase7/center/layered_stitch_plan.json --outpu
 ```
 
 See [the Phase 8 audit](docs/PHASE8_AUDIT.md) for analytical measurements, benchmark results, scope and reproduction.
+
+## Native documents and DST export
+
+Install the engine and run the following from the extracted project root.
+
+```sh
+python -m pip install -e packages/embroidery-engine
+stitchai-export --stai outputs/phase9/basic/design.stai --output outputs/phase9/my-export
+stitchai-inspect-dst outputs/phase9/my-export/design.dst
+```
+
+For an existing Phase 8 job, supply the original layered plan alongside its command stream. Use the same settings and constraints as the original run. The default profile rejects logical trims. The opt-in three-jump profile requires physical verification.
+
+```sh
+stitchai-export --layer outputs/phase7/center/layered_stitch_plan.json --commands outputs/phase8/cli-center/command_stream.json --validation outputs/phase8/cli-center/validation_report.json --trim three-jump --output outputs/phase9/rebuilt-center
+```
+
+See [the Phase 9 audit](docs/PHASE9_AUDIT.md) for benchmark results, sample files and sew-out limitations.

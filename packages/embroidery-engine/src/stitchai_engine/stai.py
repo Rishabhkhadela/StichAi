@@ -1,0 +1,155 @@
+"""Canonical native document, with independently reproducible Phase 8 derivations."""
+
+from dataclasses import asdict
+from hashlib import sha256
+import json
+import math
+from pathlib import Path
+from shapely.geometry import shape
+from .sequencing import SequencingConfig, sequence
+
+LIMIT = 32 * 1024 * 1024
+
+
+def canonical(value):
+    return json.dumps(
+        value,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode()
+
+
+def parse(data):
+    if len(data) > LIMIT:
+        raise ValueError("document size limit")
+
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError("duplicate JSON key")
+        return obj
+
+    try:
+        obj = json.loads(data.decode("utf8"), object_pairs_hook=unique)
+        stack = [(obj, 0)]
+        while stack:
+            v, depth = stack.pop()
+            if depth > 64 or isinstance(v, float) and not math.isfinite(v):
+                raise ValueError("invalid nesting or number")
+            children = (
+                v.values() if isinstance(v, dict) else v if isinstance(v, list) else ()
+            )
+            stack.extend((child, depth + 1) for child in children)
+        return obj
+    except RecursionError as exc:
+        raise ValueError("nesting limit") from exc
+
+
+def read_json(path):
+    with Path(path).open("rb") as f:
+        return parse(f.read(LIMIT + 1))
+
+
+def make_document(
+    name, plans, settings=None, constraints=None, threads=None, artwork=None
+):
+    if not isinstance(name, str) or not name.strip() or not plans:
+        raise ValueError("design name and source plans required")
+    cfg = SequencingConfig(**(settings or {}))
+    if (
+        cfg.max_paths > 2000
+        or cfg.max_commands > 200000
+        or cfg.max_edges > 100000
+        or cfg.candidates > 128
+        or len(plans) > cfg.max_paths
+    ):
+        raise ValueError("native sequencing resource limit")
+    result = sequence(plans, cfg, constraints or {})
+    ids = sorted({p["color"] for p in plans})
+    if threads is None:
+        threads = {k: None for k in ids}
+    if set(threads) != set(ids) or any(
+        rgb is not None
+        and (
+            not isinstance(rgb, (tuple, list))
+            or len(rgb) != 3
+            or any(type(x) != int or not 0 <= x <= 255 for x in rgb)
+        )
+        for rgb in threads.values()
+    ):
+        raise ValueError("invalid thread chart")
+    boxes = [shape(p["original"]).bounds for p in plans if p.get("original")]
+    bounds = (
+        [
+            min(b[0] for b in boxes),
+            min(b[1] for b in boxes),
+            max(b[2] for b in boxes),
+            max(b[3] for b in boxes),
+        ]
+        if boxes
+        else None
+    )
+    payload = dict(
+        format="STAI",
+        version="1.0.0",
+        engine_version="0.4.0",
+        name=name,
+        units="mm",
+        axes="right/up",
+        source_bounds_mm=bounds,
+        plans=plans,
+        threads=threads,
+        settings=asdict(cfg),
+        constraints=constraints or {},
+        status=result["status"],
+        commands=result["commands"],
+        validation=result.get("validation", {}),
+        reasons=result.get("errors", [])
+        + result.get("reviews", [])
+        + result.get("warnings", []),
+        excluded=result.get("excluded", []),
+    )
+    if artwork is not None:
+        from pathlib import PurePosixPath, PureWindowsPath
+        import re
+
+        ref = artwork["reference"]
+        if (
+            set(artwork) != {"reference", "sha256"}
+            or not isinstance(ref, str)
+            or not ref
+            or chr(92) in ref
+            or ":" in ref
+            or PureWindowsPath(ref).drive
+            or PurePosixPath(ref).is_absolute()
+            or ".." in PurePosixPath(ref).parts
+            or not re.fullmatch("[a-f0-9]{64}", artwork["sha256"])
+        ):
+            raise ValueError("invalid portable artwork reference")
+        payload["artwork"] = artwork
+    payload["sha256"] = sha256(canonical(payload)).hexdigest()
+    return payload
+
+
+def verify(doc):
+    if (
+        not isinstance(doc, dict)
+        or doc.get("format") != "STAI"
+        or doc.get("version") != "1.0.0"
+    ):
+        raise ValueError("unsupported STAI format or version")
+    if len(canonical(doc)) > LIMIT:
+        raise ValueError("native document size limit")
+    expected = make_document(
+        doc["name"],
+        doc["plans"],
+        doc["settings"],
+        doc["constraints"],
+        doc["threads"],
+        doc.get("artwork"),
+    )
+    if canonical(expected) != canonical(doc):
+        raise ValueError("unsupported schema, integrity or source/stream disagreement")
+    return doc

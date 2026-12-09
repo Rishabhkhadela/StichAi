@@ -90,3 +90,7 @@ The starting position is (0, 0) mm with the first thread selected and detached. 
 The default objective sums jump millimeters, added connector or hidden-travel millimeters, four units per logical trim, thirty per subsequent color change and one per reinforcement movement. Weights are configurable preferences. The default considers the first 24 ready paths by source rank per step. Small plans of up to eight paths and 1,000 commands also receive a bounded adjacent-swap pass. The lower-cost verified stream wins, with ties favoring the baseline.
 
 Hidden travel uses a single contained segment inside the current underlay layer and the recorded future top footprint. Both endpoints' path guards, neighboring regions, the configured length range and local penetration budget restrict stitched travel. No multi-segment detour is searched. Conservative trim policy detaches for exposure or a jump over 8 mm. Distance policy uses the threshold. Explicit-only policy uses requested breaks and color changes. Reinforcement optionally follows up to 1 mm of an original segment out and back at attachment and detachment. If the anchor is unsuitable, the plan records a warning. Concentration uses 0.5 mm grid cells, with 0.05 mm near-duplicate observations. These are experimental engineering settings.
+
+## Phase 9
+
+Phase 9 applies machine profile constraints after local and global validation. Every accepted needle segment survives absolute rounding, length checks and independent replay. See MACHINE_EXPORT_SAFETY.md and DST_FORMAT_SPECIFICATION.md.

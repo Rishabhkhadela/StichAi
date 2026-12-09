@@ -24,3 +24,5 @@
 - Layered plans are local to one region. Keep the source immutable, preserve protected holes, record missing neighbor context, and propagate failed top or underlay validation. Fabric profiles are engineering presets pending physical calibration.
 
 - Phase 8 implements bounded global path sequencing. Preserve the verified baseline, dependency order, source segments and explicit status when changing routing. Machine encoders remain planned.
+
+- Phase 9 supports native STAI 1.0.0 and digitally validated generic DST. Keep the independent reader separate from the encoder, preserve status gates and source guards, and require separate physical verification.

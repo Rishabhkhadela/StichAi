@@ -64,3 +64,7 @@ Cross-column expansion uses each satin station’s validated pairing. Re-pairing
 ## Phase 8 measurements
 
 Distance and thread changes favor different routes. The six-path two-color reference exposes this trade-off. Exact enumeration on the three-path distance fixture provides a check on the bounded heuristic. Concealment uses the authorized future top footprint as a geometric proxy. Experimental reinforcement and concentration limits require physical evaluation. See PHASE8_AUDIT.md for the scope of these measurements.
+
+## Phase 9
+
+DST encodes relative balanced-ternary displacements. Absolute rounding, hole containment and comparison with an independent reader are evaluated in PHASE9_AUDIT.md. Format references and implementation differences are in DST_FORMAT_SPECIFICATION.md.

@@ -103,3 +103,7 @@ Keep pixelated satin arcs, constrained pointed caps, JPEG fragmentation, complex
 - [x] Compare deterministic routes and classify analytical, realistic synthetic and rejection cases.
 - [ ] Extend hidden travel beyond direct contained segments and evaluate route quality on licensed artwork.
 - [ ] Calibrate exposure, reinforcement and material-sensitive settings through sew-outs.
+
+## Phase 9
+
+Implemented STAI 1.0.0, generic DST encoding, strict DST inspection and digital round-trip checks. Machine- and material-specific validation remains open.

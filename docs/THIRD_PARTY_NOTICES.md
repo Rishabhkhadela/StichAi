@@ -12,3 +12,7 @@ This file records direct runtime dependencies used by the standalone engine. It 
 Phase 3 adds Shapely as the only new runtime dependency. It does not add OpenCV, SciPy, scikit-image, a third-party embroidery engine, a paid API, or a hosted service. The pixel edge tracer, coordinate conventions, raster reconstruction, quality policy, and all stitch planning remain project-owned. This is an engineering record, not legal advice; obtain a distribution-specific license review before shipping commercial binaries.
 
 Phase 5 adds no runtime dependency. It reuses Pillow, NumPy, and Shapely/GEOS already declared for raster work and planar geometry. Shapely `intersection`, `covers`, and STRtree support polygon intervals, containment, and candidate crossing checks; the skeleton graph, cross-section policy, rail correspondence, stitch sequence, and acceptance rules remain project code. The existing Shapely/GEOS commercial-distribution review remains applicable.
+
+## Phase 9
+
+Phase 9 adds no production dependency. The optional benchmark uses pyembroidery 1.5.1 (MIT) as an external reader. Its source and package are excluded from distribution. The DST implementation is project-owned. Public technical notes and the Tajima manual are referenced in DST_FORMAT_SPECIFICATION.md.

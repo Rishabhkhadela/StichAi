@@ -27,3 +27,7 @@ Local underlay, directional compensation and ordered region plans are implemente
 ## Phase 8 checkpoint
 
 Global sequencing and independent replay are available for bounded, explicitly supplied layered plans. Phase 9 can begin designing machine-specific export against validated supported streams. Quantization, machine limits, physical trim behavior, fabric calibration and licensed artwork evaluation remain separate gates.
+
+## Phase 9
+
+Phase 9 provides a digital machine export baseline. Physical machine trials, broader reader compatibility, licensed artwork and material calibration remain separate milestones.
