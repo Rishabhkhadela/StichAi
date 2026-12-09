@@ -16,6 +16,7 @@ stitchai-running = "stitchai_engine.running_cli:main"
 stitchai-satin = "stitchai_engine.satin_cli:main"
 stitchai-tatami = "stitchai_engine.tatami_cli:main"
 stitchai-underlay = "stitchai_engine.underlay_cli:main"
+stitchai-sequence = "stitchai_engine.sequence_cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

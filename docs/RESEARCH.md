@@ -60,3 +60,7 @@ A good total area ratio can conceal an unfilled narrow connection. The engine ch
 ## Phase 7 engineering assumptions
 
 Cross-column expansion uses each satin station’s validated pairing. Re-pairing curved rails by normalized arc length can move terminal sections. A directional sweep with protected-hole subtraction gives an explicit planar model for tatami compensation. An inscribed polygonal buffer can flag valid offsets near round corners; a residual fully contained in a disk centered on the source satisfies the displacement bound. No measured material coefficients or physical performance claims are used.
+
+## Phase 8 measurements
+
+Distance and thread changes favor different routes. The six-path two-color reference exposes this trade-off. Exact enumeration on the three-path distance fixture provides a check on the bounded heuristic. Concealment uses the authorized future top footprint as a geometric proxy. Experimental reinforcement and concentration limits require physical evaluation. See PHASE8_AUDIT.md for the scope of these measurements.

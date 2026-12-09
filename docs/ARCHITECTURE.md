@@ -54,3 +54,7 @@ Generation, geometric measurement and preview rendering remain independent of th
 ## Phase 7 layered planning
 
 The layered module accepts one polygonal region, provenance, a versioned profile, optional neighboring geometry and an optional design boundary. Satin uses a previously validated column. Existing generators produce common StitchPath records. Layered validation checks final segments, component topology, protected holes, provenance, local ordering and combined penetration counts. Rendering and CLI input processing remain separate from the engine.
+
+## Phase 8 global planning
+
+The sequencing module reads Phase 7 records through the existing common path fields and leaves the source records intact. Each node holds the authorized movement geometry, local layer index, exact thread identity and original needle sequence. The graph combines local layer precedence with explicit dependencies. Geometry overlap never establishes artistic ordering. Candidates use permitted entry points in deterministic order. A stable topological baseline and a bounded optimizer share the transition emitter. An independent parser replays absolute movement, thread state, ordering and source geometry before objective comparison. The CLI handles visualization separately. Underlay remains owned by the local planner.

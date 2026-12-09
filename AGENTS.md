@@ -22,3 +22,5 @@
 - For tatami, keep the source geometry and all candidate intervals, including short intervals that need review. Label local connectors separately from row movements. Any accepted connector must remain inside one component and satisfy the same length constraints. Measure raw row-band overflow before clipping. Physical thread coverage requires separate validation.
 
 - Layered plans are local to one region. Keep the source immutable, preserve protected holes, record missing neighbor context, and propagate failed top or underlay validation. Fabric profiles are engineering presets pending physical calibration.
+
+- Phase 8 implements bounded global path sequencing. Preserve the verified baseline, dependency order, source segments and explicit status when changing routing. Machine encoders remain planned.

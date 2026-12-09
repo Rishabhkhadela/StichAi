@@ -96,3 +96,10 @@ Keep pixelated satin arcs, constrained pointed caps, JPEG fragmentation, complex
 - [x] Regenerate compensated satin and tatami geometry, retain original paths, and validate ordered local layers.
 - [x] Exercise analytical and synthetic fixtures and record results in PHASE7_AUDIT.md.
 - [ ] Calibrate fabric presets and concentration advisories with physical sew-outs.
+
+## Phase 8
+
+- [x] Consume local layered plans, sequence dependencies, emit and replay a machine-independent command stream.
+- [x] Compare deterministic routes and classify analytical, realistic synthetic and rejection cases.
+- [ ] Extend hidden travel beyond direct contained segments and evaluate route quality on licensed artwork.
+- [ ] Calibrate exposure, reinforcement and material-sensitive settings through sew-outs.

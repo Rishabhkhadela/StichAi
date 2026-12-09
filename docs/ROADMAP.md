@@ -23,3 +23,7 @@ Phase 7 design can consume local tatami paths and their explicit review states. 
 ## Phase 7 checkpoint
 
 Local underlay, directional compensation and ordered region plans are implemented. Phase 8 design can consume separate paths and review states. Global routing, machine export, physical sew-outs and the earlier satin, lettering and JPEG limitations remain open.
+
+## Phase 8 checkpoint
+
+Global sequencing and independent replay are available for bounded, explicitly supplied layered plans. Phase 9 can begin designing machine-specific export against validated supported streams. Quantization, machine limits, physical trim behavior, fabric calibration and licensed artwork evaluation remain separate gates.

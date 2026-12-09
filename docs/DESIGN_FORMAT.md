@@ -22,3 +22,9 @@ Each fill path wraps a common StitchPath with stitch_type tatami, a source compo
 ## Phase 7 local JSON
 
 `layered_stitch_plan.json` carries GeoJSON-shaped original, compensated, inset and top-footprint geometry in centered millimeters, plus original stitch paths, ordered layers, per-layer permitted geometry, effective settings, metrics and structured issues. Role values are UNDERLAY and TOP_STITCH. Paths keep their geometric strategy and stable path ID. Runtime and traced-memory measurements live in the statistics sidecar.
+
+## Phase 8 diagnostic JSON
+
+The command stream carries status, origin in millimeters, initial thread selection and an ordered command array. Each command records a zero-based ID, operation, tag, absolute destination or null, source region, path, color and zero-based layer. JUMP is needle-up. STITCH attaches the selected thread and adds a segment. TRIM detaches it. COLOR_CHANGE selects the next exact thread ID after detachment. STOP is optional and END closes the stream. The transition sidecar records entry choice, distance, hole and region observations, potential exposure and trim decisions. Same-position entries need no jump. Coverage remains attributed to the original local paths.
+
+Optional constraints JSON accepts arrays of path pairs under `paths`, region pairs under `regions`, an ordered region list under `region_order`, consecutive path lists under `groups` and an ordered thread list under `color_order`. All references must resolve. Use `--partial` for explicitly incomplete diagnostic sequencing. Review-region inclusion separately requires `--include-review`. Treat review streams as diagnostic. No output from this format has machine encoding.

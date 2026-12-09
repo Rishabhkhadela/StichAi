@@ -38,3 +38,7 @@ Run `python -m pytest -q` and `python scripts/benchmark_phase6.py` with the engi
 ## Phase 7 tests
 
 Run `python -m pytest -q` and `python scripts/benchmark_phase7.py` from the repository root with the engine installed. Check mathematical references A–F, combined layer containment, provenance, asymmetry, topology and collision cases, deterministic output, raster CLI and stale strategy-view cleanup. Prior output hashes are recorded under outputs/phase7.
+
+## Phase 8 regression checks
+
+Run the complete suite and the labeled benchmark described in PHASE8_AUDIT.md. Tests enumerate the travel reference, verify required color revisits and precedence, replay malformed and mutated streams, and inspect the emitted diagnostics after a repeat run. Compare accepted original path coordinates in their legal orientation and test exposure independently of stitch containment. The benchmark checks repeatability and reports baseline-only and optimized planning time, plus a separate Python allocation trace.

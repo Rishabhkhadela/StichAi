@@ -1,0 +1,614 @@
+"""Machine-independent global planning in absolute millimeters."""
+
+from collections import Counter, defaultdict
+from dataclasses import dataclass
+import math
+
+from shapely.errors import ShapelyError
+from shapely.geometry import LineString, Polygon, shape
+from shapely.ops import nearest_points
+from shapely.ops import unary_union
+
+
+class PlanError(ValueError):
+    """Invalid input or an unsatisfiable hard constraint."""
+
+
+@dataclass(frozen=True)
+class SequencingConfig:
+    optimized: bool = True
+    hidden: bool = False
+    direct: bool = False
+    reinforce: bool = False
+    stop: bool = False
+    trim_before: tuple = ()
+    include_review: bool = False
+    partial: bool = False
+    trim_policy: str = "conservative"
+    threshold: float = 8.0
+    travel_weight: float = 1.0
+    trim_weight: float = 4.0
+    color_weight: float = 30.0
+    stitched_weight: float = 1.0
+    reinforcement_weight: float = 1.0
+    max_paths: int = 2000
+    max_commands: int = 200000
+    max_edges: int = 100000
+    candidates: int = 24
+    search: str = "bounded"
+
+    def __post_init__(self):
+        if not all(isinstance(k, str) for k in self.trim_before):
+            raise PlanError("invalid explicit trim path")
+        if self.search not in ("greedy", "bounded"):
+            raise PlanError("unknown optimizer")
+        if self.trim_policy not in ("conservative", "distance", "explicit-only"):
+            raise PlanError("unknown trim policy")
+        values = (
+            self.threshold,
+            self.travel_weight,
+            self.trim_weight,
+            self.color_weight,
+            self.stitched_weight,
+            self.reinforcement_weight,
+        )
+        if not all(math.isfinite(v) and v >= 0 for v in values):
+            raise PlanError("invalid cost or threshold")
+        if min(self.max_paths, self.max_commands, self.max_edges, self.candidates) < 1:
+            raise PlanError("invalid resource limit")
+
+
+@dataclass
+class Node:
+    id: str
+    region: str
+    color: str
+    layer: int
+    role: str
+    strategy: str
+    points: tuple
+    reversible: bool
+    guard: object
+    future: object
+    minimum: float
+    maximum: float
+    rotatable: bool = False
+    travel_guard: object = None
+    density_limit: int = 16
+    holes: object = None
+
+
+def point(raw):
+    xy = raw["x_mm"], raw["y_mm"]
+    if not all(math.isfinite(v) for v in xy):
+        raise PlanError("nonfinite position")
+    return xy
+
+
+def legal(node, a, b):
+    length = math.dist(a, b)
+    return (
+        length > 1e-9
+        and node.minimum - 1e-8 <= length <= node.maximum + 1e-8
+        and node.guard.covers(LineString((a, b)))
+    )
+
+
+def read_inputs(plans, cfg, constraints):
+    nodes, edges, excluded, reviews, geoms = {}, set(), [], [], {}
+    by_region = defaultdict(list)
+    seen = set()
+
+    def connect(left, right):
+        for a in left:
+            for b in right:
+                edges.add((a, b))
+                if len(edges) > cfg.max_edges:
+                    raise PlanError("dependency limit")
+
+    allowed = {"paths", "regions", "region_order", "groups", "color_order"}
+    if not isinstance(constraints, dict) or set(constraints) - allowed:
+        raise PlanError("unknown ordering constraints")
+    if len(plans) > cfg.max_paths:
+        raise PlanError("region limit")
+    total = 0
+    for plan in plans:
+        region, color, status = plan["region"], plan["color"], plan["status"]
+        if not region or not color or region in seen:
+            raise PlanError("invalid or duplicate region")
+        seen.add(region)
+        if status not in ("supported", "review", "unsupported"):
+            raise PlanError("unknown source status")
+        layers = plan["layers"]
+        if status == "unsupported" or (status == "review" and not cfg.include_review):
+            excluded.append(
+                dict(
+                    region=region,
+                    reason=status,
+                    issues=plan.get("issues", []),
+                    paths=[p["path_id"] for l in layers for p in l["paths"]],
+                )
+            )
+            continue
+        if status == "review" or plan.get("issues"):
+            reviews.append(region)
+        if [l["role"] for l in layers] != ["UNDERLAY"] * (len(layers) - 1) + [
+            "TOP_STITCH"
+        ]:
+            raise PlanError("invalid layer roles")
+        original, comp = (shape(plan[k]) for k in ("original", "compensated"))
+        if any(
+            g.geom_type not in ("Polygon", "MultiPolygon")
+            or not g.is_valid
+            or g.is_empty
+            for g in (original, comp)
+        ):
+            raise PlanError("invalid region geometry")
+        polygons = (
+            original.geoms if original.geom_type == "MultiPolygon" else [original]
+        )
+        holes = unary_union([Polygon(h) for p in polygons for h in p.interiors])
+        if comp.intersection(holes).area > 1e-8:
+            raise PlanError("protected hole filled")
+        geoms[region] = comp
+        profile = plan["profile"]
+        low, high = profile["minimum"], profile["maximum"]
+        if not 0 < low <= high < math.inf:
+            raise PlanError("invalid movement limits")
+        settings = [profile[k] for k in ("max_compensation", "left", "right")]
+        if not all(math.isfinite(x) and x >= 0 for x in settings):
+            raise PlanError("invalid compensation limits")
+        bound = min(settings[0], max(settings[1:])) + 1e-8
+
+        def topology(g):
+            return sorted(len(poly.interiors) for poly in getattr(g, "geoms", [g]))
+
+        if topology(comp) != topology(original):
+            raise PlanError("changed component or hole topology")
+        residual = comp.difference(original.buffer(bound, quad_segs=64))
+        for patch in getattr(residual, "geoms", [residual]):
+            if patch.is_empty:
+                continue
+            anchor = nearest_points(original, patch.representative_point())[0].coords[0]
+            if any(math.dist(anchor, p) > bound for p in patch.exterior.coords):
+                raise PlanError("compensation bound")
+        footprint = shape(plan["footprint"]) if plan.get("footprint") else Polygon()
+        previous = []
+        for i, layer in enumerate(layers):
+            allowed_types = (
+                ("running", "tatami", "satin")
+                if layer["role"] == "TOP_STITCH"
+                else ("center_walk", "edge_walk", "zigzag", "tatami")
+            )
+            if layer["strategy"].lower() not in allowed_types:
+                raise PlanError("unknown layer strategy")
+            if layer["order"] != i or not layer["paths"]:
+                raise PlanError("empty or unordered layer")
+            guard = shape(layer["permitted_geometry"]).intersection(comp).buffer(1e-8)
+            current = []
+            for p in layer["paths"]:
+                key = p["path_id"]
+                if key in nodes or not key:
+                    raise PlanError("duplicate or empty path ID")
+                if (region, color) != (p["source_region_id"], p["color_id"]):
+                    raise PlanError("path provenance")
+                total += len(p["needle_positions"])
+                if len(nodes) >= cfg.max_paths or total > cfg.max_commands:
+                    raise PlanError("input complexity limit")
+                pts = tuple(map(point, p["needle_positions"]))
+                strategy = layer["strategy"].lower()
+                reverse = (
+                    layer["role"] == "TOP_STITCH"
+                    and strategy in ("running", "tatami")
+                    and not p["closed"]
+                    and not p.get("locked", False)
+                )
+                n = Node(
+                    key,
+                    region,
+                    color,
+                    i,
+                    layer["role"],
+                    strategy,
+                    pts,
+                    reverse,
+                    guard,
+                    footprint,
+                    low,
+                    high,
+                )
+                n.holes = holes
+                n.travel_guard = guard
+                n.density_limit = profile.get("density_limit", 16)
+                n.rotatable = (
+                    strategy == "running"
+                    and n.role == "TOP_STITCH"
+                    and p["closed"]
+                    and pts
+                    and pts[0] == pts[-1]
+                    and not p.get("locked", False)
+                )
+                if len(pts) < 2 or len(p["commands"]) != len(pts) - 1:
+                    raise PlanError("path command count")
+                for a, b, c in zip(pts, pts[1:], p["commands"]):
+                    if (
+                        not legal(n, a, b)
+                        or point(c["point"]) != b
+                        or c["command_type"] != "STITCH"
+                        or (c["source_region_id"], c["color_id"]) != (region, color)
+                    ):
+                        raise PlanError("invalid source movement")
+                nodes[key] = n
+                current.append(key)
+            connect(previous, current)
+            by_region[region].extend(current)
+            previous = current
+    if set(cfg.trim_before) - nodes.keys():
+        raise PlanError("unknown explicit trim path")
+    for a, b in constraints.get("paths", []):
+        if a not in nodes or b not in nodes:
+            raise PlanError("missing dependency node")
+        connect([a], [b])
+    region_edges = [tuple(pair) for pair in constraints.get("regions", [])]
+    order = constraints.get("region_order", [])
+    region_edges.extend(zip(order, order[1:]))
+    for a, b in region_edges:
+        if a not in by_region or b not in by_region:
+            raise PlanError("missing region dependency")
+        connect(by_region[a], by_region[b])
+    colors = constraints.get("color_order", [])
+    for a, b in zip(colors, colors[1:]):
+        left = [k for k, n in nodes.items() if n.color == a]
+        right = [k for k, n in nodes.items() if n.color == b]
+        if not left or not right:
+            raise PlanError("missing color")
+        connect(left, right)
+    grouped = set()
+    for group in constraints.get("groups", []):
+        members = set(group)
+        if (
+            not members
+            or len(members) != len(group)
+            or members - grouped != members
+            or members - set(nodes)
+        ):
+            raise PlanError("invalid locked group")
+        grouped.update(members)
+        for a, b in list(edges):
+            if a not in members and b in members:
+                connect([a], group[:1])
+            if a in members and b not in members:
+                connect(group[-1:], [b])
+        for a, b in zip(group, group[1:]):
+            connect([a], [b])
+    if len(geoms) * (len(geoms) - 1) // 2 > cfg.max_edges:
+        raise PlanError("region comparison limit")
+    following = defaultdict(set)
+    for a, b in region_edges:
+        following[a].add(b)
+    reachable = {}
+    for region in geoms:
+        pending = list(following[region])
+        visited = set()
+        while pending:
+            nxt = pending.pop()
+            if nxt not in visited:
+                visited.add(nxt)
+                pending.extend(following[nxt] - visited)
+        reachable[region] = visited
+    for i, (a, g) in enumerate(geoms.items()):
+        for b in list(geoms)[i + 1 :]:
+            if g.intersection(geoms[b]).area > 1e-8:
+                if b not in reachable[a] and a not in reachable[b]:
+                    reviews.append(f"unresolved overlap {a}/{b}")
+                for region, neighbor in ((a, b), (b, a)):
+                    for k in by_region[region]:
+                        nodes[k].travel_guard = nodes[k].travel_guard.difference(
+                            geoms[neighbor]
+                        )
+
+    return nodes, edges, excluded, reviews
+
+
+def transition(prev, n, a, b, cfg):
+    distance = math.dist(a, b)
+    change = prev is not None and prev.color != n.color
+    local = prev is not None and prev.region == n.region and not change
+    segment = LineString((a, b)) if distance else None
+    inside = local and (
+        not distance
+        or (prev.travel_guard.covers(segment) and n.travel_guard.covers(segment))
+    )
+    kind = "jump" if distance else "stationary"
+    if inside and distance and prev.layer == n.layer and legal(n, a, b):
+        if cfg.hidden and n.role == "UNDERLAY" and n.future.covers(segment):
+            kind = "hidden"
+        elif cfg.direct:
+            kind = "connector"
+    exposed = bool(prev and distance and not inside)
+    if n.id in cfg.trim_before:
+        kind = "jump" if distance else "stationary"
+    trim = bool(
+        prev
+        and (
+            n.id in cfg.trim_before
+            or change
+            or (
+                kind == "jump"
+                and (
+                    (cfg.trim_policy != "explicit-only" and distance > cfg.threshold)
+                    or (cfg.trim_policy == "conservative" and exposed)
+                )
+            )
+        )
+    )
+    return dict(
+        kind=kind,
+        distance=distance,
+        trim=trim,
+        color_change=change,
+        potential_exposure=exposed,
+        crosses_protected_hole=bool(
+            segment
+            and (segment.crosses(n.holes) or (prev and segment.crosses(prev.holes)))
+        ),
+        changes_region=bool(prev and prev.region != n.region),
+    )
+
+
+def oriented(node, orientation):
+    if isinstance(orientation, str):
+        i = int(orientation.split(":")[1])
+        if not node.rotatable or not 0 < i < len(node.points) - 1:
+            raise PlanError("illegal closed path entry")
+        return node.points[i:-1] + node.points[: i + 1]
+    return node.points[::-1] if orientation else node.points
+
+
+def route(nodes, edges, cfg, optimize, groups):
+    from heapq import heappush, heappop
+
+    successors = defaultdict(list)
+    counts = Counter(b for a, b in edges)
+    for a, b in sorted(edges):
+        successors[a].append(b)
+    rank = {key: i for i, key in enumerate(nodes)}
+    ready = []
+    for key in nodes:
+        if not counts[key]:
+            heappush(ready, (rank[key], key))
+    result = []
+    prev = None
+    pos = (0.0, 0.0)
+    forced = {a: b for group in groups for a, b in zip(group, group[1:])}
+    while ready:
+        if prev and prev.id in forced:
+            from heapq import heapify
+
+            key = forced[prev.id]
+            item = (rank[key], key)
+            if item not in ready:
+                raise PlanError("impossible locked group")
+            ready.remove(item)
+            heapify(ready)
+            candidates = [item]
+        else:
+            candidates = [
+                heappop(ready)
+                for _ in range(min(len(ready), cfg.candidates if optimize else 1))
+            ]
+        choices = []
+        for index, key in candidates:
+            n = nodes[key]
+            orientations = [False]
+            if optimize and n.reversible:
+                orientations.append(True)
+            if optimize and n.rotatable:
+                orientations.extend(
+                    f"entry:{i}"
+                    for i in range(1, min(cfg.candidates, len(n.points) - 1))
+                )
+            for orientation_index, rev in enumerate(orientations):
+                entry = (
+                    n.points[int(rev[6:])]
+                    if isinstance(rev, str)
+                    else n.points[-1 if rev else 0]
+                )
+                t = transition(prev, n, pos, entry, cfg)
+                cost = (
+                    t["distance"]
+                    * (
+                        cfg.stitched_weight
+                        if t["kind"] in ("hidden", "connector")
+                        else cfg.travel_weight
+                    )
+                    + t["trim"] * cfg.trim_weight
+                    + t["color_change"] * cfg.color_weight
+                )
+                choices.append((cost, index, orientation_index, key, rev))
+        _, _, _, key, rev = min(choices)
+        for item in candidates:
+            if item[1] != key:
+                heappush(ready, item)
+        result.append((key, rev))
+        prev = nodes[key]
+        pos = (
+            prev.points[int(rev[6:])]
+            if isinstance(rev, str)
+            else prev.points[0 if rev else -1]
+        )
+        for b in successors[key]:
+            counts[b] -= 1
+            if not counts[b]:
+                heappush(ready, (rank[b], b))
+    if len(result) != len(nodes):
+        raise PlanError("dependency-cycle")
+    return result
+
+
+def emit(nodes, order, cfg):
+    stream, decisions, warnings = [], [], []
+    prev = None
+    pos = (0.0, 0.0)
+
+    def add(op, n, tag, xy=None):
+        if len(stream) >= cfg.max_commands:
+            raise PlanError("command limit")
+        stream.append(
+            dict(
+                id=len(stream),
+                op=op,
+                tag=tag,
+                point=xy,
+                path=n.id,
+                region=n.region,
+                color=n.color,
+                layer=n.layer,
+            )
+        )
+
+    cell = lambda p: (math.floor(p[0] / 0.5), math.floor(p[1] / 0.5))
+    density = Counter(cell(p) for k, r in order for p in oriented(nodes[k], r)[1:])
+
+    def tie(n, pts, tag):
+        if not cfg.reinforce:
+            return
+        # Follow an existing validated segment out and back to the anchor.
+        a, b = pts[:2]
+        d = math.dist(a, b)
+        step = max(n.minimum, min(1.0, d))
+        q = tuple(x + (y - x) * step / d for x, y in zip(a, b))
+        extra = Counter(map(cell, (q, a)))
+        if legal(n, a, q) and all(
+            density[k] + v <= n.density_limit for k, v in extra.items()
+        ):
+            density.update(extra)
+            add("STITCH", n, tag, q)
+            add("STITCH", n, tag, a)
+        else:
+            warnings.append(f"{tag} unavailable for {n.id}")
+
+    for key, rev in order:
+        n = nodes[key]
+        pts = oriented(n, rev)
+        t = transition(prev, n, pos, pts[0], cfg)
+        if t["kind"] in ("hidden", "connector"):
+            if density[cell(pts[0])] + 1 > n.density_limit:
+                t.update(
+                    kind="jump",
+                    trim=(
+                        cfg.trim_policy != "explicit-only"
+                        and t["distance"] > cfg.threshold
+                    ),
+                    reason="added penetration limit",
+                )
+            else:
+                density[cell(pts[0])] += 1
+        decisions.append(dict(path=key, reversed=rev, **t))
+        if t["trim"]:
+            tie(prev, old_pts[::-1], "tie_off")
+            add("TRIM", prev, "transition")
+        if t["color_change"]:
+            add("COLOR_CHANGE", n, "transition")
+        if t["distance"]:
+            stitched = t["kind"] in ("hidden", "connector")
+            add("STITCH" if stitched else "JUMP", n, t["kind"], pts[0])
+        if prev is None or t["trim"]:
+            tie(n, pts, "tie_in")
+        for p in pts[1:]:
+            add("STITCH", n, "original", p)
+        prev, pos, old_pts = n, pts[-1], pts
+    if prev:
+        tie(prev, old_pts[::-1], "tie_off")
+        if cfg.stop:
+            add("STOP", prev, "requested")
+        add("END", prev, "terminal")
+    return stream, decisions, warnings
+
+
+def sequence(plans, cfg=SequencingConfig(), constraints=None):
+    from .sequencing_validation import replay
+
+    try:
+        nodes, edges, excluded, reviews = read_inputs(plans, cfg, constraints or {})
+        if not nodes or (excluded and not cfg.partial):
+            return dict(
+                status=(
+                    "unsupported"
+                    if any(e["reason"] == "unsupported" for e in excluded)
+                    else "review"
+                ),
+                excluded=excluded,
+                commands=[],
+                errors=["ineligible input"],
+            )
+        groups = (constraints or {}).get("groups", [])
+
+        def evaluate(order):
+            stream, decisions, warnings = emit(nodes, order, cfg)
+            report = replay(nodes, edges, stream, order, cfg, groups)
+            return dict(
+                order=order,
+                commands=stream,
+                decisions=decisions,
+                validation=report,
+                warnings=warnings,
+            )
+
+        variants = [evaluate(route(nodes, edges, cfg, False, groups))]
+        if cfg.optimized:
+            try:
+                order = route(nodes, edges, cfg, True, groups)
+                variants.append(evaluate(order))
+                # A bounded adjacent-swap pass on small jobs uses the actual replay objective.
+                if (
+                    cfg.search == "bounded"
+                    and len(order) <= 8
+                    and len(variants[-1]["commands"]) <= 1000
+                    and not groups
+                ):
+                    for i in range(len(order) - 1):
+                        if (order[i][0], order[i + 1][0]) in edges:
+                            continue
+                        trial = order[:]
+                        trial[i : i + 2] = reversed(trial[i : i + 2])
+                        candidate = evaluate(trial)
+                        if (
+                            not candidate["validation"]["errors"]
+                            and candidate["validation"]["objective"]
+                            < variants[-1]["validation"]["objective"]
+                        ):
+                            variants[-1] = candidate
+                            order = trial
+            except PlanError as exc:
+                if str(exc) != "command limit":
+                    raise
+        baseline = variants[0]
+        valid = [v for v in variants if not v["validation"]["errors"]]
+        if not valid or baseline not in valid:
+            raise PlanError("baseline replay: " + str(baseline["validation"]["errors"]))
+        best = min(valid, key=lambda v: v["validation"]["objective"])
+        return dict(
+            status="review" if excluded or reviews or best["warnings"] else "supported",
+            region_count=len(plans),
+            included_regions=sorted({n.region for n in nodes.values()}),
+            source_coverage={p["region"]: p.get("coverage") for p in plans},
+            source_issues={p["region"]: p.get("issues", []) for p in plans},
+            initial_thread=nodes[best["order"][0][0]].color,
+            origin=(0.0, 0.0),
+            excluded=excluded,
+            reviews=reviews,
+            edges=sorted(edges),
+            baseline=baseline,
+            **best,
+        )
+    except (
+        ValueError,
+        TypeError,
+        KeyError,
+        IndexError,
+        OverflowError,
+        AttributeError,
+        ShapelyError,
+    ) as exc:
+        return dict(status="invalid", errors=[str(exc)], commands=[])

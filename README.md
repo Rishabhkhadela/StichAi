@@ -112,3 +112,13 @@ Use `--angle 0` for horizontal rows or `--auto-angle` for a bounded candidate se
 ## Phase 7 local layered plans
 
 Install the engine from `packages/embroidery-engine` to register `stitchai-underlay`. The planner retains source polygons and original needle paths, generates a compensated top and orders selected foundation layers beneath it. See [the Phase 7 audit](docs/PHASE7_AUDIT.md) for measured references, profile settings and CLI examples.
+
+## Global stitch sequencing
+
+Install the engine with `python -m pip install -e packages/embroidery-engine`. Pass one or more Phase 7 layered plans to `stitchai-sequence` using a separate `--input` for each file. The output contains source-order and optimized command streams, travel decisions, independent replay results and geometry previews.
+
+```sh
+stitchai-sequence --input outputs/phase7/center/layered_stitch_plan.json --output outputs/phase8/cli-center
+```
+
+See [the Phase 8 audit](docs/PHASE8_AUDIT.md) for analytical measurements, benchmark results, scope and reproduction.
