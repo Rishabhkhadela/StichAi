@@ -94,3 +94,7 @@ Hidden travel uses a single contained segment inside the current underlay layer 
 ## Phase 9
 
 Phase 9 applies machine profile constraints after local and global validation. Every accepted needle segment survives absolute rounding, length checks and independent replay. See MACHINE_EXPORT_SAFETY.md and DST_FORMAT_SPECIFICATION.md.
+
+## Phase 10 simulation
+
+Simulation preserves the distinction between deposition, needle-up motion and logical controls. Native, quantized and decoded geometry are inspectable in the frame of the design. Simulation adds no export permission.

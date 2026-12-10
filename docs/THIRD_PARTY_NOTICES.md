@@ -16,3 +16,7 @@ Phase 5 adds no runtime dependency. It reuses Pillow, NumPy, and Shapely/GEOS al
 ## Phase 9
 
 Phase 9 adds no production dependency. The optional benchmark uses pyembroidery 1.5.1 (MIT) as an external reader. Its source and package are excluded from distribution. The DST implementation is project-owned. Public technical notes and the Tajima manual are referenced in DST_FORMAT_SPECIFICATION.md.
+
+## Phase 10 simulation
+
+Simulation reuses Pillow and Shapely. The shipped viewer uses browser Canvas and project-owned TypeScript with no runtime JavaScript dependency or third-party fabric assets. Development measurements used Playwright (Apache-2.0), Chromium (BSD and bundled third-party licenses), and Node type stripping. Browser binaries and development tool packages are excluded from the archives.

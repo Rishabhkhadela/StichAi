@@ -46,3 +46,7 @@ Run the complete suite and the labeled benchmark described in PHASE8_AUDIT.md. T
 ## Phase 9
 
 Run python -m pytest -q followed by python scripts/benchmark_phase9.py with the engine installed. For optional external byte-stream verification install pyembroidery==1.5.1 in a test environment. The benchmark records whether the external reader was available.
+
+## Phase 10 simulation
+
+Run python -m pytest -q and python scripts/benchmark_phase10.py with the engine installed. Optional browser tests use Playwright with a local Chromium executable selected by STITCHAI_CHROMIUM. Run python scripts/check_simulator_browser.py after generating benchmark scenes.

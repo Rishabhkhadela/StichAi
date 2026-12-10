@@ -62,3 +62,7 @@ The sequencing module reads Phase 7 records through the existing common path fie
 ## Phase 9
 
 Native documents retain the complete local plans. Source regeneration verifies global command provenance. Export normalizes absolute coordinates and checks source guards before encoding. A separate binary reader reconstructs the emitted movement stream. Production code imports no embroidery parser.
+
+## Phase 10 simulation
+
+Simulation consumes verified native sources or decoded records into chronological events. A Pillow reference renderer and a standalone TypeScript Canvas viewer consume the same scene. See SIMULATION_ENGINE_SPECIFICATION.md.

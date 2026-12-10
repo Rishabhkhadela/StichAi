@@ -68,3 +68,7 @@ Distance and thread changes favor different routes. The six-path two-color refer
 ## Phase 9
 
 DST encodes relative balanced-ternary displacements. Absolute rounding, hole containment and comparison with an independent reader are evaluated in PHASE9_AUDIT.md. Format references and implementation differences are in DST_FORMAT_SPECIFICATION.md.
+
+## Phase 10 simulation
+
+Compare reference capsule shading and Canvas deposition using the analytical simulator fixtures. See THREAD_RENDERING_SPECIFICATION.md. Digital measurements do not establish physical thread coverage.

@@ -140,3 +140,7 @@ stitchai-export --layer outputs/phase7/center/layered_stitch_plan.json --command
 ```
 
 See [the Phase 9 audit](docs/PHASE9_AUDIT.md) for benchmark results, sample files and sew-out limitations.
+
+## Phase 10 simulation
+
+Open an offline viewer from outputs/phase10 or use the installed stitchai-simulate CLI to load STAI and actual DST files. See [the simulator guide](docs/SIMULATOR_USER_GUIDE.md) and [the Phase 10 audit](docs/PHASE10_AUDIT.md).

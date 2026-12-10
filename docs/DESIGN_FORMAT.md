@@ -32,3 +32,7 @@ Optional constraints JSON accepts arrays of path pairs under `paths`, region pai
 ## Phase 9
 
 STAI 1.0.0 is the native JSON document. See STAI_SCHEMA_V1.md. DST and thread charts are derived artifacts. See DST_FORMAT_SPECIFICATION.md.
+
+## Phase 10 simulation
+
+Simulation scenes are derived JSON. See SIMULATION_SCENE_SCHEMA.md for the timeline convention, block identity and treatment of unavailable data.

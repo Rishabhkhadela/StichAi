@@ -1,0 +1,7 @@
+# Thread and fabric appearance
+
+CPU previews place an individual capsule on every executed needle-down movement in stream order. Width is specified in design millimeters. Dark edges, an ambient base and narrower directional highlights approximate a rounded thread. Highlight offset depends on stitch normal and the light angle. Configurable roughness changes the width of the highlight band. Stroke widths below pixel resolution are subject to sampling. The realistic raster is rendered at twice the output resolution and downsampled with Lanczos filtering. A later segment can occlude an earlier one only at overlapping pixels.
+
+Linen, dark fabric and denim backgrounds use deterministic procedural line textures with configurable color, spacing, angle and contrast. Plain and transparent backgrounds are available. These settings do not change compensation or regenerate local paths. Technical lines are constant-width inspection marks. SVG uses vector coordinates; raster output preserves physical aspect ratio inside a square frame.
+
+The CPU reference uses Pillow. The browser uses Canvas 2D with a cheaper three-band appearance approximation and a cached deposition layer. Browser and CPU geometry share the same Y-up convention and chronology. Their shading and raster sampling differ. Width, sheen, shadows, fabric and nominal playback time are illustrative. No physical concealment or material calibration has been established.

@@ -1,0 +1,7 @@
+# Simulation scene v1
+
+A scene contains version, name, kind, bounds, events, blocks, stats, warnings, source_status, export_status, regions and optional hoop metadata. The scene is a derived visualization document. Source STAI and actual DST bytes remain authoritative. Missing recovered attributes stay null or absent. Generated JSON uses canonical UTF-8 serialization with finite numbers. Browser scene JSON is a local visualization input, not an export authorization.
+
+Events have a zero-based index, operation, start, end, block, color, geometric length and cumulative illustrative time. Source path, region, layer, role, strategy, source command index, tag and rounding error are retained where available. Coordinates are absolute millimeters. Native rounded segments use a separate quantized field. Companion scenes store original segments keyed by source command ID. Compare panel transforms preserve the sign of Y and the physical aspect ratio. Each color change starts a fresh chronological block even when a prior thread returns.
+
+A simulation directory includes the scene, timeline, thread blocks, validation, statistics, applicable views, render measurements, an offline HTML viewer and a SHA-256 artifact manifest. Repeat runs remove stale files recorded by their prior manifest. Use a separate output directory for each simultaneous CLI invocation. Timings are intentionally outside the deterministic scene.

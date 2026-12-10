@@ -31,3 +31,7 @@ Global sequencing and independent replay are available for bounded, explicitly s
 ## Phase 9
 
 Phase 9 provides a digital machine export baseline. Physical machine trials, broader reader compatibility, licensed artwork and material calibration remain separate milestones.
+
+## Phase 10 simulation
+
+Phase 10 adds digital stitch inspection and offline playback. Physical appearance calibration, vendor-specific behavior and licensed artwork evaluation remain open.

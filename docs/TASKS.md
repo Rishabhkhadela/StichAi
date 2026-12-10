@@ -107,3 +107,7 @@ Keep pixelated satin arcs, constrained pointed caps, JPEG fragmentation, complex
 ## Phase 9
 
 Implemented STAI 1.0.0, generic DST encoding, strict DST inspection and digital round-trip checks. Machine- and material-specific validation remains open.
+
+## Phase 10 simulation
+
+Implemented native and machine scene adapters, technical previews, procedural thread/fabric appearance, Canvas playback, QA views and measured synthetic benchmarks.
