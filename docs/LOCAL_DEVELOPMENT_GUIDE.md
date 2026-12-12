@@ -49,3 +49,27 @@ celery -A stitchai_api.worker:app worker -l WARNING --without-gossip --without-m
 ```
 
 Use the host and port parameters on Uvicorn for overrides. See API_SPECIFICATION.md for requests. To run tests, stop the services, select a separate empty test database, private test directory and Redis instance, set STITCHAI_ENV=test and STITCHAI_PROVIDER=local, then run the commands in TESTING_STRATEGY.md. The tests start their own worker. Never point the harness at shared storage or a live broker.
+
+## Phase 12 browser
+
+The Compose setup above now includes web. Set NEXT_PUBLIC_SUPABASE_URL to the project root URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY to its public key in the root .env before building. Configure the same project's issuer and JWKS on the backend. Allow the trusted application origin and auth callback in Supabase. Never put the service role key in apps/web. Open http://127.0.0.1:3000 after the services are healthy. These Compose and Windows steps remain unverified.
+
+For a native frontend against the running local API, install Node 24 and run from the extracted project root. Use a free port 3000. The web example points API_ORIGIN at http://127.0.0.1:8000. Edit the two public values in apps/web/.env.local.
+
+```bash
+cd apps/web
+cp -n .env.example .env.local
+# Edit .env.local before starting
+npm ci
+npm run dev
+```
+
+```powershell
+Set-Location .\apps\web
+Copy-Item .env.example .env.local -ErrorAction Stop
+notepad .env.local
+npm ci
+npm run dev
+```
+
+For lighter routine use, stop the development server and run npm run build once followed by npm start. Keep one worker, use a 256 px preview and close other tabs. Do not run the browser suite on your live database. See FRONTEND_TESTING_GUIDE.md for the separate local identity test.

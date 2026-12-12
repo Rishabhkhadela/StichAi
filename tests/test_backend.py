@@ -490,3 +490,18 @@ def test_security_supabase_adapter(monkeypatch):
         assert remote.exists(k)
         remote.delete(k)
         assert not remote.exists(k)
+
+
+def test_security_studio_history(w):
+    raw = artwork("straight")
+    w.version(raw)
+    j = w.job()
+    history = "/workspaces/" + w.w + "/jobs"
+    src = "/versions/" + w.v + "/source"
+    assert w.get("/workspaces")[0]["role"] == "owner"
+    assert w.get(history)[0]["id"] == j["id"]
+    assert w.call(src).content == raw
+    assert w.get("/projects?workspace_id=" + str(uuid4())) == []
+    w.user = uuid4()
+    for url in (src, history):
+        w.call(url, expected=404)

@@ -63,3 +63,7 @@ $job = Read-Host 'Job UUID printed by client'
 Invoke-RestMethod "$api/jobs/$job/events" -Headers $headers
 Invoke-RestMethod "$api/jobs/$job/results" -Headers $headers
 ```
+
+## Phase 12 Studio
+
+GET /api/v1/workspaces includes membership role. GET /api/v1/projects accepts an optional workspace_id filter. GET /api/v1/workspaces/{wid}/jobs returns paginated newest-first job history with project_id. GET /api/v1/versions/{vid}/source streams the verified private original. See FRONTEND_API_INTEGRATION.md and packages/shared-schemas/openapi.json.

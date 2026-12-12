@@ -70,3 +70,7 @@ Simulation consumes verified native sources or decoded records into chronologica
 ## Phase 11 backend
 
 The current service boundary is described in BACKEND_ARCHITECTURE.md. PostgreSQL owns attempts and artifact visibility. The engine remains independent. Earlier planned-feature notes above describe their original checkpoints.
+
+## Phase 12 Studio
+
+The browser connects through a same-origin Next.js rewrite. Supabase authenticates users and FastAPI enforces membership. React Query owns remote records. Zustand holds transient view controls. See FRONTEND_ARCHITECTURE.md and EDITOR_STATE_SPECIFICATION.md.

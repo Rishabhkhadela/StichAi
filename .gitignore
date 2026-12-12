@@ -33,3 +33,10 @@ secrets.*
 *.token
 *.secret
 /.private/
+node_modules/
+.next/
+*.tsbuildinfo
+playwright-report/
+test-results/
+
+apps/web/next-env.d.ts

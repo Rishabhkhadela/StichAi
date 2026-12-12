@@ -1,0 +1,9 @@
+# Interactive simulation
+
+Studio uses the Phase 10 event stream and adapts its incremental drawing logic in apps/simulator/playback.ts. The offline HTML remains independently downloadable. Studio never derives paths by tracing preview pixels. Each event retains source coordinates, time, block and role. An optional quantized pair enables the grid comparison. Missing metadata stays unknown.
+
+The timeline is an executed event count. Draw [0, count) in order. STITCH increments a typed prefix count and deposits color. JUMP contributes a dashed guide only if enabled. Other commands never deposit thread. Block offsets remain sequential even for repeated colors. Top and underlay filters affect visibility, while the count describes actual execution. Reverse seek and layer changes clear and replay the required prefix. No geometry is simplified. Uncovered polygons use even-odd holes.
+
+A single 1440 by 1080 backing canvas bounds bitmap allocation. Pan and zoom transform its presentation. A millimetre grid indexes needle hits. requestAnimationFrame advances using scene time. Drawing new events reuses the painted prefix. The viewer releases the renderer when unmounted. A fixed resolution limits detail at high zoom. Random reverse seeks and full redraws remain linear. Large scenes may benefit from bounded checkpoints or off-thread rendering after profiling. No checkpoint bitmaps, geometry culling or worker parser are enabled.
+
+Run node e2e/performance.mjs from apps/web after installing the Python project and Chromium. It uses the production renderer in isolation with Phase 10 synthetic data. The repeated-color test checks each event against actual browser canvas pixels. The production Studio workflow separately exercises controls and real private scenes. See PHASE12_AUDIT.md for timing boundaries.

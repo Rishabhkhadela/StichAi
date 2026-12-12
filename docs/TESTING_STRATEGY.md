@@ -65,3 +65,7 @@ python scripts/benchmark_phase11.py
 ```
 
 Without explicit test mode the service integration cases skip. Benchmarking uses the same test-only injected identity with a separate load workspace. Run the benchmark on a fresh database if unrelated jobs are present. The client uses ASGI TestClient. See PHASE11_AUDIT.md for the actual worker and fault-injection boundaries.
+
+## Phase 12 Studio
+
+Run FRONTEND_TESTING_GUIDE.md against isolated services. The real workflow covers submissions, authority boundaries, retry, cancellation, export and mobile interaction. Component tests isolate state and numeric bounds. Separate renderer checks measure red-blue-red chronology and 1k to 100k scenes.

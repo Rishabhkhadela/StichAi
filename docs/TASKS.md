@@ -115,3 +115,7 @@ Implemented native and machine scene adapters, technical previews, procedural th
 ## Phase 11 backend
 
 Implemented local asynchronous workflow, immutable configurations, migration, identity verification, scoped access, private adapters, idempotent dispatch, retry, cancellation and diagnostics. See PHASE11_AUDIT.md. Pending live Supabase, container and Windows validation, hosted retention and physical calibration.
+
+## Phase 12 Studio
+
+Verified the local private Studio workflow, generated API types, signed test identities, mobile browser flow and simulator benchmarks. Outstanding work includes hosted Supabase, Docker, Windows, CI execution, broader accessibility checks and large-scene reverse seek performance.

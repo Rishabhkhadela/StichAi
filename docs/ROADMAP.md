@@ -38,4 +38,8 @@ Phase 10 adds digital stitch inspection and offline playback. Physical appearanc
 
 ## Phase 11 backend
 
-Phase 11 adds the first private backend workflow. Validate hosted authentication and storage, Compose and operational recovery before customer use. Phase 12 implementation has not started.
+Phase 11 adds the first private backend workflow. Validate hosted authentication and storage, Compose and operational recovery before customer use. Phase 12 has a locally verified browser build.
+
+## Phase 12 Studio
+
+Complete hosted authentication, private storage, container, recovery and security verification before external trials. Improve large reverse seeks and test real devices. Phase 13 remains deferred.

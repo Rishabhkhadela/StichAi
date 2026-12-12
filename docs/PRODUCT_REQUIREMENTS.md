@@ -11,3 +11,7 @@ Implemented: bounded PNG/JPEG preprocessing, deterministic color segmentation, e
 ## Phase 11 backend
 
 Members can submit bounded logos, select strategy, retain old versions and download authorized results. Always separate execution, quality, machine decision and physical approval. Unsupported regions must remain visible. See PHASE11_AUDIT.md for product limitations.
+
+## Phase 12 Studio
+
+An authorized operator can turn a PNG or JPEG into an immutable version, follow a background job, inspect comparisons and playback, and download eligible artifacts. A successful job can have a rejected machine result. Each decision must be visible. See STITCHAI_STUDIO_SPECIFICATION.md.

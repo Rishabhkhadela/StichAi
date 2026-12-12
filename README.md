@@ -1,5 +1,7 @@
 # StitchAI
 
+**Phase 12 adds StitchAI Studio.** Use the [setup instructions](docs/LOCAL_DEVELOPMENT_GUIDE.md), [operator guide](docs/STITCHAI_USER_GUIDE.md) and [verification report](docs/PHASE12_AUDIT.md). The private web app connects to the existing engine through FastAPI. Use Node 24 and the supplied lockfile. Hosted services and physical output remain unverified.
+
 StitchAI converts clean PNG and JPEG logos into inspectable embroidery designs using the project’s deterministic engine. Phase 11 adds a private FastAPI workflow, PostgreSQL versions, Redis/Celery workers, verified STAI, strict DST eligibility and offline simulation.
 
 Start with the [local guide](docs/LOCAL_DEVELOPMENT_GUIDE.md), [API examples](docs/API_SPECIFICATION.md) and [Phase 11 audit](docs/PHASE11_AUDIT.md). This is an engineering build. Physical quality, hosted integration and Windows execution still need verification.

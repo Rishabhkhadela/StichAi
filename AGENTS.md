@@ -15,7 +15,7 @@
 - The vectorizer never removes/merges regions as a quality cleanup action. Estimated widths and JPEG-artifact labels are advisory only.
 - Running paths are geometry diagnostics only. Satin paths are generated only for explicitly selected, validated columns; automatic decomposition is limited and unsupported geometry must remain explicitly unsupported. Neither path class is machine-encoded or sew-out-validated.
 - Automatic satin rails require a single simple polygon and an ordered unbranched centerline. Cross-sections are selected only when one connected polygon interval contains the centerline. Endpoint trims and failed constraints are reported. Explicit rails still require full polygon-segment containment, including holes.
-- Global sequencing, machine encoders, stitch-accurate preview, STAI editing, frontend, billing, persistence, ML, and sew-out validation remain planned.
+- Earlier phase notes are historical. Billing, ML and physical sew-out validation remain outside Phase 12.
 - Provisional running defaults: target/min/max 2.5/0.5/4.0 mm, simplification 0.2 mm, deviation 0.25 mm. Failed constraints remain failed.
 - Require explicit path/region selection and complexity caps; never connect disconnected paths with stitches.
 
@@ -34,3 +34,7 @@
 ## Phase 11 backend
 
 Earlier planned-feature notes are historical. Preserve the standalone engine, authenticated tenant traversal, immutable versions, attempt fencing and strict machine eligibility. Run database and worker tests only with isolated test infrastructure. Never send credentials or customer artifacts to logs or commit private objects. See docs/PHASE11_AUDIT.md.
+
+## Phase 12 Studio
+
+Keep apps/web isolated from storage and engine internals. Regenerate the shared contract after API changes. Verify npm run check, npm run lint, npm test and npm run build. Use the disposable browser harness only with test infrastructure. Never publish test sessions, bypass export validation or replace historical evidence.

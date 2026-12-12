@@ -73,6 +73,7 @@ class Row(BaseModel):
 
 
 class Workspace(Row):
+    role: Literal["owner", "admin", "member", "viewer"]
     name: str
     kind: str
 
@@ -110,6 +111,10 @@ class Job(Row):
     updated: datetime
     error: str | None
     physical: Literal["UNVERIFIED"] = "UNVERIFIED"
+
+
+class History(Job):
+    project_id: UUID
 
 
 class Event(Row):
@@ -349,7 +354,16 @@ def create_app(cfg=None):
 
     @api.get("/me")
     def me(a: A) -> dict:
-        return dict(id=a.user, limitations=LIMITATIONS)
+        return dict(
+            id=a.user,
+            limitations=LIMITATIONS,
+            limits=dict(
+                bytes=s.max_upload_bytes,
+                side=s.max_side,
+                pixels=s.max_pixels,
+                preview=s.preview,
+            ),
+        )
 
     @api.post("/workspaces", status_code=201)
     def workspace(body: WorkspaceIn, a: A) -> Workspace:
@@ -357,16 +371,59 @@ def create_app(cfg=None):
         a.db.add(w)
         a.db.flush()
         a.db.add(d.WorkspaceMember(workspace_id=w.id, user_id=a.user, role="owner"))
+        w.role = "owner"
         return a.save(w, w.id)
 
     @api.get("/workspaces")
     def workspaces(a: A, page: Paging) -> list[Workspace]:
-        return page.rows(
-            a.db,
-            select(d.Workspace)
+        memberships = a.db.execute(
+            select(d.Workspace, d.WorkspaceMember.role)
             .join(d.WorkspaceMember)
-            .where(d.WorkspaceMember.user_id == a.user),
-            d.Workspace,
+            .where(d.WorkspaceMember.user_id == a.user)
+            .order_by(d.Workspace.created, d.Workspace.id)
+            .offset(page.offset)
+            .limit(page.limit)
+        )
+        return [
+            Workspace(id=w.id, name=w.name, created=w.created, kind=w.kind, role=role)
+            for w, role in memberships
+        ]
+
+    @api.get("/workspaces/{wid}/jobs")
+    def history(wid: UUID, a: A, page: Paging) -> list[History]:
+        a.permit(wid)
+        query = (
+            select(d.DigitizingJob, d.DesignVersion.project_id)
+            .join(d.DesignVersion)
+            .join(d.Project)
+            .where(
+                d.Project.workspace_id == wid,
+                d.Project.deleted.is_(None),
+                d.DigitizingJob.workspace_id == wid,
+            )
+            .order_by(d.DigitizingJob.created.desc(), d.DigitizingJob.id.desc())
+            .offset(page.offset)
+            .limit(page.limit)
+        )
+        return [
+            History(**Job.model_validate(job).model_dump(), project_id=pid)
+            for job, pid in a.db.execute(query)
+        ]
+
+    @api.get("/versions/{vid}/source", response_class=StreamingResponse)
+    def source(vid: UUID, a: A):
+        v, p = a.version(vid)
+        upload = a.db.get(d.SourceUpload, v.source_id)
+        if not upload or upload.project_id != p.id:
+            raise Problem("UPLOAD_NOT_FOUND", 404)
+        data = store.read(upload.key, s.max_upload_bytes, v.sha256)
+        return StreamingResponse(
+            iter([data]),
+            media_type=upload.mime,
+            headers={
+                "Content-Disposition": "attachment",
+                "Content-Security-Policy": "sandbox; default-src 'none'",
+            },
         )
 
     @api.post("/projects", status_code=201)
@@ -375,10 +432,11 @@ def create_app(cfg=None):
         return a.save(d.Project(**body.model_dump()), body.workspace_id)
 
     @api.get("/projects")
-    def projects(a: A, page: Paging) -> list[Project]:
+    def projects(a: A, page: Paging, workspace_id: UUID | None = None) -> list[Project]:
         return page.rows(
             a.db,
             select(d.Project)
+            .where(d.Project.workspace_id == workspace_id if workspace_id else True)
             .join(
                 d.WorkspaceMember,
                 d.WorkspaceMember.workspace_id == d.Project.workspace_id,

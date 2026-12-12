@@ -1,0 +1,9 @@
+**
+!apps/web/**
+!apps/simulator/playback.ts
+**/node_modules
+**/.next
+**/.env*
+**/*.tsbuildinfo
+**/test-results
+**/playwright-report
