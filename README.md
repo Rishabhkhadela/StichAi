@@ -1,6 +1,8 @@
 # StitchAI
 
-StitchAI is an AI-first embroidery digitizing SaaS built around a proprietary deterministic engine. Implemented scope is safe PNG/JPEG intake, deterministic color segmentation, raster-to-polygon vectorization, geometry diagnostics, explicit single/double/bean running-stitch paths, and bounded satin-column paths with local diagnostics. Local tatami fill paths and geometric row-band diagnostics are available. Sequencing, editable STAI, machine encoders, and SaaS product flows remain planned.
+StitchAI converts clean PNG and JPEG logos into inspectable embroidery designs using the project’s deterministic engine. Phase 11 adds a private FastAPI workflow, PostgreSQL versions, Redis/Celery workers, verified STAI, strict DST eligibility and offline simulation.
+
+Start with the [local guide](docs/LOCAL_DEVELOPMENT_GUIDE.md), [API examples](docs/API_SPECIFICATION.md) and [Phase 11 audit](docs/PHASE11_AUDIT.md). This is an engineering build. Physical quality, hosted integration and Windows execution still need verification.
 
 ## Windows PowerShell setup
 
@@ -13,6 +15,7 @@ python -m pip install --upgrade pip
 python -m pip install -e .\packages\embroidery-engine
 python -m pip install -e .\packages\shared-schemas
 python -m pip install -e .\services\api
+python -m pip install pytest==8.4.2 psutil==7.2.2
 python -m pytest -q
 ```
 

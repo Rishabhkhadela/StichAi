@@ -111,3 +111,7 @@ Implemented STAI 1.0.0, generic DST encoding, strict DST inspection and digital 
 ## Phase 10 simulation
 
 Implemented native and machine scene adapters, technical previews, procedural thread/fabric appearance, Canvas playback, QA views and measured synthetic benchmarks.
+
+## Phase 11 backend
+
+Implemented local asynchronous workflow, immutable configurations, migration, identity verification, scoped access, private adapters, idempotent dispatch, retry, cancellation and diagnostics. See PHASE11_AUDIT.md. Pending live Supabase, container and Windows validation, hosted retention and physical calibration.

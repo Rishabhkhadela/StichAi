@@ -35,3 +35,7 @@ Phase 9 provides a digital machine export baseline. Physical machine trials, bro
 ## Phase 10 simulation
 
 Phase 10 adds digital stitch inspection and offline playback. Physical appearance calibration, vendor-specific behavior and licensed artwork evaluation remain open.
+
+## Phase 11 backend
+
+Phase 11 adds the first private backend workflow. Validate hosted authentication and storage, Compose and operational recovery before customer use. Phase 12 implementation has not started.

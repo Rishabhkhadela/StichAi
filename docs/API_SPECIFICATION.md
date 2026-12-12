@@ -1,17 +1,65 @@
-# API specification
+# StitchAI HTTP v1
 
-## Implemented
+Open /docs for Swagger UI or /openapi.json for the machine schema. The public /health response preserves the original service version. /ready returns 503 on database, Redis or dispatcher failure. Application routes require a Bearer access token. Lists use offset and limit (1–100, default 50).
 
-`GET /health` returns service status and version. The standalone engine package exposes Python APIs for preprocessing, color segmentation, pixel-boundary geometry, coordinate transforms, and region analysis. Local commands are `stitchai-segment` and `stitchai-vectorize`. No network API accepts designs or emits vector results today.
+| Prefix /api/v1 | Method and purpose |
+|---|---|
+| /me | GET profile and known limitations |
+| /workspaces | GET list, POST personal or business workspace |
+| /projects | GET list, POST create |
+| /projects/{pid} | GET, PATCH name, DELETE archive |
+| /projects/{pid}/uploads | POST raw PNG or JPEG bytes |
+| /projects/{pid}/versions | POST immutable settings, GET list |
+| /versions/{vid} | GET settings and source checksum |
+| /jobs | POST work, optional export flag |
+| /jobs/{jid} | GET latest execution, quality and machine status |
+| /jobs/{jid}/events | GET transitions and elapsed milliseconds |
+| /jobs/{jid}/cancel and /retry | POST cancellation or eligible retry |
+| /jobs/{jid}/results and /artifacts | GET validation or artifact metadata |
+| /artifacts/{aid}/download | GET verified private attachment |
+| /versions/{vid}/exports | POST strict export through a new job |
+| /versions/{vid}/simulation | GET newest job's native scene attachment |
 
-## Planned
+Creates return 201. Job, cancel, retry and export acceptance return 202. Reads, rename and archive return 200. Require Idempotency-Key for jobs and exports. Reuse the original key after an uncertain network response. Use distinct keys for intentional reruns. Poll toward SUCCEEDED, FAILED or CANCELLED. A successful inspection may have no stitches or machine file. Review the regions and machine decision before offering downloads.
 
-- `POST /v1/uploads`: bounded multipart upload -> validated asset metadata.
-- `POST /v1/digitizations`: async job -> job ID and settings.
-- `GET /v1/jobs/{id}`: state, progress, warnings, and result references.
-- `GET/PATCH /v1/designs/{id}`: versioned design review and editing.
-- `GET /v1/designs/{id}/preview`: stitch-accurate preview.
-- `POST /v1/designs/{id}/exports`: machine export job, DST initially.
-- `GET /v1/exports/{id}`: export status and temporary download link.
+Error codes distinguish AUTHENTICATION_REQUIRED or INVALID_TOKEN (401), ACCESS_DENIED (403), unavailable resources (404), IDEMPOTENCY_CONFLICT, INVALID_TRANSITION, ARTIFACT_INTEGRITY or RESULTS_UNAVAILABLE (409), byte and dimension caps (413), INVALID_IMAGE or INVALID_CONFIGURATION (422), RATE_LIMITED or QUEUE_FULL (429), and dependency failures (503). The error body contains code and retryable. Async failures are reported on the job and its events.
 
-Later project/account routes. Pydantic validation, authentication/tenant scope, request IDs, consistent errors, pagination, idempotency, and temporary download links are required. No product routes exist today.
+## Example session
+
+Use scripts/client11.py for a complete example. Export STITCHAI_TOKEN as the authenticated user's short-lived access token through your local secret manager. Never use the server's storage key. The following Bash example needs jq.
+
+```bash
+api=http://127.0.0.1:8000/api/v1
+request() { curl -fsS -H "Authorization: Bearer $STITCHAI_TOKEN" "$@"; }
+wid=$(request "$api/workspaces" --json '{"name":"Studio","kind":"business"}' | jq -r .id)
+pid=$(request "$api/projects" --json "{\"name\":\"Logo\",\"workspace_id\":\"$wid\"}" | jq -r .id)
+src=$(request "$api/projects/$pid/uploads" -H 'Content-Type: image/png' --data-binary @logo.png | jq -r .id)
+vid=$(request "$api/projects/$pid/versions" --json "{\"source_id\":\"$src\",\"config\":{\"width_mm\":30}}" | jq -r .id)
+jid=$(request "$api/jobs" -H "Idempotency-Key: logo-$vid" --json "{\"version_id\":\"$vid\",\"export\":true}" | jq -r .id)
+request "$api/jobs/$jid"
+request "$api/jobs/$jid/events"
+# Once SUCCEEDED
+request "$api/jobs/$jid/results"
+request "$api/versions/$vid/simulation" -o scene.json
+for filename in design.stai design.dst; do
+  aid=$(request "$api/jobs/$jid/artifacts" | jq -r --arg n "$filename" '.[]|select(.name==$n)|.id')
+  if [ -n "$aid" ]; then request "$api/artifacts/$aid/download" -o "$filename"; fi
+done
+# Separate alternatives for an active job or a retryable failed job
+# request -X POST "$api/jobs/$jid/cancel"
+# request -X POST "$api/jobs/$jid/retry"
+# request -X POST -H "Idempotency-Key: export-$vid" "$api/versions/$vid/exports"
+```
+
+PowerShell can run the whole flow after setting the token in the current process.
+
+```powershell
+$api = 'http://127.0.0.1:8000/api/v1'
+$headers = @{Authorization="Bearer $env:STITCHAI_TOKEN"}
+Invoke-RestMethod "$api/me" -Headers $headers
+py -3.12 -m pip install httpx==0.28.1
+py -3.12 scripts/client11.py .\logo.png
+$job = Read-Host 'Job UUID printed by client'
+Invoke-RestMethod "$api/jobs/$job/events" -Headers $headers
+Invoke-RestMethod "$api/jobs/$job/results" -Headers $headers
+```

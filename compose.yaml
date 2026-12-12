@@ -1,0 +1,59 @@
+x-app: &app
+  build: .
+  env_file: .env
+  environment:
+    STITCHAI_DATABASE_URL: postgresql+psycopg://stitch:${POSTGRES_PASSWORD:?Set an alphanumeric password in .env}@postgres:5432/stitch
+    STITCHAI_REDIS_URL: redis://redis:6379/0
+    STITCHAI_ROOT: /data/private
+  volumes:
+    - private:/data/private
+  depends_on:
+    migrate: {condition: service_completed_successfully}
+    redis: {condition: service_healthy}
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: stitch
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: stitch
+    volumes: [pg:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD","pg_isready","-U","stitch"]
+      interval: 3s
+      retries: 20
+  redis:
+    image: redis:7.2-alpine
+    volumes: [broker:/data]
+    command: ["redis-server","--appendonly","yes"]
+    healthcheck:
+      test: ["CMD","redis-cli","ping"]
+      interval: 3s
+      retries: 20
+  migrate:
+    <<: *app
+    depends_on:
+      postgres: {condition: service_healthy}
+    command: ["alembic","upgrade","head"]
+  api:
+    <<: *app
+    ports: ["127.0.0.1:8000:8000"]
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://localhost:8000/ready')"]
+      interval: 15s
+      timeout: 8s
+  worker:
+    <<: *app
+    command: ["celery","-A","stitchai_api.worker:app","worker","-l","WARNING","--without-gossip","--without-mingle"]
+    mem_limit: 2g
+    healthcheck:
+      test: ["CMD-SHELL","celery -A stitchai_api.worker:app inspect ping -d celery@$$HOSTNAME --timeout 4"]
+      interval: 30s
+      timeout: 10s
+  dispatcher:
+    <<: *app
+    command: ["python","-m","stitchai_api.worker"]
+volumes:
+  pg:
+  broker:
+  private:

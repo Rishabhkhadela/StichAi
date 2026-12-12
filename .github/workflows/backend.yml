@@ -1,0 +1,34 @@
+name: backend
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: ephemeraltest
+        ports: ["5432:5432"]
+        options: --health-cmd="pg_isready -U postgres" --health-interval=5s --health-timeout=5s --health-retries=10
+      redis:
+        image: redis:7.2-alpine
+        ports: ["6379:6379"]
+    env:
+      STITCHAI_DATABASE_URL: postgresql+psycopg://postgres:ephemeraltest@localhost/postgres
+      STITCHAI_ENV: test
+      STITCHAI_ROOT: /tmp/stitchai-test
+      OPENBLAS_NUM_THREADS: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ./services/api ./packages/embroidery-engine ./packages/shared-schemas pytest==8.4.2 psutil==7.2.2 ruff==0.17.7 mypy==1.19.1
+      - run: ruff check --select E4,E7,E9,F,I services/api tests/test_backend.py scripts/*11.py && ruff format --check services/api tests/test_backend.py scripts/*11.py
+      - run: mypy --follow-imports=skip --ignore-missing-imports services/api/stitchai_api/config.py
+      - run: alembic upgrade head && alembic check && alembic downgrade base && alembic upgrade head
+      - run: python -m pytest -q
+      - run: python -c "import json; from stitchai_api.main import app; print(json.dumps(app.openapi()))" > openapi.json
+      - run: cp .env.example .env && POSTGRES_PASSWORD=ephemeraltest docker compose config --quiet && docker build -t stitchai-test .

@@ -50,3 +50,18 @@ Run python -m pytest -q followed by python scripts/benchmark_phase9.py with the 
 ## Phase 10 simulation
 
 Run python -m pytest -q and python scripts/benchmark_phase10.py with the engine installed. Optional browser tests use Playwright with a local Chromium executable selected by STITCHAI_CHROMIUM. Run python scripts/check_simulator_browser.py after generating benchmark scenes.
+
+## Phase 11 backend
+
+Use an empty isolated PostgreSQL database and Redis with the environment from LOCAL_DEVELOPMENT_GUIDE.md. Linux integration tests start two prefork children, kill disposable children during the interruption test and advance the lease for prompt reconciliation. Never share this test broker with other workers.
+
+```bash
+export STITCHAI_ENV=test STITCHAI_PROVIDER=local
+export STITCHAI_ROOT="$(mktemp -d)"
+alembic upgrade head
+alembic check
+python -m pytest -q
+python scripts/benchmark_phase11.py
+```
+
+Without explicit test mode the service integration cases skip. Benchmarking uses the same test-only injected identity with a separate load workspace. Run the benchmark on a fresh database if unrelated jobs are present. The client uses ASGI TestClient. See PHASE11_AUDIT.md for the actual worker and fault-injection boundaries.

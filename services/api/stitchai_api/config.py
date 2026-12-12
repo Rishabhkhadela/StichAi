@@ -1,0 +1,126 @@
+from pathlib import Path
+from typing import Literal
+from urllib.parse import urlsplit
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PositiveInt,
+    SecretStr,
+    model_validator,
+)
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ENGINE = "0.4.0"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="STITCHAI_", hide_input_in_errors=True)
+    env: Literal["development", "production", "test"] = "development"
+    host: str = "127.0.0.1"
+    port: PositiveInt = 8000
+    database_url: SecretStr = SecretStr("postgresql+psycopg://stitch@localhost/stitch")
+    redis_url: SecretStr = SecretStr("redis://localhost:6379/0")
+    queue: str = Field("digitize", pattern=r"^[a-zA-Z0-9_-]{1,64}$")
+    issuer: str = ""
+    audience: str = Field(default="authenticated", min_length=1)
+    jwks: str = ""
+    provider: Literal["local", "supabase"] = "local"
+    root: Path = Path(".private")
+    endpoint: str = ""
+    bucket: str = Field("private", pattern=r"^[a-zA-Z0-9_-]+$")
+    service_key: SecretStr = SecretStr("")
+    max_upload_bytes: PositiveInt = 10485760
+    max_side: PositiveInt = 4096
+    max_pixels: PositiveInt = 16000000
+    regions: PositiveInt = 64
+    edges: PositiveInt = 50000
+    vertices: PositiveInt = 20000
+    stitches: int = Field(100000, ge=10, le=100000)
+    records: int = Field(200000, ge=1, le=200000)
+    events: int = Field(200000, ge=1, le=200000)
+    preview: PositiveInt = 1024
+    artifact_bytes: PositiveInt = 33554432
+    temp_bytes: PositiveInt = 134217728
+    concurrency: PositiveInt = 1
+    timeout: PositiveInt = 180
+    active: PositiveInt = 2
+    queued: PositiveInt = 12
+    origins: list[str] = []
+    log_level: Literal["INFO", "WARNING", "ERROR"] = "INFO"
+    download_expiry: PositiveInt = 60
+    requests_per_minute: PositiveInt = 60
+
+    @model_validator(mode="after")
+    def check(self):
+        if any(
+            not o.startswith(("https://", "http://localhost:")) or "*" in o
+            for o in self.origins
+        ):
+            raise ValueError("explicit origins required")
+        if self.env == "production" and not self.issuer:
+            raise ValueError("issuer required")
+        if self.provider == "supabase" and (
+            not self.endpoint.startswith("https://")
+            or not self.service_key.get_secret_value()
+        ):
+            raise ValueError("storage endpoint and key required")
+        if self.issuer or self.jwks or self.env == "production":
+            if (
+                not self.issuer.startswith("https://")
+                or self.jwks != self.issuer + "/.well-known/jwks.json"
+            ):
+                raise ValueError("trusted HTTPS issuer and matching JWKS required")
+        if self.env == "production":
+            if (
+                self.provider != "supabase"
+                or any(
+                    not urlsplit(x.get_secret_value()).password
+                    for x in (self.database_url, self.redis_url)
+                )
+                or any(not o.startswith("https://") for o in self.origins)
+            ):
+                raise ValueError(
+                    "private hosted storage, HTTPS origins and explicit service credentials required"
+                )
+        return self
+
+
+class Design(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    schema_version: Literal[1] = 1
+    width_mm: float = Field(30, ge=1, le=300)
+    max_colors: int = Field(8, ge=1, le=16)
+    merge_delta: float = Field(0, ge=0, le=10)
+    bounds: Literal["artwork", "canvas"] = "artwork"
+    strategy: Literal["auto", "running", "satin", "tatami"] = "auto"
+    running_max_mm: float = Field(0.9, ge=0.5, le=1)
+    satin_max_mm: float = Field(6, ge=1, le=7)
+    running_length: float = Field(2.5, ge=0.5, le=4)
+    satin_spacing: float = Field(0.4, ge=0.3, le=0.8)
+    tatami_angle: float = Field(0, ge=0, lt=180)
+    underlays: list[Literal["NONE", "CENTER_WALK", "EDGE_WALK", "ZIGZAG", "TATAMI"]] = (
+        Field(default=["NONE"], max_length=4, min_length=1)
+    )
+    compensation_mm: float = Field(0, ge=0, le=1)
+    optimized: bool = True
+    machine: Literal["strict-dst"] = "strict-dst"
+    hoop_width: float = Field(100, ge=1, le=500)
+    hoop_height: float = Field(100, ge=1, le=500)
+    size: int = Field(384, ge=128, le=1536)
+    fabric: Literal["linen", "plain", "dark", "denim"] = "linen"
+
+    @model_validator(mode="after")
+    def layers(self):
+        if len(set(self.underlays)) != len(self.underlays) or (
+            "NONE" in self.underlays and len(self.underlays) > 1
+        ):
+            raise ValueError("invalid layers")
+        return self
+
+
+class Problem(Exception):
+    def __init__(self, code, status=422):
+        self.code, self.status = code, status
+        super().__init__(code)

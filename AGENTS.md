@@ -30,3 +30,7 @@
 ## Phase 10 simulation
 
 - Phase 10 simulation is read-only. Keep chronological order and explicit source availability in every renderer; actual DST previews must decode actual binary bytes.
+
+## Phase 11 backend
+
+Earlier planned-feature notes are historical. Preserve the standalone engine, authenticated tenant traversal, immutable versions, attempt fencing and strict machine eligibility. Run database and worker tests only with isolated test infrastructure. Never send credentials or customer artifacts to logs or commit private objects. See docs/PHASE11_AUDIT.md.

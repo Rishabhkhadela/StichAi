@@ -1,2 +1,1 @@
-# Infrastructure
-Planned PostgreSQL/Supabase, object storage, Redis/Celery and deployment configuration. Not implemented in Phase 1.
+Use the root compose.yaml and Dockerfile. Setup is in ../docs/LOCAL_DEVELOPMENT_GUIDE.md. The API, worker and dispatcher share one image. Redis and PostgreSQL have no published host ports.

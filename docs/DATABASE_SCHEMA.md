@@ -1,5 +1,22 @@
-# Database schema
+# PostgreSQL revision 001
 
-No database is implemented. The local Phase 3 CLI writes debug artifacts to `outputs/phase3/`; these are temporary, ignored by Git, and are not stored in a database or object store.
+All 14 tables have UUID primary keys and timezone-aware creation timestamps. Foreign keys restrict deletion. Use alembic upgrade head and alembic check from the repository root. The initial downgrade drops all application tables and belongs only in an empty disposable test environment.
 
-Proposed future PostgreSQL tables: users; organizations/memberships; projects; assets (key, MIME, size, dimensions, hash, validation); designs; design_revisions (versioned STAI JSON and author); digitization_jobs (state/progress/error/engine settings); exports (format/state/key/report/expiry); usage_events/subscriptions. Tenant foreign keys and row-level security. Large files belong in object storage. Define retention, deletion, and audit rules before launch. Proposal only.
+| Table | Ownership and constraints |
+|---|---|
+| profiles | Unique external UUID subject, no password |
+| workspaces | Personal or business name and kind |
+| members | Unique workspace and profile pair with constrained role |
+| projects | Indexed workspace, name and archive timestamp |
+| uploads | Project, unique private key, SHA-256, bytes, MIME and dimensions |
+| versions | Project and source, source digest, engine revision and immutable API configuration JSON |
+| jobs | Workspace, version, state and progress checks, quality, machine, attempt number, stage, updated and indexed dispatch deadline |
+| attempts | Unique job and number, start, end and error |
+| events | Job, number, state, stage, progress, interval and error |
+| artifacts | Unique storage key and unique name per attempt, version, validated metadata, engine, bytes and digest |
+| exports | Job and requesting profile |
+| summaries | Unique attempt and JSON diagnostic report |
+| idempotency | Unique workspace, operation and key plus request digest and original job |
+| audit | Workspace, actor, resource UUID and mutation action |
+
+Binary data remains in the object store. Membership, matching project/source and version immutability are enforced in the application. Direct privileged SQL can bypass those application rules. Keep the database off public schemas and restrict credentials. No PostgreSQL row-level security has been tested. See AUTHORIZATION_POLICY.md and DATA_RETENTION_POLICY.md.

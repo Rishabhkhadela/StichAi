@@ -1,0 +1,7 @@
+# Deployment checklist
+
+Compose is a single-host development configuration. See LOCAL_DEVELOPMENT_GUIDE.md. For staging, use TLS and credentialed private PostgreSQL and Redis, a private bucket and asymmetric Supabase Auth. Set STITCHAI_ENV=production and inject values through a secret manager. Keep services unreachable from the Internet except the protected API gateway. Rotate credentials and test a backup restore.
+
+Build the non-root image, review dependency distributions and vulnerabilities, take a database backup, run alembic upgrade head once and check alembic current. Never run the destructive initial downgrade on retained data. Start the dispatcher and bounded Linux workers before accepting traffic. Give API and worker identical engine packages and limits. Use one BLAS thread per child, memory quotas and controlled worker replacement. Stop intake and drain active attempts before engine changes. Roll back with a compatible image and an approved database recovery plan.
+
+Monitor /health, /ready, celery -A stitchai_api.worker:app inspect ping, the maintenance counters and stale oldest jobs. Readiness checks PostgreSQL, Redis and dispatcher, not actual task consumption. Check processing and publication duration via job results. Review failed-attempt events, queue depth and storage orphan counts. No hosted deployment or image publishing is automated. CI uses disposable credentials. Validate Docker, real hosted authentication, download policy, backup recovery, large images and physical output independently.

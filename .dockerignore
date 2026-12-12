@@ -1,0 +1,17 @@
+**
+!alembic.ini
+!services/
+!services/api/
+!services/api/**
+!packages/
+!packages/embroidery-engine/
+!packages/embroidery-engine/**
+!packages/shared-schemas/
+!packages/shared-schemas/**
+**/.env*
+**/*.pem
+**/*.key
+**/__pycache__
+**/*.egg-info
+**/build
+**/.private

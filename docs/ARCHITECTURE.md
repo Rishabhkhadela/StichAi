@@ -3,10 +3,10 @@
 ## Monorepo modules
 
 - `apps/web`: planned Next.js, TypeScript, Tailwind and shadcn user interface.
-- `services/api`: FastAPI health route implemented; product routes planned.
+- `services/api`: private FastAPI v1 routes, worker, dispatch and persistence.
 - `packages/embroidery-engine`: framework-independent PNG/JPEG preprocessing, deterministic color segmentation, pixel-boundary vectorization, geometry analysis, and local CLI tools implemented.
 - `packages/shared-schemas`: health transport schema implemented; product schemas planned.
-- `infrastructure`: planned PostgreSQL/Supabase, object storage, Redis/Celery and deployment.
+- `infrastructure`: see root Compose stack and backend guides.
 - `datasets/synthetic`: deterministic non-customer raster fixtures for Phases 1–3.
 - `docs` and `tests`: product specifications, audits, and regression suite.
 
@@ -66,3 +66,7 @@ Native documents retain the complete local plans. Source regeneration verifies g
 ## Phase 10 simulation
 
 Simulation consumes verified native sources or decoded records into chronological events. A Pillow reference renderer and a standalone TypeScript Canvas viewer consume the same scene. See SIMULATION_ENGINE_SPECIFICATION.md.
+
+## Phase 11 backend
+
+The current service boundary is described in BACKEND_ARCHITECTURE.md. PostgreSQL owns attempts and artifact visibility. The engine remains independent. Earlier planned-feature notes above describe their original checkpoints.

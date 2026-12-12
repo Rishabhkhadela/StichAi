@@ -98,3 +98,7 @@ Phase 9 applies machine profile constraints after local and global validation. E
 ## Phase 10 simulation
 
 Simulation preserves the distinction between deposition, needle-up motion and logical controls. Native, quantized and decoded geometry are inspectable in the frame of the design. Simulation adds no export permission.
+
+## Phase 11 backend
+
+The adapter in services/api/stitchai_api/pipeline.py uses the existing public generation functions and raster skeleton helpers. See PIPELINE_ORCHESTRATION.md for width rules, completeness gates and validation. The service never enables relaxed trims or partial output.
