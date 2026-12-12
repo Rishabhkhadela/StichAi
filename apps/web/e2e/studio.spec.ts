@@ -49,7 +49,9 @@ async function make(
   await expect(p.locator(".drop img")).toBeVisible();
   if (hero && name === "Summit Club") await shot(p, "artwork-upload");
   await click(p, "Continue");
-  await p.getByLabel("Design width").fill(hero ? "48" : "30");
+  await p
+    .getByLabel("Design width")
+    .fill(hero ? "48" : fixture === "rounded" ? "29" : "30");
   if (hero && name === "Summit Club") await shot(p, "design-configuration");
   await click(p, "Continue");
   if (hero) await p.getByLabel("Strategy").selectOption("tatami");

@@ -1,0 +1,3 @@
+# Underlay routing
+
+With routed and hidden enabled, the emitter can replace a trim-causing jump inside a single underlay layer. The same region, thread and layer are required. An explicit trim always wins. A bounded midpoint search considers offsets of 0, ±0.5, ±1, ±2 and ±3 mm normal to the direct chord. Both legs must satisfy source and travel guards, future coverage, holes, lengths and density. Replay verifies the two hidden records and their final entry and rejects an incomplete route. Failure leaves the conservative transition in place. See hidden_travel_report.json for the obstructed control. This establishes digital containment only. Physical concealment is unverified.

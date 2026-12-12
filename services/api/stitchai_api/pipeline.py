@@ -11,10 +11,12 @@ from time import perf_counter
 
 from PIL import Image
 from shapely.geometry import MultiPolygon, Polygon
+from stitchai_engine.grid_planning import capability, compile_planned
 from stitchai_engine.image import load_image
 from stitchai_engine.layered import plan, profile
 from stitchai_engine.machine_export import Profile, compile_export
 from stitchai_engine.models import PreprocessConfig
+from stitchai_engine.reliability import features, preprocess, select_satin, simplify
 from stitchai_engine.satin_cli import _raster_skeleton, _source_region
 from stitchai_engine.satin_generation import generate_satin_for_region
 from stitchai_engine.satin_models import SatinStitchConfig
@@ -98,11 +100,11 @@ def png(im):
     return b.getvalue()
 
 
-def machine(doc, c, s, files):
+def machine(doc, c, s, files, *, planned=False):
     try:
-        data, decoded, steps, chart, stats = compile_export(
-            doc, Profile(width=c.hoop_width, height=c.hoop_height, records=s.records)
-        )
+        data, decoded, steps, chart, stats = (
+            compile_planned if planned else compile_export
+        )(doc, Profile(width=c.hoop_width, height=c.hoop_height, records=s.records))
     except ValueError as e:
         return "REJECTED", str(e)
     table = StringIO()
@@ -155,7 +157,10 @@ def _process(data, c, s, stage, export):
     pre = validate(data, s)
     tick("preprocessing", data)
     files["normalized.png"] = png(pre.image)
-    tick("segmenting", files["normalized.png"])
+    pre, transform = preprocess(pre)
+    files["processed.png"] = png(pre.image)
+    files["preprocessing.json"] = canonical(transform)
+    tick("segmenting", files["processed.png"])
     seg = segment_image(
         pre,
         SegmentationConfig(
@@ -195,6 +200,7 @@ def _process(data, c, s, stage, export):
         raise Problem("INVALID_GEOMETRY")
     tick("selecting_strategies", files["vectors.json"])
     shapes = []
+    graphs = []
     choices = []
     for r in v.regions:
         parts = [
@@ -202,18 +208,51 @@ def _process(data, c, s, stage, export):
         ]
         g = parts[0] if len(parts) == 1 else MultiPolygon(parts)
         limit(g.bounds[3] - g.bounds[1] <= 500)
+        source = _source_region(seg, r.source_region_id)
+        g, comparison = simplify(g)
         shapes.append(g)
         kind, why = choose(g, c)
-        choices.append(dict(region=r.source_region_id, strategy=kind, reason=why))
+        graph = widths = None
+        if kind == "satin" or (
+            pre.image.width * pre.image.height * len(v.regions) <= 500000
+            and source.pixel_count <= 100000
+        ):
+            graph, widths, _ = _raster_skeleton(source, v.coordinate_transform)
+        graphs.append((graph, widths))
+        f = features(g, graph, widths)
+        reference = kind
+        if (
+            c.strategy == "auto"
+            and kind in ("unsupported", "tatami")
+            and graph
+            and f["endpoints"] == 2
+            and not f["branches"]
+            and not f["holes"]
+            and f["components"] == 1
+            and f["width_min_median_max_mm"]
+            and 1 <= f["width_min_median_max_mm"][0]
+            and f["width_min_median_max_mm"][2] <= c.satin_max_mm
+            and f["skeleton_mm"] > 4 * f["width_min_median_max_mm"][1]
+        ):
+            kind, why = "satin", "Long open skeleton with bounded local width"
+        f["suitability"] = kind
+        choices.append(
+            dict(
+                region=r.source_region_id,
+                strategy=kind,
+                reason=why,
+                features=f,
+                simplification=comparison,
+                reference=reference,
+            )
+        )
     tick("generating_stitches_underlay_compensation", canonical(choices))
     plans = []
     for i, (r, g, choice) in enumerate(zip(v.regions, shapes, choices)):
         satin = None
         kind = choice["strategy"]
         if kind == "satin":
-            graph, widths, _ = _raster_skeleton(
-                _source_region(seg, r.source_region_id), v.coordinate_transform
-            )
+            graph, widths = graphs[i]
             satin = generate_satin_for_region(
                 r,
                 graph,
@@ -224,9 +263,31 @@ def _process(data, c, s, stage, export):
                     max_stitches=s.stitches,
                 ),
             )
+            satin, choice["candidates"] = select_satin(
+                satin, g, graph, r.source_region_id, r.color_id
+            )
+            if satin.status != "supported":
+                choice["reason"] += (
+                    ". Check terminal width, curvature and coverage before reprocessing."
+                )
+        inset = 0.0
+        if (
+            kind == "running"
+            and g.equals(g.envelope)
+            and g.geom_type == "Polygon"
+            and not c.compensation_mm
+            and c.underlays == ["NONE"]
+        ):
+            if any(abs(v) * 10 - round(abs(v) * 10) < -1e-8 for v in g.bounds):
+                inset = 0.05
+                choice["reason"] += (
+                    ". Outline inset 0.05 mm to avoid outward grid rounding."
+                )
+        choice["outline_inset_mm"] = inset
         p = plan(
             g,
             kind,
+            outline_inset=inset,
             cfg=profile(
                 length=c.running_length,
                 left=c.compensation_mm,
@@ -266,7 +327,12 @@ def _process(data, c, s, stage, export):
     doc = make_document(
         "logo",
         plans,
-        settings=dict(optimized=c.optimized, max_commands=s.events),
+        settings=dict(
+            optimized=c.optimized,
+            max_commands=s.events,
+            routed=True,
+            hidden="NONE" not in c.underlays,
+        ),
         threads=colors,
         artwork=dict(reference="source", sha256=digest(data)),
     )
@@ -293,7 +359,7 @@ def _process(data, c, s, stage, export):
     status, reason = "NOT_REQUESTED", None
     if export:
         status, reason = (
-            machine(doc, c, s, files)
+            machine(doc, c, s, files, planned=True)
             if quality == "SUPPORTED"
             else ("REJECTED", "EXPORT_NOT_ELIGIBLE")
         )
@@ -306,6 +372,18 @@ def _process(data, c, s, stage, export):
         path = Path(tmp) / "design.stai"
         path.write_bytes(native)
         scene = load_scene(stai=path, limit=s.events)
+    import json
+
+    steps = json.loads(files.get("quantization.json", b"[]"))
+    if steps:
+        previous = [0.0, 0.0]
+        for event, step in zip(scene["events"], steps, strict=True):
+            point = [n / 10 for n in step["position_units"]]
+            if event["op"] == "STITCH":
+                event["quantized"] = [previous, point]
+                event["invalid"] = False
+                event["error"] = step["error_mm"]
+            previous = point
     scene["export_status"] = status.lower()
     if reason:
         scene["warnings"].append(reason)
@@ -321,7 +399,23 @@ def _process(data, c, s, stage, export):
         files[name + ".png"] = png(render(scene, kind, size=c.size, fabric=fabric))
     files["technical.svg"] = render(scene, "technical", size=c.size, svg=True)
     tick("publishing", files["simulation_scene.json"])
+
+    grid = (
+        "Constrained search"
+        if any(x.get("planner") for x in steps)
+        else ("Nearest rounding" if steps else "No validated grid")
+    )
+    files["machine_profile.json"] = canonical(
+        capability(Profile(width=c.hoop_width, height=c.hoop_height, records=s.records))
+    )
     report = dict(
+        diagnostics=dict(
+            preprocessing=transform["method"],
+            grid=grid,
+            adjustments=sum(bool(x.get("adjusted")) for x in steps),
+            profile="generic-dst-1",
+            algorithm="planning-1",
+        ),
         engine=ENGINE,
         source=digest(data),
         config_hash=digest(canonical(c.model_dump())),

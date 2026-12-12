@@ -16,3 +16,8 @@ Next.js App Router serves one optional catch-all page. The entry renders StudioA
 The shared playback component lives in apps/simulator/playback.ts. All digitizing and machine decisions remain in Python. Next rewrites only /api/v1 paths to the configured fixed API origin. A production build uses two build CPUs. The compiled browser uses the two public Supabase variables. Changing those settings requires a rebuild.
 
 Lists use API pages of 100 records and client display pages. Current workspaces load all accessible pages. Move search and slicing to the server before targeting large catalogs. Query freshness is 15 seconds by default. Inactive data expires after 60 seconds and large scenes are released on unmount.
+
+
+## Phase 12.2
+
+See [Strict machine-grid planning](MACHINE_GRID_PLANNING.md) and [the release audit](PHASE12_2_AUDIT.md). Engine 0.5.0 adds strict grid candidates and traceable diagnostics. Create a new design version to reprocess older artwork. Existing authorization, attempt fencing and physical review requirements remain in force. Training and staging acceptance are pending.

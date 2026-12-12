@@ -123,3 +123,8 @@ Verified the local private Studio workflow, generated API types, signed test ide
 ## Phase 12.1
 
 Local hardening and recovery evidence are recorded in PHASE12_1_AUDIT.md. Open work includes live provider isolation, Windows, actual containers, deployment approval, long-term memory and cold redraw costs.
+
+
+## Phase 12.2
+
+See [Training remains on hold](PHASE13_DATASET_READINESS.md) and [the release audit](PHASE12_2_AUDIT.md). Engine 0.5.0 adds strict grid candidates and traceable diagnostics. Create a new design version to reprocess older artwork. Existing authorization, attempt fencing and physical review requirements remain in force. Training and staging acceptance are pending.

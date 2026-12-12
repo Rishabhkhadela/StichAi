@@ -47,3 +47,8 @@ Complete hosted authentication, private storage, container, recovery and securit
 ## Phase 12.1
 
 Use PHASE13_READINESS.md for the hold decision. Collect independent reference data only with appropriate rights. No Phase 13 training has begun.
+
+
+## Phase 12.2
+
+See [Training remains on hold](PHASE13_DATASET_READINESS.md) and [the release audit](PHASE12_2_AUDIT.md). Engine 0.5.0 adds strict grid candidates and traceable diagnostics. Create a new design version to reprocess older artwork. Existing authorization, attempt fencing and physical review requirements remain in force. Training and staging acceptance are pending.

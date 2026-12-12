@@ -153,3 +153,8 @@ See [the Phase 9 audit](docs/PHASE9_AUDIT.md) for benchmark results, sample file
 ## Phase 10 simulation
 
 Open an offline viewer from outputs/phase10 or use the installed stitchai-simulate CLI to load STAI and actual DST files. See [the simulator guide](docs/SIMULATOR_USER_GUIDE.md) and [the Phase 10 audit](docs/PHASE10_AUDIT.md).
+
+
+## Phase 12.2
+
+See [the audit](docs/PHASE12_2_AUDIT.md) and [strict grid planning](docs/MACHINE_GRID_PLANNING.md). The original regression set yielded 6 of 20 strict files. Held-back drawings yielded 2 of 16. Physical approval and operational acceptance are pending.

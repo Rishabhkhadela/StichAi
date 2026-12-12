@@ -94,9 +94,18 @@ def _replay(nodes, edges, commands, order, cfg, groups):
                 errors.append("invalid thread selection")
         if end != start:
             jumped = take("JUMP", "jump", k)
-            if not jumped and not (
-                take("STITCH", "hidden", k) or take("STITCH", "connector", k)
+            hidden = not jumped and take("STITCH", "hidden", k)
+            if (
+                hidden
+                and cfg.routed
+                and tuple(commands[cursor - 1]["point"] or ()) != start
             ):
+                if (
+                    not take("STITCH", "hidden", k)
+                    or tuple(commands[cursor - 1]["point"] or ()) != start
+                ):
+                    errors.append("unfinished hidden route")
+            if not jumped and not hidden and not take("STITCH", "connector", k):
                 errors.append("missing path positioning")
             if jumped and last and not trimmed:
                 guard = LineString((end, start))
@@ -193,7 +202,18 @@ def _replay(nodes, edges, commands, order, cfg, groups):
                         or previous.color != n.color
                         or not previous.travel_guard.covers(line)
                         or not n.travel_guard.covers(line)
-                        or b != expected[k][0]
+                        or (
+                            b != expected[k][0]
+                            and not (
+                                tag == "hidden"
+                                and cfg.routed
+                                and i + 1 < len(commands)
+                                and commands[i + 1]["path"] == k
+                                and commands[i + 1]["tag"] == "hidden"
+                                and tuple(commands[i + 1]["point"] or ())
+                                == expected[k][0]
+                            )
+                        )
                     ):
                         errors.append("unsafe stitched transition")
                     if tag == "hidden" and (

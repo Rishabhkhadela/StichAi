@@ -1,0 +1,322 @@
+[
+  {
+    "id": "solid-3",
+    "path": "solid-3.png",
+    "source": "Original StitchAI geometric drawing, scripts/freeze122.py",
+    "license": "Project-owned internal evaluation",
+    "split": "locked",
+    "category": "solid",
+    "sha256": "afee757c9115e1cec686c502cd364c468dd0942834d95919f559cd7879d69fbe",
+    "size_px": [
+      124,
+      68
+    ],
+    "colors": 1,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "criteria": "Preserve foreground, holes and components. Require complete validated strict export or explicit rejection.",
+    "reference_digitization": false
+  },
+  {
+    "id": "multicolor-3",
+    "path": "multicolor-3.png",
+    "source": "Original StitchAI geometric drawing, scripts/freeze122.py",
+    "license": "Project-owned internal evaluation",
+    "split": "locked",
+    "category": "multicolor",
+    "sha256": "33c4db9d626301538db4c12bf5c34c849e4331d210db00e0b425ea5e94bfde29",
+    "size_px": [
+      124,
+      68
+    ],
+    "colors": 2,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "criteria": "Preserve foreground, holes and components. Require complete validated strict export or explicit rejection.",
+    "reference_digitization": false
+  },
+  {
+    "id": "straight-3",
+    "path": "straight-3.png",
+    "source": "Original StitchAI geometric drawing, scripts/freeze122.py",
+    "license": "Project-owned internal evaluation",
+    "split": "locked",
+    "category": "straight",
+    "sha256": "2ee61435185a7210940464707de67abc0d35edb9f959342d76675650e22fd5ed",
+    "size_px": [
+      124,
+      68
+    ],
+    "colors": 2,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "criteria": "Preserve foreground, holes and components. Require complete validated strict export or explicit rejection.",
+    "reference_digitization": false
+  },
+  {
+    "id": "curved-3",
+    "path": "curved-3.png",
+    "source": "Original StitchAI geometric drawing, scripts/freeze122.py",
+    "license": "Project-owned internal evaluation",
+    "split": "locked",
+    "category": "curved",
+    "sha256": "245153c4467b168e03c01da3ecc8421b664bc57d896e45bec7ac2b69566fa5cb",
+    "size_px": [
+      124,
+      68
+    ],
+    "colors": 2,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "criteria": "Preserve foreground, holes and components. Require complete validated strict export or explicit rejection.",
+    "reference_digitization": false
+  },
+  {
+    "id": "pointed-3",
+    "path": "pointed-3.png",
+    "source": "Original StitchAI geometric drawing, scripts/freeze122.py",
+    "license": "Project-owned internal evaluation",
+    "split": "locked",
+    "category": "pointed",
+    "sha256": "1a205cf62346fcd117d5c0b71f85965cef7208ea019b0a68d51488602c0523b3",
+    "size_px": [
+      124,
+      68
+    ],
+    "colors": 2,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "criteria": "Preserve foreground, holes and components. Require complete validated strict export or explicit rejection.",
+    "reference_digitization": false
+  },
+  {
+    "id": "variable-3",
+    "path": "variable-3.png",
+    "source": "Original StitchAI geometric drawing, scripts/freeze122.py",
+    "license": "Project-owned internal evaluation",
+    "split": "locked",
+    "category": "variable",
+    "sha256": "239c2bfe127f2fc8db2dd66ce4af70cafab0de9259fc3756a537d5c0cfd85e3f",
+    "size_px": [
+      124,
+      68
+    ],
+    "colors": 2,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "criteria": "Preserve foreground, holes and components. Require complete validated strict export or explicit rejection.",
+    "reference_digitization": false
+  },
+  {
+    "id": "outline-3",
+    "path": "outline-3.png",
+    "source": "Original StitchAI geometric drawing, scripts/freeze122.py",
+    "license": "Project-owned internal evaluation",
+    "split": "locked",
+    "category": "outline",
+    "sha256": "dd63504fd46f20de77baa391bf104444cdee4e440c41f6bea0152fd878d2ebc0",
+    "size_px": [
+      124,
+      68
+    ],
+    "colors": 2,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "criteria": "Preserve foreground, holes and components. Require complete validated strict export or explicit rejection.",
+    "reference_digitization": false
+  },
+  {
+    "id": "lettering-3",
+    "path": "lettering-3.png",
+    "source": "Original StitchAI geometric drawing, scripts/freeze122.py",
+    "license": "Project-owned internal evaluation",
+    "split": "locked",
+    "category": "lettering",
+    "sha256": "7bd94e45c30a4c4e24cba9e595e719cfbe7cbbf27ff3e284dff072e1c8b43ded",
+    "size_px": [
+      124,
+      68
+    ],
+    "colors": 2,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "criteria": "Preserve foreground, holes and components. Require complete validated strict export or explicit rejection.",
+    "reference_digitization": false
+  },
+  {
+    "id": "islands-3",
+    "path": "islands-3.png",
+    "source": "Original StitchAI geometric drawing, scripts/freeze122.py",
+    "license": "Project-owned internal evaluation",
+    "split": "locked",
+    "category": "islands",
+    "sha256": "f8914e7030883c80554f03309207a2a0bbe0486c035a6b26c68a35be947bd119",
+    "size_px": [
+      124,
+      68
+    ],
+    "colors": 2,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "criteria": "Preserve foreground, holes and components. Require complete validated strict export or explicit rejection.",
+    "reference_digitization": false
+  },
+  {
+    "id": "holes-3",
+    "path": "holes-3.png",
+    "source": "Original StitchAI geometric drawing, scripts/freeze122.py",
+    "license": "Project-owned internal evaluation",
+    "split": "locked",
+    "category": "holes",
+    "sha256": "032111d19ecb4f06710b1138104b7c3079b119fa34a1f27d8b1b44075eef87ae",
+    "size_px": [
+      124,
+      68
+    ],
+    "colors": 2,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "criteria": "Preserve foreground, holes and components. Require complete validated strict export or explicit rejection.",
+    "reference_digitization": false
+  },
+  {
+    "id": "gradient-3",
+    "path": "gradient-3.png",
+    "source": "Original StitchAI geometric drawing, scripts/freeze122.py",
+    "license": "Project-owned internal evaluation",
+    "split": "locked",
+    "category": "gradient",
+    "sha256": "3527cf2818bc9c55917b4627819fe5275575d34afa7f7cada8a7b633273ec609",
+    "size_px": [
+      124,
+      68
+    ],
+    "colors": 124,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "criteria": "Preserve foreground, holes and components. Require complete validated strict export or explicit rejection.",
+    "reference_digitization": false
+  },
+  {
+    "id": "tiny-3",
+    "path": "tiny-3.png",
+    "source": "Original StitchAI geometric drawing, scripts/freeze122.py",
+    "license": "Project-owned internal evaluation",
+    "split": "locked",
+    "category": "tiny",
+    "sha256": "3f767424688bdb8cc620877a32d5b8e136a7bdc34bc003b7076b134b375c5e03",
+    "size_px": [
+      13,
+      9
+    ],
+    "colors": 2,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "criteria": "Preserve foreground, holes and components. Require complete validated strict export or explicit rejection.",
+    "reference_digitization": false
+  },
+  {
+    "id": "fragmented-3",
+    "path": "fragmented-3.jpg",
+    "source": "Original StitchAI geometric drawing, scripts/freeze122.py",
+    "license": "Project-owned internal evaluation",
+    "split": "locked",
+    "category": "fragmented",
+    "sha256": "c2162172567bc0022996c74c02fb0b5b27461fae2738f36c691fc6faa3e3f86b",
+    "size_px": [
+      124,
+      68
+    ],
+    "colors": 5692,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "criteria": "Preserve foreground, holes and components. Require complete validated strict export or explicit rejection.",
+    "reference_digitization": false
+  },
+  {
+    "id": "illustration-3",
+    "path": "illustration-3.png",
+    "source": "Original StitchAI geometric drawing, scripts/freeze122.py",
+    "license": "Project-owned internal evaluation",
+    "split": "locked",
+    "category": "illustration",
+    "sha256": "3206c9bdb126dee1f871f2d1329a3a8fd0a1fbcfdbb4d75a031589a26e980884",
+    "size_px": [
+      124,
+      68
+    ],
+    "colors": 3,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "criteria": "Preserve foreground, holes and components. Require complete validated strict export or explicit rejection.",
+    "reference_digitization": false
+  },
+  {
+    "id": "rounded-3",
+    "path": "rounded-3.png",
+    "source": "Original StitchAI geometric drawing, scripts/freeze122.py",
+    "license": "Project-owned internal evaluation",
+    "split": "locked",
+    "category": "rounded",
+    "sha256": "20c909596a8c98883b219a7e0d098523da911affa0655a021c53fd6152807fda",
+    "size_px": [
+      124,
+      68
+    ],
+    "colors": 2,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "criteria": "Preserve foreground, holes and components. Require complete validated strict export or explicit rejection.",
+    "reference_digitization": false
+  },
+  {
+    "id": "asymmetric-3",
+    "path": "asymmetric-3.png",
+    "source": "Original StitchAI geometric drawing, scripts/freeze122.py",
+    "license": "Project-owned internal evaluation",
+    "split": "locked",
+    "category": "asymmetric",
+    "sha256": "0c2df8fc1d8081652c8f95ef8628159ac30df1ce4b8f44f35442e2a1a895dd43",
+    "size_px": [
+      124,
+      68
+    ],
+    "colors": 2,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "criteria": "Preserve foreground, holes and components. Require complete validated strict export or explicit rejection.",
+    "reference_digitization": false
+  }
+]

@@ -175,6 +175,7 @@ def plan(
     region="region-layer",
     color="color-fill",
     fragmented=False,
+    outline_inset=0.0,
 ):
     from .layered_validation import validate
 
@@ -248,8 +249,24 @@ def plan(
             if status == "unsupported":
                 raise ValueError("unsupported original top")
         elif strategy == "running":
+            outline = source
+            if outline_inset:
+                if (
+                    not 0 < outline_inset <= 0.05
+                    or source.geom_type != "Polygon"
+                    or source.interiors
+                    or not source.equals(source.envelope)
+                ):
+                    raise ValueError("inset requires a simple rectangle")
+                outline = source.buffer(-outline_inset, join_style="mitre")
+                if (
+                    outline.is_empty
+                    or not source.covers(outline)
+                    or source.boundary.hausdorff_distance(outline.boundary) > 0.071
+                ):
+                    raise ValueError("invalid outline inset")
             original_paths = walk(
-                [p.exterior for p in components(source)],
+                [p.exterior for p in components(outline)],
                 cfg,
                 region,
                 color,

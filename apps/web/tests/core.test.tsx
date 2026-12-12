@@ -11,7 +11,7 @@ import {
   explain,
   type Job,
 } from "../src/domain";
-import { Status } from "../src/studio";
+import { Status, GridDetails } from "../src/studio";
 import { Player, seek, useView } from "../src/viewer";
 import { Playback, visible, type Scene } from "../../simulator/playback";
 import { readFileSync } from "node:fs";
@@ -146,5 +146,32 @@ describe("Playback", () => {
     expect([...sim.prefix]).toEqual([0, 0, 1, 1]);
     sim.seek(0);
     expect(clearRect).toHaveBeenCalledTimes(2);
+    expect(sim.grid.size).toBeGreaterThan(0);
+    sim.dispose();
+    expect(sim.grid.size).toBe(0);
+    expect(sim.prefix.byteLength).toBe(0);
   });
+});
+
+it("explains grid diagnostics and distinguishes the two rasters", () => {
+  render(
+    <GridDetails
+      data={{
+        preprocessing: "Corrected edge",
+        profile: "generic-dst-1",
+        grid: "Constrained search",
+        adjustments: 2,
+      }}
+      source="blob:original"
+      processed="blob:processed"
+    />,
+  );
+  expect(screen.getByText(/2 adjusted points/)).toBeTruthy();
+  expect(screen.getByText(/Physical approval pending/)).toBeTruthy();
+  expect(screen.getByAltText("Processed artwork").getAttribute("src")).toBe(
+    "blob:processed",
+  );
+  expect(screen.getByAltText("Original artwork").getAttribute("src")).toBe(
+    "blob:original",
+  );
 });

@@ -168,7 +168,46 @@ export function Status({ j }: { j: Job }) {
     </div>
   );
 }
-function Validation({ j, r }: { j: Job; r?: Report }) {
+export function GridDetails({
+  data,
+  source,
+  processed,
+}: {
+  data: NonNullable<Report["diagnostics"]>;
+  source?: string;
+  processed?: string;
+}) {
+  return (
+    <details>
+      <summary>Artwork and machine grid</summary>
+      <p>{data.preprocessing}</p>
+      {source && processed && (
+        <div className="row">
+          <img width="46%" alt="Original artwork" src={source} />
+          <img width="46%" alt="Processed artwork" src={processed} />
+        </div>
+      )}
+      <p>Strict DST · {data.profile} · 0.1 mm grid</p>
+      <p>
+        {data.grid} · {data.adjustments} adjusted points
+      </p>
+      <small>
+        Experimental trim conventions are disabled. Physical approval pending.
+      </small>
+    </details>
+  );
+}
+function Validation({
+  j,
+  r,
+  processed,
+  source,
+}: {
+  j: Job;
+  r?: Report;
+  processed?: string;
+  source?: string;
+}) {
   return (
     <div className="stack">
       <Status j={j} />
@@ -181,6 +220,13 @@ function Validation({ j, r }: { j: Job; r?: Report }) {
                 ? explain(r.reason)
                 : "No published DST."}
           </p>
+          {r.diagnostics && (
+            <GridDetails
+              data={r.diagnostics}
+              source={source}
+              processed={processed}
+            />
+          )}
           {r.warnings.map((v, i) => (
             <p className="warn" key={i}>
               {typeof v === "string" ? explain(v) : JSON.stringify(v)}
@@ -194,6 +240,15 @@ function Validation({ j, r }: { j: Job; r?: Report }) {
               <p>
                 {region.reason} · {region.status}
               </p>
+              {region.features && (
+                <small>
+                  {region.features.vertices} vertices · {region.features.holes}{" "}
+                  holes
+                  {region.features.branches
+                    ? " · Branches detected. Check narrow junctions."
+                    : ""}
+                </small>
+              )}
               {region.issues.map((issue, k) => (
                 <p key={k}>{issue.message}</p>
               ))}
@@ -288,10 +343,12 @@ function Editor({
   const s = sceneQ.data;
   const r = useQuery({
     queryKey: [root + "/results"],
+    gcTime: 0,
     queryFn: ({ signal }) => read<Report>(root + "/results", signal),
     enabled: done,
   }).data;
   const source = useImage("versions/" + v.id + "/source", j?.number);
+  const processed = useImage(path("processed.png"));
   const mode = useView((v) => v.mode);
   const src = useImage(
     path(
@@ -538,7 +595,7 @@ function Editor({
                 {j && <Status j={j} />}
               </>
             ) : j ? (
-              <Validation j={j} r={r} />
+              <Validation j={j} r={r} processed={processed} source={source} />
             ) : (
               <p>Generate stitches to run checks.</p>
             ))}
@@ -547,7 +604,7 @@ function Editor({
       {modal && j && (
         <Modal title={modal} close={() => show("")}>
           {modal === "Validation" ? (
-            <Validation j={j} r={r} />
+            <Validation j={j} r={r} processed={processed} source={source} />
           ) : (
             <Exports j={j} label={label} files={files.data || []} />
           )}

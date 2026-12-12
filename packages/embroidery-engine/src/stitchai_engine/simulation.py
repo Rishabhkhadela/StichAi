@@ -141,9 +141,12 @@ def load_scene(
             raise ValueError("manifest binary mismatch")
         companion = {}
         if doc:
-            encoded, _, steps, expected_chart, _ = compile_export(
-                doc, profile or Profile()
+            from .grid_planning import compile_planned
+
+            compiler = (
+                compile_planned if doc["engine_version"] == "0.5.0" else compile_export
             )
+            encoded, _, steps, expected_chart, _ = compiler(doc, profile or Profile())
             if encoded != data:
                 raise ValueError("DST companion mismatch")
             for source, step in zip(native_commands(doc), steps):
@@ -178,7 +181,7 @@ def load_scene(
             color = (
                 chart_data[block]["thread"]
                 if chart_data
-                else src.get("color", f"block-{block+1}")
+                else src.get("color", f"block-{block + 1}")
             )
             commands.append(
                 dict(

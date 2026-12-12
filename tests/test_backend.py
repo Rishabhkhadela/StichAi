@@ -253,7 +253,7 @@ def test_security_download_and_cleanup(w):
     [("lettering", "UNSUPPORTED"), ("corridor", "REVIEW"), ("rounded", "SUPPORTED")],
 )
 def test_security_rejection(w, name, quality):
-    w.version(artwork(name))
+    w.version(artwork(name), width_mm=29 if name == "rounded" else 30)
     j = w.execute(w.job())
     assert (j["quality"], j["machine"]) == (quality, "REJECTED")
     names = [f["name"] for f in w.get("/jobs/" + j["id"] + "/artifacts")]

@@ -102,3 +102,8 @@ Simulation preserves the distinction between deposition, needle-up motion and lo
 ## Phase 11 backend
 
 The adapter in services/api/stitchai_api/pipeline.py uses the existing public generation functions and raster skeleton helpers. See PIPELINE_ORCHESTRATION.md for width rules, completeness gates and validation. The service never enables relaxed trims or partial output.
+
+
+## Phase 12.2
+
+See [Strategy and candidate selection](STITCH_STRATEGY_SELECTION.md) and [the release audit](PHASE12_2_AUDIT.md). Engine 0.5.0 adds strict grid candidates and traceable diagnostics. Create a new design version to reprocess older artwork. Existing authorization, attempt fencing and physical review requirements remain in force. Training and staging acceptance are pending.

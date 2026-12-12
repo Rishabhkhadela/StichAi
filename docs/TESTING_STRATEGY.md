@@ -73,3 +73,8 @@ Run FRONTEND_TESTING_GUIDE.md against isolated services. The real workflow cover
 ## Phase 12.1
 
 The active browser runner writes outputs/phase12.1. Run the real full stack first. STUDIO_PERF=1 bash scripts/fullstack12.sh uses a separate isolated database and test-only performance scenes. Run node e2e/pixels.mjs with the full historical archive from apps/web. The release audit includes reproduction instructions.
+
+
+## Phase 12.2
+
+See [Evaluation protocol](CONVERSION_EVALUATION.md) and [the release audit](PHASE12_2_AUDIT.md). Engine 0.5.0 adds strict grid candidates and traceable diagnostics. Create a new design version to reprocess older artwork. Existing authorization, attempt fencing and physical review requirements remain in force. Training and staging acceptance are pending.

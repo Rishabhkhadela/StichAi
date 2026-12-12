@@ -94,7 +94,7 @@ def make_document(
     payload = dict(
         format="STAI",
         version="1.0.0",
-        engine_version="0.4.0",
+        engine_version="0.5.0" if "routed" in (settings or {}) else "0.4.0",
         name=name,
         units="mm",
         axes="right/up",
@@ -111,6 +111,8 @@ def make_document(
         + result.get("warnings", []),
         excluded=result.get("excluded", []),
     )
+    if "routed" not in (settings or {}):
+        payload["settings"].pop("routed")
     if artwork is not None:
         from pathlib import PurePosixPath, PureWindowsPath
         import re

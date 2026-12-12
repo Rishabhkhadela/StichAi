@@ -57,8 +57,8 @@ export function line(
   c.strokeStyle = color;
   c.lineWidth = w;
   c.beginPath();
-  c.moveTo(...a);
-  c.lineTo(...b);
+  c.moveTo(a[0], a[1]);
+  c.lineTo(b[0], b[1]);
   c.stroke();
 }
 export class Playback {
@@ -84,6 +84,8 @@ export class Playback {
       b.height = 0;
     }
     this.checkpoints.clear();
+    this.grid.clear();
+    this.prefix = new Uint32Array(0);
   }
   prefix: Uint32Array;
   grid = new Map<string, number[]>();
@@ -194,6 +196,7 @@ export class Playback {
       (Math.floor(this.painted / this.stride) + 1) * this.stride;
     const c = this.canvas.getContext("2d")!,
       o = this.options;
+    const threadWidth = Math.max(1, this.scale * 0.32);
     for (
       ;
       this.painted < Math.min(count, this.scene.events.length);
@@ -225,7 +228,7 @@ export class Playback {
             1.6,
           );
       } else if (o.mode === "Thread") {
-        const w = Math.max(1, this.scale * 0.32);
+        const w = threadWidth;
         line(c, a, b, "#49504a", w);
         line(c, a, b, color, w * 0.78);
         const dx = b[0] - a[0],

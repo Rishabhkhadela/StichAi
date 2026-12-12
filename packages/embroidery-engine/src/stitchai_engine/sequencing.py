@@ -18,6 +18,7 @@ class PlanError(ValueError):
 class SequencingConfig:
     optimized: bool = True
     hidden: bool = False
+    routed: bool = False
     direct: bool = False
     reinforce: bool = False
     stop: bool = False
@@ -446,6 +447,38 @@ def route(nodes, edges, cfg, optimize, groups):
     return result
 
 
+def hidden_bend(previous, node, a, b):
+    """One intermediate puncture. Eligibility is checked per leg, then replayed."""
+    if (
+        not previous
+        or previous.region != node.region
+        or previous.layer != node.layer
+        or previous.color != node.color
+        or previous.role != "UNDERLAY"
+        or node.role != "UNDERLAY"
+    ):
+        return None
+    d = math.dist(a, b)
+    if not d or d > 2 * node.maximum:
+        return None
+    ux, uy = (b[0] - a[0]) / d, (b[1] - a[1]) / d
+    for offset in (0, 0.5, -0.5, 1, -1, 2, -2, 3, -3):
+        mid = ((a[0] + b[0]) / 2 - uy * offset, (a[1] + b[1]) / 2 + ux * offset)
+        if all(
+            legal(node, x, y)
+            and previous.travel_guard.covers(line)
+            and node.travel_guard.covers(line)
+            and node.future.covers(line)
+            and (
+                node.holes.is_empty or not line.relate_pattern(node.holes, "T********")
+            )
+            for x, y in [(a, mid), (mid, b)]
+            for line in [LineString((x, y))]
+        ):
+            return mid
+    return None
+
+
 def emit(nodes, order, cfg):
     stream, decisions, warnings = [], [], []
     prev = None
@@ -492,6 +525,28 @@ def emit(nodes, order, cfg):
         n = nodes[key]
         pts = oriented(n, rev)
         t = transition(prev, n, pos, pts[0], cfg)
+        bend = None
+        if (
+            cfg.hidden
+            and cfg.routed
+            and t["trim"]
+            and t["kind"] == "jump"
+            and n.id not in cfg.trim_before
+            and len(stream) + 2 <= cfg.max_commands
+        ):
+            candidate = hidden_bend(prev, n, pos, pts[0])
+            if candidate:
+                hits = Counter(map(cell, (candidate, pts[0])))
+                if all(density[k] + v <= n.density_limit for k, v in hits.items()):
+                    bend = candidate
+                    density[cell(bend)] += 1
+                    t.update(
+                        kind="hidden",
+                        trim=False,
+                        via=bend,
+                        potential_exposure=False,
+                        distance=math.dist(pos, bend) + math.dist(bend, pts[0]),
+                    )
         if t["kind"] in ("hidden", "connector"):
             if density[cell(pts[0])] + 1 > n.density_limit:
                 t.update(
@@ -511,6 +566,8 @@ def emit(nodes, order, cfg):
         if t["color_change"]:
             add("COLOR_CHANGE", n, "transition")
         if t["distance"]:
+            if bend:
+                add("STITCH", n, "hidden", bend)
             stitched = t["kind"] in ("hidden", "connector")
             add("STITCH" if stitched else "JUMP", n, t["kind"], pts[0])
         if prev is None or t["trim"]:

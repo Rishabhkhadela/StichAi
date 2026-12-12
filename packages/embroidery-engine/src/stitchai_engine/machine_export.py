@@ -75,7 +75,7 @@ def split(dx, dy, limit):
         last = current
 
 
-def normalize(doc, cfg):
+def normalize(doc, cfg, *, positions=None):
     if doc["status"] != "supported" or doc["excluded"]:
         raise ValueError("ineligible source: " + doc["status"])
     nodes, *_ = read_inputs(
@@ -139,7 +139,10 @@ def normalize(doc, cfg):
                 raise ValueError("source stitch exceeds profile length limits")
             source_position = p
             bounds.append(p)
-            a, b = map(grid, p)
+            ordinary = tuple(map(grid, p))
+            a, b = ordinary if positions is None else positions[c["id"]]
+            if type(a) is not int or type(b) is not int:
+                raise ValueError("integer grid coordinates required")
             dx, dy = a - x, b - y
             err = math.dist(p, (a / 10, b / 10))
             errors.append(err)
@@ -194,6 +197,16 @@ def normalize(doc, cfg):
         steps.append(
             dict(
                 command=c["id"],
+                **(
+                    dict(
+                        planner="grid-1",
+                        source_mm=c["point"],
+                        rounded_units=ordinary,
+                        adjusted=(a, b) != ordinary,
+                    )
+                    if positions is not None and op in ("STITCH", "JUMP")
+                    else {}
+                ),
                 first_record=start,
                 record_count=len(rows) - start,
                 position_units=(x, y),
@@ -203,9 +216,11 @@ def normalize(doc, cfg):
     return rows, steps, blocks, errors, markers, bounds
 
 
-def compile_export(doc, cfg):
+def compile_export(doc, cfg, *, positions=None):
     verify(doc)
-    rows, steps, chart, errors, trims, original = normalize(doc, cfg)
+    rows, steps, chart, errors, trims, original = normalize(
+        doc, cfg, positions=positions
+    )
     data = encode(doc["name"], rows)
     decoded = decode(data, cfg.records)
     if decoded["rows"] != rows:
@@ -223,6 +238,10 @@ def compile_export(doc, cfg):
             geom = LineString((a, b))
             if (
                 not node.guard.covers(geom)
+                or (
+                    not node.holes.is_empty
+                    and geom.relate_pattern(node.holes, "T********")
+                )
                 or not node.minimum - 1e-8 <= geom.length <= node.maximum + 1e-8
             ):
                 raise ValueError("decoded source geometry mismatch")
@@ -322,12 +341,24 @@ def write_export(doc, out, cfg, validate_only):
     try:
         with TemporaryDirectory(dir=out) as tmp:
             stage = Path(tmp)
-            data, decoded, steps, chart, stats = compile_export(doc, cfg)
+            from .grid_planning import compile_planned
+
+            compiler = (
+                compile_planned
+                if isinstance(doc, dict) and doc.get("engine_version") == "0.5.0"
+                else compile_export
+            )
+            data, decoded, steps, chart, stats = compiler(doc, cfg)
+            positions = {
+                q["command"]: q["position_units"] for q in steps if q.get("planner")
+            } or None
             artifacts = {
                 "design.stai": doc,
                 "source_command_stream.json": doc["commands"],
                 "quantized_command_stream.json": steps,
-                "normalized_dst_commands.json": normalize(doc, cfg)[0],
+                "normalized_dst_commands.json": normalize(
+                    doc, cfg, positions=positions
+                )[0],
                 "decoded_dst_commands.json": decoded,
                 "dst_header.json": decoded["header"],
                 "thread_chart.json": chart,
@@ -393,7 +424,7 @@ def write_export(doc, out, cfg, validate_only):
             (x, y), (X, Y) = exc.points
             left, top = min(x, X) - 1, -max(y, Y) - 1
             svg = (
-                f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{left} {top} {abs(x-X)+2} {abs(y-Y)+2}">'
+                f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{left} {top} {abs(x - X) + 2} {abs(y - Y) + 2}">'
                 f'<title>Rejected quantized movement, coordinates in mm</title><path d="M{x} {-y}L{X} {-Y}" stroke="red" stroke-width=".06"/></svg>'
             )
             (out / "invalid_movements.svg").write_text(svg)

@@ -12,9 +12,19 @@ export type Region = {
   strategy: string;
   reason: string;
   status: string;
+  features?: { vertices: number; holes: number; branches: number | null };
   issues: { message: string }[];
 };
-export type Report = S["Results"] & { regions: Region[]; stitches: number };
+export type Report = S["Results"] & {
+  regions: Region[];
+  stitches: number;
+  diagnostics?: {
+    preprocessing: string;
+    grid: string;
+    adjustments: number;
+    profile: string;
+  };
+};
 export const numeric = {
   width_mm: ["Design width", "mm", 1, 300, 30],
   max_colors: ["Thread colors", "max", 1, 16, 8],

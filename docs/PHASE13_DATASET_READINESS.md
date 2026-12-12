@@ -1,0 +1,3 @@
+# Training remains on hold
+
+The current 84 cases measure engineering behavior. Family overlap, three previously examined licensed illustrations, repeated use of regression examples and the absence of operator-approved sew-outs make this an inadequate supervised training set. Preserve identifiers, licenses, generator versions and hashes. Collect separately authorized inputs, independent operator decisions, machine and material settings, defect labels and photos. Split by source family before training. Require leakage review, hosted isolation, physical testing and new evaluation gates first. No model was trained.

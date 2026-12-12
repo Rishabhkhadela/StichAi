@@ -78,3 +78,8 @@ The browser connects through a same-origin Next.js rewrite. Supabase authenticat
 ## Phase 12.1
 
 The web server now relays a bounded subset of requests through an App Router route with a fixed API origin. Nonces protect application scripts. Studio keeps at most four bounded timeline checkpoints. Migration 002 adds project, workspace history and dispatch indexes. Private operational monitoring runs through the operations CLI.
+
+
+## Phase 12.2
+
+See [Geometry schema 1](GEOMETRY_FEATURE_SCHEMA.md) and [the release audit](PHASE12_2_AUDIT.md). Engine 0.5.0 adds strict grid candidates and traceable diagnostics. Create a new design version to reprocess older artwork. Existing authorization, attempt fencing and physical review requirements remain in force. Training and staging acceptance are pending.

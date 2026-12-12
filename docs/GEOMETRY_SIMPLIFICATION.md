@@ -1,0 +1,3 @@
+# Lossless simplification
+
+The planning copy uses Shapely topology-preserving simplification at 0.04 mm, configurable from 0 to 0.10 mm. Candidates above 4,096 coordinates bypass simplification. The engine records proposed vertex count, symmetric difference in square millimeters and boundary Hausdorff distance. Exact set equality and matching component and hole counts are mandatory. This permits redundant collinear vertices to be removed while preserving shared boundaries. Non-equivalent candidates are discarded. Raster IoU 1 and zero displacement for the accepted representation follow from set identity. The input vectors and metadata remain available. No polygon repair, cross-color fusion or shared-boundary displacement is authorized.
