@@ -43,3 +43,7 @@ Phase 11 adds the first private backend workflow. Validate hosted authentication
 ## Phase 12 Studio
 
 Complete hosted authentication, private storage, container, recovery and security verification before external trials. Improve large reverse seeks and test real devices. Phase 13 remains deferred.
+
+## Phase 12.1
+
+Use PHASE13_READINESS.md for the hold decision. Collect independent reference data only with appropriate rights. No Phase 13 training has begun.

@@ -3,7 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { writeFileSync, renameSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 const root = process.env.STITCHAI_ROOT!,
-  out = "../../outputs/phase12/";
+  out = "../../outputs/phase12.1/";
 const dump = (n: string, data: unknown) =>
   writeFileSync(out + n + ".json", JSON.stringify(data, null, 2));
 const btn = (p: Page, name: string) =>
@@ -140,7 +140,26 @@ test("Real private design workflow", async ({ page: p, browser }) => {
   });
   try {
     let t = Date.now();
-    await p.goto("/");
+    const landing = await p.goto("/");
+    const csp = landing!.headers()["content-security-policy"];
+    expect(csp).toContain("script-src 'self' 'nonce-");
+    expect(csp.split("script-src")[1].split(";")[0]).not.toContain(
+      "unsafe-inline",
+    );
+    const blocked = await p.request.post("/api/v1/jobs", {
+      data: "x".repeat(32769),
+    });
+    expect(blocked.status()).toBe(413);
+    const anonymous = await p.request.get("/api/v1/me");
+    expect(anonymous.status()).toBe(401);
+    expect(anonymous.headers()["cache-control"]).toContain("no-store");
+    dump("proxy_checks", {
+      nonce: true,
+      script_inline: false,
+      oversize: blocked.status(),
+      anonymous: anonymous.status(),
+      no_store: true,
+    });
     await expect(p.locator(".hoop img")).toBeVisible();
     metrics.landing_ms = Date.now() - t;
     await shot(p, "landing-page");

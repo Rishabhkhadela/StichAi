@@ -9,3 +9,7 @@ Monitor /health, /ready, celery -A stitchai_api.worker:app inspect ping, the mai
 ## Phase 12 Studio
 
 Build apps/web/Dockerfile from the repository root. Compose sets the internal origin to http://api:8000 and binds web to loopback port 3000. Supply only the public project URL and publishable key as browser build arguments. Keep service keys exclusively on the backend. Validate TLS, callback allowlists, authenticated storage, restrictive CSP, backup recovery and container startup before external access. No public deployment has been performed.
+
+## Phase 12.1
+
+Use PRIVATE_STAGING_GUIDE.md only after approval. The local compose.yaml uses development mode. Never overlay the production file on that stack. Follow RELEASE_CHECKLIST.md and BACKUP_AND_RECOVERY.md.

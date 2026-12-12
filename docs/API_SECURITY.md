@@ -5,3 +5,7 @@ Configure an HTTPS issuer ending in /auth/v1 and its exact /.well-known/jwks.jso
 Use TLS at the boundary, restrict network access, strip untrusted forwarded headers and configure proxy allowlists explicitly. The provided Uvicorn command disables proxy headers and access logs. Set STITCHAI_ORIGINS to an exact JSON array. Cookies are unnecessary. Redis enforces 60 mutations per subject per fixed minute. Put connection, pre-auth rate and request size limits on the reverse proxy as well, including limits on invalid JWT attempts and downloads. Keep Swagger behind administrative access in production.
 
 Raw PNG and JPEG bodies bypass filename parsing. Upload validation checks real decoding and rejects frames, excessive dimensions, malformed signatures and missing terminal markers. JSON commands are capped at 32 KiB. Errors return a stable code and retryable flag. Requests and job transitions log identifiers, timing and state without authorization headers, body or storage URLs. Do not enable SQL or HTTP debug logging with real data. Review secret rotation, token revocation windows and hosted policies separately before launch.
+
+## Phase 12.1
+
+See SECURITY_HARDENING_REPORT.md for per-peer ingress, per-subject reads, upload concurrency, production TLS and admission limits. Administrative OpenAPI is disabled in production. Client error codes stay free of submitted content.

@@ -1,6 +1,7 @@
+import os
 from pathlib import Path
 from typing import Literal
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from pydantic import (
     BaseModel,
@@ -51,9 +52,28 @@ class Settings(BaseSettings):
     log_level: Literal["INFO", "WARNING", "ERROR"] = "INFO"
     download_expiry: PositiveInt = 60
     requests_per_minute: PositiveInt = 60
+    reads_per_minute: PositiveInt = 600
+    ingress_per_minute: PositiveInt = 2400
+    worker_memory_kib: int = Field(786432, ge=131072, le=8388608)
+    upload_slots: int = Field(2, ge=1, le=16)
 
     @model_validator(mode="after")
     def check(self):
+        for raw in [*self.origins, self.issuer, self.endpoint]:
+            if not raw:
+                continue
+            u = urlsplit(raw)
+            if (
+                not u.hostname
+                or u.username is not None
+                or u.password is not None
+                or u.query
+                or u.fragment
+                or any(c.isspace() for c in raw)
+                or chr(92) in raw
+                or u.path not in (("/auth/v1", "") if raw == self.issuer else ("",))
+            ):
+                raise ValueError("expected a trusted origin or issuer")
         if any(
             not o.startswith(("https://", "http://localhost:")) or "*" in o
             for o in self.origins
@@ -73,6 +93,27 @@ class Settings(BaseSettings):
             ):
                 raise ValueError("trusted HTTPS issuer and matching JWKS required")
         if self.env == "production":
+            db = urlsplit(self.database_url.get_secret_value())
+            broker = urlsplit(self.redis_url.get_secret_value())
+            if (
+                os.getenv("STUDIO_BROWSER_TEST")
+                or os.getenv("STUDIO_PERF")
+                or self.issuer != self.endpoint + "/auth/v1"
+                or self.audience != "authenticated"
+                or self.endpoint.endswith(".invalid")
+                or "your_project" in self.endpoint.lower()
+                or not self.service_key.get_secret_value().startswith("sb_secret_")
+                or len(self.service_key.get_secret_value()) < 32
+                or db.scheme != "postgresql+psycopg"
+                or not db.hostname
+                or parse_qs(db.query).get("sslmode") != ["verify-full"]
+                or broker.scheme != "rediss"
+                or not broker.hostname
+                or parse_qs(broker.query).get("ssl_cert_reqs") != ["required"]
+            ):
+                raise ValueError(
+                    "production requires matched hosted identity, private storage and verified TLS services"
+                )
             if (
                 self.provider != "supabase"
                 or any(

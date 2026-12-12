@@ -141,6 +141,7 @@ function Canvas({ scene: s, d }: { scene: Scene; d: Design }) {
     player.current = new Playback(canvas.current!, s, opts);
     player.current.seek(useView.getState().n);
     return () => {
+      player.current?.dispose();
       player.current = null;
     };
   }, [s, opts]);

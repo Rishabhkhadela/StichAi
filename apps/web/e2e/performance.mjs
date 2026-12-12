@@ -79,6 +79,7 @@ try {
           pixel_check: true,
         };
       }
+      const warm = draw(total);
       sim.reset();
       await frame();
       t = now();
@@ -102,6 +103,7 @@ try {
         events: total,
         load_ms: load,
         full_redraw_ms: redraw,
+        cached_full_seek_ms: warm,
         back_seek_ms: seek,
         fps,
         pan_ms: pan,
@@ -117,7 +119,7 @@ try {
   }
   const save = (key, value) =>
     writeFileSync(
-      "../../outputs/phase12/" + key + ".json",
+      "../../outputs/phase12.1/" + key + ".json",
       JSON.stringify(value, null, 2),
     );
   save("simulator_performance", results);

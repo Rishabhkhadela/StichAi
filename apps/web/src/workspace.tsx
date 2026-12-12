@@ -554,7 +554,10 @@ export function Wizard({ project }: { project?: P }) {
     [name, title] = useState(project?.name || ""),
     [file, choose] = useState<File>(),
     [src, setSrc] = useState(""),
-    [d, set] = useState(defaults),
+    [d, set] = useState({
+      ...defaults,
+      size: Math.min(defaults.size, limits.preview),
+    }),
     [progress, update] = useState(0),
     ctrl = useRef<AbortController | null>(null),
     pid = useRef(project?.id),

@@ -1,0 +1,67 @@
+# Standalone private host, external TLS database and Redis, external HTTPS gateway.
+x-common: &common
+  init: true
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  restart: "on-failure:3"
+  logging: {driver: local, options: {max-size: "10m", max-file: "3"}}
+x-service: &service
+  <<: *common
+  build: .
+  env_file: .env.staging
+  environment:
+    STITCHAI_ENV: production
+    STITCHAI_PROVIDER: supabase
+  read_only: true
+  tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=256m,mode=1777"]
+  depends_on:
+    migrate: {condition: service_completed_successfully}
+services:
+  migrate:
+    <<: *service
+    depends_on: {}
+    restart: "no"
+    command: ["alembic","upgrade","head"]
+  dispatcher:
+    <<: *service
+    command: ["python","-m","stitchai_api.worker"]
+    healthcheck:
+      test: ["CMD","python","-c","from stitchai_api.worker import Redis,url,cfg; import sys; sys.exit(not Redis.from_url(url).exists('dispatcher:'+cfg.queue))"]
+      interval: 15s
+      timeout: 8s
+  worker:
+    <<: *service
+    command: ["celery","-A","stitchai_api.worker:app","worker","-l","WARNING","--without-gossip","--without-mingle"]
+    mem_limit: 2g
+    stop_grace_period: 210s
+    healthcheck:
+      test: ["CMD-SHELL","celery -A stitchai_api.worker:app inspect ping -d celery@$$HOSTNAME --timeout 4"]
+      interval: 30s
+      timeout: 12s
+  api:
+    <<: *service
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      worker: {condition: service_healthy}
+      dispatcher: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready')"]
+      interval: 15s
+      timeout: 8s
+  web:
+    <<: *common
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:?Set hosted project URL}
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:?Set public key}
+    environment:
+      API_ORIGIN: http://api:8000
+    depends_on:
+      api: {condition: service_healthy}
+    ports: ["127.0.0.1:3000:3000"]
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1))"]
+      interval: 15s
+      timeout: 5s

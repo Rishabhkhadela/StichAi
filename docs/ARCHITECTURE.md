@@ -74,3 +74,7 @@ The current service boundary is described in BACKEND_ARCHITECTURE.md. PostgreSQL
 ## Phase 12 Studio
 
 The browser connects through a same-origin Next.js rewrite. Supabase authenticates users and FastAPI enforces membership. React Query owns remote records. Zustand holds transient view controls. See FRONTEND_ARCHITECTURE.md and EDITOR_STATE_SPECIFICATION.md.
+
+## Phase 12.1
+
+The web server now relays a bounded subset of requests through an App Router route with a fixed API origin. Nonces protect application scripts. Studio keeps at most four bounded timeline checkpoints. Migration 002 adds project, workspace history and dispatch indexes. Private operational monitoring runs through the operations CLI.

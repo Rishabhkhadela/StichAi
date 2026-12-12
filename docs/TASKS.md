@@ -119,3 +119,7 @@ Implemented local asynchronous workflow, immutable configurations, migration, id
 ## Phase 12 Studio
 
 Verified the local private Studio workflow, generated API types, signed test identities, mobile browser flow and simulator benchmarks. Outstanding work includes hosted Supabase, Docker, Windows, CI execution, broader accessibility checks and large-scene reverse seek performance.
+
+## Phase 12.1
+
+Local hardening and recovery evidence are recorded in PHASE12_1_AUDIT.md. Open work includes live provider isolation, Windows, actual containers, deployment approval, long-term memory and cold redraw costs.

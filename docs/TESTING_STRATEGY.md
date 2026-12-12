@@ -69,3 +69,7 @@ Without explicit test mode the service integration cases skip. Benchmarking uses
 ## Phase 12 Studio
 
 Run FRONTEND_TESTING_GUIDE.md against isolated services. The real workflow covers submissions, authority boundaries, retry, cancellation, export and mobile interaction. Component tests isolate state and numeric bounds. Separate renderer checks measure red-blue-red chronology and 1k to 100k scenes.
+
+## Phase 12.1
+
+The active browser runner writes outputs/phase12.1. Run the real full stack first. STUDIO_PERF=1 bash scripts/fullstack12.sh uses a separate isolated database and test-only performance scenes. Run node e2e/pixels.mjs with the full historical archive from apps/web. The release audit includes reproduction instructions.

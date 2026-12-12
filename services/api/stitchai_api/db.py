@@ -8,6 +8,7 @@ from sqlalchemy import (
     Column,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     UniqueConstraint,
@@ -179,7 +180,21 @@ def sessions(cfg):
         create_engine(
             cfg.database_url.get_secret_value(),
             pool_pre_ping=True,
+            pool_size=4,
+            max_overflow=2,
+            pool_timeout=5,
+            hide_parameters=True,
             connect_args={"connect_timeout": 4},
         ),
         expire_on_commit=False,
     )
+
+
+Index(
+    "ix_jobs_workspace_history",
+    DigitizingJob.workspace_id,
+    DigitizingJob.created,
+    DigitizingJob.id,
+)
+Index("ix_projects_workspace_list", Project.workspace_id, Project.created, Project.id)
+Index("ix_jobs_dispatch", DigitizingJob.state, DigitizingJob.due)

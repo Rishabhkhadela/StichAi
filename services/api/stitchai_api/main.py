@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 from datetime import datetime
@@ -22,6 +23,7 @@ from . import db as d
 from .auth import SupabaseAuth, subject
 from .config import ENGINE, Design, Problem, Settings
 from .jobs import ACTIVE, RETRY, count, enqueue, event, locked
+from .operations import Window, record
 from .pipeline import canonical, digest, validate
 from .storage import storage
 
@@ -223,6 +225,9 @@ def error(code, status):
     response = JSONResponse(
         {"code": code, "retryable": status in (429, 503)}, status_code=status
     )
+    response.headers["X-Error-Code"] = code
+    if status == 429:
+        response.headers["Retry-After"] = "60"
     if status == 401:
         response.headers["WWW-Authenticate"] = "Bearer"
     return response
@@ -231,6 +236,7 @@ def error(code, status):
 def create_app(cfg=None):
     s = cfg or Settings()
     app = FastAPI(
+        openapi_url=None if s.env == "production" else "/openapi.json",
         title="StitchAI",
         version="1.0.0",
         description="Private logo workflow. " + " ".join(LIMITATIONS),
@@ -251,11 +257,22 @@ def create_app(cfg=None):
         allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
     )
 
+    gates = Window()
+    slots = asyncio.Semaphore(s.upload_slots)
+    metrics_redis = Redis.from_url(
+        s.redis_url.get_secret_value(), socket_timeout=0.15, socket_connect_timeout=0.15
+    )
+
     @app.middleware("http")
     async def trace(request: Request, call_next):
         rid = str(uuid4())
         start = perf_counter()
         try:
+            if request.url.path.startswith("/api/") and not gates.allow(
+                ("peer", request.client.host if request.client else "unknown"),
+                s.ingress_per_minute,
+            ):
+                raise Problem("RATE_LIMITED", 429)
             # JSON commands are tiny. Cap chunked input before Pydantic parses it.
             if request.method in ("POST", "PATCH") and not request.url.path.rstrip(
                 "/"
@@ -266,11 +283,24 @@ def create_app(cfg=None):
                         raise Problem("REQUEST_TOO_LARGE", 413)
                     buf.extend(chunk)
                 request._body = bytes(buf)
-            response = await call_next(request)
+            if (
+                request.url.path.rstrip("/").endswith("/uploads")
+                and request.method == "POST"
+            ):
+                if slots.locked():
+                    raise Problem("UPLOAD_BUSY", 429)
+                async with slots:
+                    response = await call_next(request)
+            else:
+                response = await call_next(request)
         except Problem as e:
             response = error(e.code, e.status)
         except Exception:
             response = error("INTERNAL_ERROR", 500)
+        code = response.headers.get("X-Error-Code")
+        await run_in_threadpool(
+            record, metrics_redis, s, response.status_code, perf_counter() - start, code
+        )
         response.headers.update(
             {
                 "X-Request-ID": rid,
@@ -282,6 +312,7 @@ def create_app(cfg=None):
             json.dumps(
                 dict(
                     request_id=rid,
+                    error=code,
                     status=response.status_code,
                     duration_ms=round(1000 * (perf_counter() - start), 2),
                     route=getattr(request.scope.get("route"), "path", None),
@@ -325,6 +356,8 @@ def create_app(cfg=None):
         return {"status": "ready"}
 
     def access(req: Request, sub: UUID = Depends(subject)):
+        if req.method == "GET" and not gates.allow(("read", sub), s.reads_per_minute):
+            raise Problem("RATE_LIMITED", 429)
         if req.method != "GET":
             key = f"rate:{sub}"
             n = redis.eval(

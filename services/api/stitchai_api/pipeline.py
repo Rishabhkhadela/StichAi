@@ -18,13 +18,21 @@ from stitchai_engine.models import PreprocessConfig
 from stitchai_engine.satin_cli import _raster_skeleton, _source_region
 from stitchai_engine.satin_generation import generate_satin_for_region
 from stitchai_engine.satin_models import SatinStitchConfig
-from stitchai_engine.segmentation import SegmentationConfig, segment_image
+from stitchai_engine.segmentation import (
+    SegmentationComplexityError,
+    SegmentationConfig,
+    segment_image,
+)
 from stitchai_engine.simulation import load_scene
 from stitchai_engine.simulation_cli import viewer
 from stitchai_engine.simulation_render import render
 from stitchai_engine.stai import canonical, make_document, parse, verify
+from stitchai_engine.stitch_generation import StitchComplexityError
 from stitchai_engine.vectorization import vectorize_segmentation
-from stitchai_engine.vectorization_models import VectorizationConfig
+from stitchai_engine.vectorization_models import (
+    VectorizationComplexityError,
+    VectorizationConfig,
+)
 
 from .config import ENGINE, Problem
 
@@ -116,6 +124,18 @@ def machine(doc, c, s, files):
 
 
 def process(data, c, s, stage=lambda *args: None, *, export=True):
+    limit(c.size <= s.preview)
+    try:
+        return _process(data, c, s, stage, export)
+    except (
+        SegmentationComplexityError,
+        VectorizationComplexityError,
+        StitchComplexityError,
+    ) as exc:
+        raise Problem("RESOURCE_LIMIT_EXCEEDED", 413) from exc
+
+
+def _process(data, c, s, stage, export):
     files = {}
     times = {}
     marks = {}
@@ -133,7 +153,6 @@ def process(data, c, s, stage=lambda *args: None, *, export=True):
 
     tick("validating_source")
     pre = validate(data, s)
-    limit(c.size <= s.preview)
     tick("preprocessing", data)
     files["normalized.png"] = png(pre.image)
     tick("segmenting", files["normalized.png"])

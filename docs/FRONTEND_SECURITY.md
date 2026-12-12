@@ -9,3 +9,7 @@ Render text via React escaping. Preview only PNG/JPEG blobs and release object U
 Next sets nosniff, no-referrer, DENY and CSP constraints on frames, connections, sources and embedded objects. The current build permits inline framework scripts and styles. Adopt per-response nonces, test CSP reporting, validate TLS and hosted callbacks, audit dependencies and arrange independent penetration testing before public use. This local exercise is not a full security assessment.
 
 The browser harness requires a disposable test environment and loopback. It generates an ephemeral signing key, test identities and password. Only that process mounts the test issuer and allows local browser preflight. Deployed API routing, verification, CORS and worker behavior remain independent. Never expose the harness to a network.
+
+## Phase 12.1
+
+The current nonce-based page CSP supersedes the Phase 12 inline-script policy. Inline styles are still required for interactive layout. The API relay restricts origins, path grammar, redirects, body size, headers and timeout. See SECURITY_HARDENING_REPORT.md.

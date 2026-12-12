@@ -1,0 +1,578 @@
+[
+  {
+    "id": "single",
+    "path": "development/single.png",
+    "sha256": "2cc82cb01a04f3f2e4ba6519bd3ef5bd2b0cf28a8ebf7f0e9a7624b076b3b6c3",
+    "source": "StitchAI project synthetic fixture",
+    "license": "Project-owned synthetic, internal evaluation",
+    "format": "PNG",
+    "width_px": 120,
+    "height_px": 60,
+    "transparency": false,
+    "colors": 1,
+    "complexity": "low",
+    "category": "single-color logo",
+    "text": false,
+    "expected_strategies": [
+      "tatami"
+    ],
+    "known_holes": false,
+    "width_mm": 30,
+    "material": "linen",
+    "reference_digitization": false,
+    "physical_sewout": false,
+    "split": "development",
+    "notes": "Fixed before measurement. No independent reference.",
+    "config": {
+      "width_mm": 30,
+      "size": 256
+    }
+  },
+  {
+    "id": "multi",
+    "path": "development/multi.png",
+    "sha256": "c07abd5eee15cb6b622c5656351b9d9cb9fa60f2e717aff091d0286fce72a2d9",
+    "source": "StitchAI project synthetic fixture",
+    "license": "Project-owned synthetic, internal evaluation",
+    "format": "PNG",
+    "width_px": 120,
+    "height_px": 60,
+    "transparency": false,
+    "colors": 2,
+    "complexity": "low",
+    "category": "multicolor logo",
+    "text": false,
+    "expected_strategies": [
+      "tatami"
+    ],
+    "known_holes": false,
+    "width_mm": 30,
+    "material": "linen",
+    "reference_digitization": false,
+    "physical_sewout": false,
+    "split": "development",
+    "notes": "Fixed before measurement. No independent reference.",
+    "config": {
+      "width_mm": 30,
+      "size": 256
+    }
+  },
+  {
+    "id": "running",
+    "path": "development/running.png",
+    "sha256": "8419567685ec1c94dbb23467e0bdba8ed99281a590aaa4617c060a0e7c9d56d2",
+    "source": "StitchAI project synthetic fixture",
+    "license": "Project-owned synthetic, internal evaluation",
+    "format": "PNG",
+    "width_px": 120,
+    "height_px": 3,
+    "transparency": false,
+    "colors": 1,
+    "complexity": "low",
+    "category": "thin outline",
+    "text": false,
+    "expected_strategies": [
+      "running"
+    ],
+    "known_holes": false,
+    "width_mm": 30,
+    "material": "linen",
+    "reference_digitization": false,
+    "physical_sewout": false,
+    "split": "development",
+    "notes": "Fixed before measurement. No independent reference.",
+    "config": {
+      "width_mm": 30,
+      "size": 256
+    }
+  },
+  {
+    "id": "arc",
+    "path": "development/arc.png",
+    "sha256": "055978e18839e9afb41edde193ef929523d2ac5fd09b19f6905ee71c0e7d5db6",
+    "source": "StitchAI project synthetic fixture",
+    "license": "Project-owned synthetic, internal evaluation",
+    "format": "PNG",
+    "width_px": 120,
+    "height_px": 60,
+    "transparency": true,
+    "colors": 2,
+    "complexity": "medium",
+    "category": "curved satin",
+    "text": false,
+    "expected_strategies": [
+      "satin"
+    ],
+    "known_holes": false,
+    "width_mm": 30,
+    "material": "linen",
+    "reference_digitization": false,
+    "physical_sewout": false,
+    "split": "development",
+    "notes": "Fixed before measurement. No independent reference.",
+    "config": {
+      "width_mm": 30,
+      "size": 256,
+      "strategy": "satin"
+    }
+  },
+  {
+    "id": "rounded",
+    "path": "development/rounded.png",
+    "sha256": "3caaabc09e13393996a7708a72836defffbea0845bb8d4a3a9b8f1eebbbd7046",
+    "source": "StitchAI project synthetic fixture",
+    "license": "Project-owned synthetic, internal evaluation",
+    "format": "PNG",
+    "width_px": 120,
+    "height_px": 60,
+    "transparency": true,
+    "colors": 2,
+    "complexity": "medium",
+    "category": "curved satin",
+    "text": false,
+    "expected_strategies": [
+      "satin"
+    ],
+    "known_holes": false,
+    "width_mm": 30,
+    "material": "linen",
+    "reference_digitization": false,
+    "physical_sewout": false,
+    "split": "development",
+    "notes": "Fixed before measurement. No independent reference.",
+    "config": {
+      "width_mm": 30,
+      "size": 256
+    }
+  },
+  {
+    "id": "pointed",
+    "path": "development/pointed.png",
+    "sha256": "2062f8d89748bd116e22fcc650d45869e184ccd6126e514259ddd034c60fff9f",
+    "source": "StitchAI project synthetic fixture",
+    "license": "Project-owned synthetic, internal evaluation",
+    "format": "PNG",
+    "width_px": 120,
+    "height_px": 60,
+    "transparency": true,
+    "colors": 2,
+    "complexity": "medium",
+    "category": "pointed shape",
+    "text": false,
+    "expected_strategies": [
+      "satin"
+    ],
+    "known_holes": false,
+    "width_mm": 30,
+    "material": "linen",
+    "reference_digitization": false,
+    "physical_sewout": false,
+    "split": "development",
+    "notes": "Fixed before measurement. No independent reference.",
+    "config": {
+      "width_mm": 30,
+      "size": 256
+    }
+  },
+  {
+    "id": "islands",
+    "path": "development/islands.png",
+    "sha256": "4fdd744a9f38c94e103061505e6bd05cbfd82ab85672fd3c03acf996d11d9ab5",
+    "source": "StitchAI project synthetic fixture",
+    "license": "Project-owned synthetic, internal evaluation",
+    "format": "PNG",
+    "width_px": 120,
+    "height_px": 60,
+    "transparency": true,
+    "colors": 2,
+    "complexity": "low",
+    "category": "disconnected regions",
+    "text": false,
+    "expected_strategies": [
+      "tatami"
+    ],
+    "known_holes": false,
+    "width_mm": 30,
+    "material": "linen",
+    "reference_digitization": false,
+    "physical_sewout": false,
+    "split": "development",
+    "notes": "Fixed before measurement. No independent reference.",
+    "config": {
+      "width_mm": 30,
+      "size": 256
+    }
+  },
+  {
+    "id": "hole",
+    "path": "development/hole.png",
+    "sha256": "cdf5ed5efed28bfc561d47e7d122bacd4f1a9dc07db3abfe8730dc22764f341b",
+    "source": "StitchAI project synthetic fixture",
+    "license": "Project-owned synthetic, internal evaluation",
+    "format": "PNG",
+    "width_px": 120,
+    "height_px": 60,
+    "transparency": true,
+    "colors": 2,
+    "complexity": "medium",
+    "category": "protected hole",
+    "text": false,
+    "expected_strategies": [
+      "tatami"
+    ],
+    "known_holes": true,
+    "width_mm": 30,
+    "material": "linen",
+    "reference_digitization": false,
+    "physical_sewout": false,
+    "split": "development",
+    "notes": "Fixed before measurement. No independent reference.",
+    "config": {
+      "width_mm": 30,
+      "size": 256
+    }
+  },
+  {
+    "id": "fragmented",
+    "path": "development/fragmented.jpg",
+    "sha256": "25f5e302699f0ea0b9b624e1ed7dcf76f2e79db5626808abf91629d50cbf8f01",
+    "source": "StitchAI project synthetic fixture",
+    "license": "Project-owned synthetic, internal evaluation",
+    "format": "JPEG",
+    "width_px": 120,
+    "height_px": 60,
+    "transparency": false,
+    "colors": 4453,
+    "complexity": "high",
+    "category": "fragmented JPEG",
+    "text": false,
+    "expected_strategies": [],
+    "known_holes": false,
+    "width_mm": 30,
+    "material": "linen",
+    "reference_digitization": false,
+    "physical_sewout": false,
+    "split": "development",
+    "notes": "Fixed before measurement. No independent reference.",
+    "config": {
+      "width_mm": 30,
+      "size": 256
+    }
+  },
+  {
+    "id": "lettering",
+    "path": "development/lettering.png",
+    "sha256": "6fadecb8c4b3e1f70c142088ea63ffbf8421630b23e7126ce913bf34fa86bf0f",
+    "source": "StitchAI project synthetic fixture",
+    "license": "Project-owned synthetic, internal evaluation",
+    "format": "PNG",
+    "width_px": 120,
+    "height_px": 60,
+    "transparency": true,
+    "colors": 2,
+    "complexity": "medium",
+    "category": "small lettering",
+    "text": true,
+    "expected_strategies": [
+      "satin"
+    ],
+    "known_holes": false,
+    "width_mm": 30,
+    "material": "linen",
+    "reference_digitization": false,
+    "physical_sewout": false,
+    "split": "development",
+    "notes": "Fixed before measurement. No independent reference.",
+    "config": {
+      "width_mm": 30,
+      "size": 256
+    }
+  },
+  {
+    "id": "corridor",
+    "path": "development/corridor.png",
+    "sha256": "e5f1c0269b4518b57039bb12ecb4e4c27dd0552dea965150661f2f186dde951b",
+    "source": "StitchAI project synthetic fixture",
+    "license": "Project-owned synthetic, internal evaluation",
+    "format": "PNG",
+    "width_px": 120,
+    "height_px": 60,
+    "transparency": true,
+    "colors": 2,
+    "complexity": "medium",
+    "category": "narrow corridor",
+    "text": false,
+    "expected_strategies": [
+      "tatami"
+    ],
+    "known_holes": false,
+    "width_mm": 30,
+    "material": "linen",
+    "reference_digitization": false,
+    "physical_sewout": false,
+    "split": "development",
+    "notes": "Fixed before measurement. No independent reference.",
+    "config": {
+      "width_mm": 30,
+      "size": 256
+    }
+  },
+  {
+    "id": "curved-lettering",
+    "path": "development/curved-lettering.png",
+    "sha256": "9d7f38ea63e6a52a9ad4bf5791a0bdd3591052202b5f4bb86cad75c87ce4002d",
+    "source": "StitchAI project synthetic fixture",
+    "license": "Project-owned synthetic, internal evaluation",
+    "format": "PNG",
+    "width_px": 100,
+    "height_px": 54,
+    "transparency": true,
+    "colors": 2,
+    "complexity": "high",
+    "category": "curved lettering",
+    "text": true,
+    "expected_strategies": [
+      "satin"
+    ],
+    "known_holes": false,
+    "width_mm": 30,
+    "material": "linen",
+    "reference_digitization": false,
+    "physical_sewout": false,
+    "split": "development",
+    "notes": "Fixed before measurement. No independent reference.",
+    "config": {
+      "width_mm": 30,
+      "size": 256
+    }
+  },
+  {
+    "id": "gradient",
+    "path": "development/gradient.png",
+    "sha256": "b34b76619ad1efe9d9caec6005e354b1319533d4f45b4319be3732e5f9b3ca40",
+    "source": "StitchAI project synthetic fixture",
+    "license": "Project-owned synthetic, internal evaluation",
+    "format": "PNG",
+    "width_px": 72,
+    "height_px": 40,
+    "transparency": false,
+    "colors": 72,
+    "complexity": "high",
+    "category": "gradient",
+    "text": false,
+    "expected_strategies": [],
+    "known_holes": false,
+    "width_mm": 30,
+    "material": "linen",
+    "reference_digitization": false,
+    "physical_sewout": false,
+    "split": "development",
+    "notes": "Fixed before measurement. No independent reference.",
+    "config": {
+      "width_mm": 30,
+      "size": 256
+    }
+  },
+  {
+    "id": "low-resolution",
+    "path": "development/low-resolution.png",
+    "sha256": "b45286fb0fdb2865a7e6877f03f964ba5a4ab01e074b33e3a672fa364b940cfd",
+    "source": "StitchAI project synthetic fixture",
+    "license": "Project-owned synthetic, internal evaluation",
+    "format": "PNG",
+    "width_px": 9,
+    "height_px": 5,
+    "transparency": false,
+    "colors": 9,
+    "complexity": "low",
+    "category": "low resolution",
+    "text": false,
+    "expected_strategies": [],
+    "known_holes": false,
+    "width_mm": 30,
+    "material": "linen",
+    "reference_digitization": false,
+    "physical_sewout": false,
+    "split": "development",
+    "notes": "Fixed before measurement. No independent reference.",
+    "config": {
+      "width_mm": 30,
+      "size": 256
+    }
+  },
+  {
+    "id": "straight",
+    "path": "development/straight.png",
+    "sha256": "50b5bd21d6aba0d8a1a3054fcf4caed66d0d6e5d62293f5edd9d07de78214d20",
+    "source": "StitchAI project synthetic fixture",
+    "license": "Project-owned synthetic, internal evaluation",
+    "format": "PNG",
+    "width_px": 120,
+    "height_px": 16,
+    "transparency": false,
+    "colors": 1,
+    "complexity": "medium",
+    "category": "curved satin",
+    "text": false,
+    "expected_strategies": [
+      "satin"
+    ],
+    "known_holes": false,
+    "width_mm": 30,
+    "material": "linen",
+    "reference_digitization": false,
+    "physical_sewout": false,
+    "split": "development",
+    "notes": "Fixed before measurement. No independent reference.",
+    "config": {
+      "width_mm": 30,
+      "size": 256
+    }
+  },
+  {
+    "id": "hoop",
+    "path": "development/hoop.png",
+    "sha256": "240f613b3fcede1992f62e98a12148c2860336c91f65c464191edb1232c515e7",
+    "source": "StitchAI project synthetic fixture",
+    "license": "Project-owned synthetic, internal evaluation",
+    "format": "PNG",
+    "width_px": 160,
+    "height_px": 80,
+    "transparency": false,
+    "colors": 1,
+    "complexity": "low",
+    "category": "single-color logo",
+    "text": false,
+    "expected_strategies": [
+      "tatami"
+    ],
+    "known_holes": false,
+    "width_mm": 30,
+    "material": "linen",
+    "reference_digitization": false,
+    "physical_sewout": false,
+    "split": "development",
+    "notes": "5 mm hoop negative control",
+    "config": {
+      "width_mm": 30,
+      "size": 256,
+      "hoop_width": 5
+    }
+  },
+  {
+    "id": "jpeg",
+    "path": "development/jpeg.jpg",
+    "sha256": "a2794c4f93092b7dfc2ced5f82f09b9fcf23f305900192f28a0fe7af54f4fe21",
+    "source": "StitchAI project synthetic fixture",
+    "license": "Project-owned synthetic, internal evaluation",
+    "format": "JPEG",
+    "width_px": 120,
+    "height_px": 60,
+    "transparency": false,
+    "colors": 1,
+    "complexity": "low",
+    "category": "single-color logo",
+    "text": false,
+    "expected_strategies": [
+      "tatami"
+    ],
+    "known_holes": false,
+    "width_mm": 30,
+    "material": "linen",
+    "reference_digitization": false,
+    "physical_sewout": false,
+    "split": "development",
+    "notes": "Fixed before measurement. No independent reference.",
+    "config": {
+      "width_mm": 30,
+      "size": 256
+    }
+  },
+  {
+    "id": "Mountain",
+    "path": "locked/Mountain.png",
+    "sha256": "47d66040f152bb1d29caab00151e631aae7215681e24f610ddcaeac26445ccfc",
+    "source": "lucide-react 0.577.0 / Mountain icon rasterized at 96 px",
+    "license": "ISC and MIT, LUCIDE-LICENSE.txt",
+    "format": "PNG",
+    "width_px": 96,
+    "height_px": 96,
+    "transparency": true,
+    "colors": 32,
+    "complexity": "low",
+    "category": "thin outline",
+    "text": false,
+    "expected_strategies": [
+      "running"
+    ],
+    "known_holes": true,
+    "width_mm": 30,
+    "material": "linen",
+    "reference_digitization": false,
+    "physical_sewout": false,
+    "split": "locked",
+    "notes": "Fixed before measurement. No independent reference.",
+    "config": {
+      "width_mm": 30,
+      "size": 256
+    }
+  },
+  {
+    "id": "Camera",
+    "path": "locked/Camera.png",
+    "sha256": "27ae1dd834d2abfe9d82d8bd16b96305e81353720825ae73b45fa01064af9a7f",
+    "source": "lucide-react 0.577.0 / Camera icon rasterized at 96 px",
+    "license": "ISC and MIT, LUCIDE-LICENSE.txt",
+    "format": "PNG",
+    "width_px": 96,
+    "height_px": 96,
+    "transparency": true,
+    "colors": 139,
+    "complexity": "medium",
+    "category": "protected hole",
+    "text": false,
+    "expected_strategies": [
+      "running"
+    ],
+    "known_holes": true,
+    "width_mm": 30,
+    "material": "linen",
+    "reference_digitization": false,
+    "physical_sewout": false,
+    "split": "locked",
+    "notes": "Fixed before measurement. No independent reference.",
+    "config": {
+      "width_mm": 30,
+      "size": 256
+    }
+  },
+  {
+    "id": "Bike",
+    "path": "locked/Bike.png",
+    "sha256": "f73ad64c237884767df10a979165a2650c12812b7517292de148c7e46e330eb8",
+    "source": "lucide-react 0.577.0 / Bike icon rasterized at 96 px",
+    "license": "ISC and MIT, LUCIDE-LICENSE.txt",
+    "format": "PNG",
+    "width_px": 96,
+    "height_px": 96,
+    "transparency": true,
+    "colors": 131,
+    "complexity": "high",
+    "category": "complex illustration",
+    "text": false,
+    "expected_strategies": [
+      "running"
+    ],
+    "known_holes": true,
+    "width_mm": 30,
+    "material": "linen",
+    "reference_digitization": false,
+    "physical_sewout": false,
+    "split": "locked",
+    "notes": "Fixed before measurement. No independent reference.",
+    "config": {
+      "width_mm": 30,
+      "size": 256
+    }
+  }
+]

@@ -1,68 +1,116 @@
+x-logs: &logs
+  driver: local
+  options: {max-size: "10m", max-file: "3"}
+x-runtime: &runtime
+  restart: "on-failure:3"
+  logging: *logs
+  init: true
+  security_opt: ["no-new-privileges:true"]
+  stop_grace_period: 30s
 x-app: &app
+  <<: *runtime
   build: .
   env_file: .env
   environment:
+    STITCHAI_ENV: development
     STITCHAI_DATABASE_URL: postgresql+psycopg://stitch:${POSTGRES_PASSWORD:?Set an alphanumeric password in .env}@postgres:5432/stitch
     STITCHAI_REDIS_URL: redis://redis:6379/0
     STITCHAI_ROOT: /data/private
-  volumes:
-    - private:/data/private
+  networks: [data]
+  volumes: ["private:/data/private"]
+  tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=256m,mode=1777"]
+  read_only: true
+  cap_drop: [ALL]
   depends_on:
     migrate: {condition: service_completed_successfully}
     redis: {condition: service_healthy}
 services:
   web:
+    <<: *runtime
     build:
       context: .
       dockerfile: apps/web/Dockerfile
       args:
         NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:-}
         NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:-}
+    environment:
+      API_ORIGIN: http://api:8000
     ports: ["127.0.0.1:3000:3000"]
+    networks: [edge]
+    cap_drop: [ALL]
     depends_on:
       api: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1))"]
+      interval: 20s
+      timeout: 6s
+      retries: 5
   postgres:
+    <<: *runtime
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: stitch
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
       POSTGRES_DB: stitch
+    networks: [data]
     volumes: [pg:/var/lib/postgresql/data]
     healthcheck:
-      test: ["CMD","pg_isready","-U","stitch"]
+      test: ["CMD","pg_isready","-U","stitch","-d","stitch"]
       interval: 3s
+      timeout: 4s
       retries: 20
   redis:
+    <<: *runtime
     image: redis:7.2-alpine
+    networks: [data]
     volumes: [broker:/data]
     command: ["redis-server","--appendonly","yes"]
     healthcheck:
       test: ["CMD","redis-cli","ping"]
-      interval: 3s
-      retries: 20
+      interval: 5s
+      timeout: 4s
+      retries: 10
   migrate:
     <<: *app
+    restart: "no"
     depends_on:
       postgres: {condition: service_healthy}
     command: ["alembic","upgrade","head"]
   api:
     <<: *app
+    networks: [data,edge]
     ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      dispatcher: {condition: service_healthy}
+      worker: {condition: service_healthy}
     healthcheck:
       test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://localhost:8000/ready')"]
-      interval: 15s
+      interval: 10s
       timeout: 8s
+      retries: 6
   worker:
     <<: *app
+    networks: [data,edge]
     command: ["celery","-A","stitchai_api.worker:app","worker","-l","WARNING","--without-gossip","--without-mingle"]
     mem_limit: 2g
+    stop_grace_period: 210s
     healthcheck:
       test: ["CMD-SHELL","celery -A stitchai_api.worker:app inspect ping -d celery@$$HOSTNAME --timeout 4"]
       interval: 30s
-      timeout: 10s
+      start_period: 20s
+      timeout: 12s
   dispatcher:
     <<: *app
     command: ["python","-m","stitchai_api.worker"]
+    healthcheck:
+      test: ["CMD","python","-c","from stitchai_api.worker import Redis,url,cfg; import sys; sys.exit(not Redis.from_url(url).exists('dispatcher:'+cfg.queue))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+networks:
+  data: {internal: true}
+  edge: {}
 volumes:
   pg:
   broker:

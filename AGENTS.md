@@ -38,3 +38,7 @@ Earlier planned-feature notes are historical. Preserve the standalone engine, au
 ## Phase 12 Studio
 
 Keep apps/web isolated from storage and engine internals. Regenerate the shared contract after API changes. Verify npm run check, npm run lint, npm test and npm run build. Use the disposable browser harness only with test infrastructure. Never publish test sessions, bypass export validation or replace historical evidence.
+
+## Phase 12.1
+
+Preserve Phase 12 evidence and every earlier historical hash. Work in disposable test environments. Never use production secrets or real customer data in browser, recovery or artwork harnesses. Do not enable staging until the release checklist passes.

@@ -25,13 +25,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install ./services/api ./packages/embroidery-engine ./packages/shared-schemas pytest==8.4.2 psutil==7.2.2 ruff==0.17.7 mypy==1.19.1
+      - run: pip install -r services/api/runtime.lock ./services/api ./packages/embroidery-engine ./packages/shared-schemas pytest==8.4.2 psutil==7.2.2 ruff==0.17.7 mypy==1.19.1
       - run: ruff check --select E4,E7,E9,F,I services/api tests/test_backend.py scripts/*11.py && ruff format --check services/api tests/test_backend.py scripts/*11.py
       - run: mypy --follow-imports=skip --ignore-missing-imports services/api/stitchai_api/config.py
       - run: alembic upgrade head && alembic check && alembic downgrade base && alembic upgrade head
       - run: python -m pytest -q
       - run: python -c "import json; from stitchai_api.main import app; print(json.dumps(app.openapi()))" > openapi.json
-      - run: cp .env.example .env && POSTGRES_PASSWORD=ephemeraltest docker compose config --quiet && docker build -t stitchai-test .
+      - run: cp .env.example .env && POSTGRES_PASSWORD=ephemeraltest docker compose config --quiet && docker build -t stitchai-test . && docker build -f apps/web/Dockerfile -t studio-test .
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -51,3 +51,11 @@ jobs:
       - run: bash scripts/fullstack12.sh
         env:
           STITCHAI_ROOT: /tmp/studio-browser
+      - name: Check audited dependency versions and staged secrets
+        run: |
+          python -m venv /tmp/stitch-scans
+          /tmp/stitch-scans/bin/pip install pip-audit==2.10.1 detect-secrets==1.5.0
+          export PATH="/tmp/stitch-scans/bin:$PATH"
+          pip-audit -r services/api/runtime.lock --no-deps --disable-pip
+          python scripts/check-secrets121.py
+          npm --prefix apps/web audit --audit-level=high

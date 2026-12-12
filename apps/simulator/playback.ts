@@ -63,6 +63,28 @@ export function line(
 }
 export class Playback {
   painted = 0;
+  // At most four RGBA backing stores, local to this scene and visibility state.
+  private checkpoints = new Map<number, HTMLCanvasElement>();
+  private stride = Infinity;
+  private colors: string[];
+  private nextCheckpoint = Infinity;
+  private snapshot(index: number) {
+    if (this.checkpoints.has(index)) return;
+    const bitmap = document.createElement("canvas");
+    bitmap.width = this.canvas.width;
+    bitmap.height = this.canvas.height;
+    const context = bitmap.getContext("2d");
+    if (!context) return;
+    context.drawImage(this.canvas, 0, 0);
+    this.checkpoints.set(index, bitmap);
+  }
+  dispose() {
+    for (const b of this.checkpoints.values()) {
+      b.width = 0;
+      b.height = 0;
+    }
+    this.checkpoints.clear();
+  }
   prefix: Uint32Array;
   grid = new Map<string, number[]>();
   scale: number;
@@ -73,6 +95,17 @@ export class Playback {
     public scene: Scene,
     public options: Options,
   ) {
+    this.colors = scene.blocks.map(({ rgb }) =>
+      rgb ? "rgb(" + rgb.join(",") + ")" : "#737c90",
+    );
+    if (
+      scene.events.length >= 5000 &&
+      canvas.width * canvas.height <= 1440 * 1080 &&
+      typeof document !== "undefined"
+    ) {
+      const count = scene.events.length >= 20000 ? 4 : 2;
+      this.stride = Math.ceil(scene.events.length / count);
+    }
     const [l, b, r, t] = scene.bounds;
     this.scale =
       0.81 *
@@ -144,7 +177,21 @@ export class Playback {
       }
   }
   seek(count: number) {
-    if (count < this.painted) this.reset();
+    count = Math.min(this.scene.events.length, Math.max(0, Math.trunc(count)));
+    let best = count >= this.painted ? this.painted : 0;
+    for (const key of this.checkpoints.keys())
+      if (key <= count && key > best) best = key;
+    if (count < this.painted || best > this.painted) {
+      this.reset();
+      if (best) {
+        const ctx = this.canvas.getContext("2d")!;
+        ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+        ctx.drawImage(this.checkpoints.get(best)!, 0, 0);
+        this.painted = best;
+      }
+    }
+    this.nextCheckpoint =
+      (Math.floor(this.painted / this.stride) + 1) * this.stride;
     const c = this.canvas.getContext("2d")!,
       o = this.options;
     for (
@@ -152,6 +199,10 @@ export class Playback {
       this.painted < Math.min(count, this.scene.events.length);
       this.painted++
     ) {
+      if (this.painted === this.nextCheckpoint) {
+        this.snapshot(this.painted);
+        this.nextCheckpoint += this.stride;
+      }
       const e = this.scene.events[this.painted];
       if (!visible(e, o)) continue;
       const a = this.point(e.start),
@@ -162,8 +213,7 @@ export class Playback {
         c.setLineDash([]);
       }
       if (e.op !== "STITCH") continue;
-      const rgb = this.scene.blocks[e.block]?.rgb;
-      const color = rgb ? "rgb(" + rgb.join(",") + ")" : "#737c90";
+      const color = this.colors[e.block] ?? "#737c90";
       if (o.mode === "Grid comparison") {
         line(c, a, b, "#3169a6", 3);
         if (e.quantized)
@@ -193,5 +243,10 @@ export class Playback {
         );
       } else line(c, a, b, color, 1.5);
     }
+    if (
+      Number.isFinite(this.stride) &&
+      (count === this.scene.events.length || count === this.nextCheckpoint)
+    )
+      this.snapshot(count);
   }
 }

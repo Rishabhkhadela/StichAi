@@ -28,6 +28,10 @@ api.state.auth.keys.fetch_data = lambda: {
     "keys": [{**pub, "kid": "studio", "alg": "ES256", "use": "sig"}]
 }
 users = {x + "@test.invalid": str(uuid4()) for x in ["studio", "guest", "expired"]}
+if os.getenv("STUDIO_RECOVERY_SUBJECT"):
+    from uuid import UUID
+
+    users["studio@test.invalid"] = str(UUID(os.environ["STUDIO_RECOVERY_SUBJECT"]))
 auth = FastAPI()
 auth.add_middleware(
     CORSMiddleware,
@@ -80,6 +84,10 @@ def logout():
 api.mount("/auth/v1", auth)
 tmp = Path(os.environ["STITCHAI_ROOT"])
 tmp.mkdir(parents=True, exist_ok=True)
+if os.getenv("STUDIO_PERF") == "1":
+    users["studio@test.invalid"] = json.loads((tmp / "scenes.json").read_text())[
+        "subject"
+    ]
 for name in ("single", "multi", "rounded", "corridor", "lettering", "straight", "hole"):
     (tmp / (name + ".png")).write_bytes(artwork(name))
 Image.open(tmp / "straight.png").convert("RGB").save(tmp / "straight.jpg")

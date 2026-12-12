@@ -1,8 +1,10 @@
+import json
 import logging
 import time
 from uuid import UUID
 
 from celery import Celery
+from celery.signals import worker_ready, worker_shutdown
 from redis import Redis
 
 from .config import Settings
@@ -23,10 +25,19 @@ app.conf.update(
     task_soft_time_limit=cfg.timeout,
     task_time_limit=cfg.timeout + 10,
     worker_max_tasks_per_child=25,
+    worker_max_memory_per_child=cfg.worker_memory_kib,
     broker_connection_timeout=3,
     task_publish_retry=False,
     accept_content=["json"],
 )
+
+
+@worker_ready.connect
+@worker_shutdown.connect
+def lifecycle(signal=None, **kwargs):
+    logging.getLogger("stitchai").info(
+        json.dumps({"event": signal.name if signal else "worker"})
+    )
 
 
 @app.task(name="stitchai.process")
@@ -36,6 +47,16 @@ def digitize(id, number):
         run(factory, cfg, storage(cfg), UUID(id), number)
     finally:
         factory.kw["bind"].dispose()
+        try:
+            import resource
+
+            peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+            with Redis.from_url(
+                url, socket_timeout=0.3, socket_connect_timeout=0.3
+            ) as broker:
+                broker.setex("rss:" + cfg.queue, 3600, peak)
+        except Exception:
+            logging.warning('{"error":"RSS_UNAVAILABLE"}')
 
 
 def dispatch():

@@ -1,0 +1,22 @@
+x-small: &small
+  STITCHAI_CONCURRENCY: "1"
+  STITCHAI_ACTIVE: "1"
+  STITCHAI_QUEUED: "3"
+  STITCHAI_MAX_SIDE: "2048"
+  STITCHAI_MAX_PIXELS: "2000000"
+  STITCHAI_PREVIEW: "256"
+  STITCHAI_STITCHES: "50000"
+  STITCHAI_UPLOAD_SLOTS: "1"
+  STITCHAI_WORKER_MEMORY_KIB: "524288"
+services:
+  api:
+    environment: *small
+  dispatcher:
+    environment: *small
+  worker:
+    environment: *small
+    mem_limit: 1280m
+    cpus: 1.0
+  web:
+    environment:
+      NODE_OPTIONS: --max-old-space-size=384

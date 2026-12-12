@@ -389,7 +389,7 @@ def test_migration_matches_models(w):
 
     with w.db() as db:
         ctx = MigrationContext.configure(db.connection())
-        assert ctx.get_current_revision() == "001"
+        assert ctx.get_current_revision() == "002"
         assert not compare_metadata(ctx, d.Base.metadata)
 
 
@@ -505,3 +505,148 @@ def test_security_studio_history(w):
     w.user = uuid4()
     for url in (src, history):
         w.call(url, expected=404)
+
+
+def test_ingress_and_authenticated_read_rate(w):
+    w.s.reads_per_minute = 1
+    assert w.get("/workspaces")
+    denied = w.call("/workspaces", expected=429)
+    assert denied.headers["Retry-After"] == "60"
+    c = TestClient(create_app(Settings(ingress_per_minute=1)))
+    assert c.get("/api/v1/me").status_code == 401
+    assert c.get("/api/v1/me", headers={"X-Forwarded-For": "other"}).status_code == 429
+    assert c.get("/health").status_code == 200
+
+
+def test_window_memory_bound(monkeypatch):
+    from stitchai_api.operations import Window
+
+    gate = Window(3)
+    for i in range(30):
+        assert gate.allow(i, 1)
+    assert len(gate.rows) == 3 and not gate.allow(29, 1)
+    now = time.monotonic()
+    monkeypatch.setattr(time, "monotonic", lambda: now + 61)
+    assert gate.allow(29, 1)
+
+
+def test_production_settings_require_verified_transport(monkeypatch):
+    import secrets
+
+    key = secrets.token_urlsafe(30)
+    origin = "https://example.supabase.co"
+    values = dict(
+        env="production",
+        issuer=origin + "/auth/v1",
+        jwks=origin + "/auth/v1/.well-known/jwks.json",
+        endpoint=origin,
+        service_key="sb_secret_" + key,
+        provider="supabase",
+        database_url=f"postgresql+psycopg://user:{key}@db.example.org/db?sslmode=verify-full",
+        redis_url=f"rediss://user:{key}@broker.example.org/0?ssl_cert_reqs=required",
+    )
+    assert Settings(**values).env == "production"
+    for field, value in [
+        ("database_url", values["database_url"].split("?")[0]),
+        ("redis_url", values["redis_url"].replace("required", "none")),
+        ("service_key", "test-only"),
+        ("endpoint", "https://other.example.org"),
+        ("origins", ["https://example.org/path"]),
+        ("audience", "anon"),
+    ]:
+        with pytest.raises(ValueError):
+            Settings(**{**values, field: value})
+    monkeypatch.setenv("STUDIO_BROWSER_TEST", "enabled")
+    with pytest.raises(ValueError):
+        Settings(**values)
+
+
+def test_retry_exhaustion_and_attempt_fencing(w, monkeypatch):
+    from stitchai_api.jobs import run
+
+    w.version()
+    j = w.job()
+    path = "/jobs/" + j["id"]
+
+    def unavailable(*args):
+        raise OSError("storage offline")
+
+    monkeypatch.setattr(w.store, "put", unavailable)
+    assert w.execute(j)["state"] == "QUEUED"
+    run(w.db, w.s, w.store, UUID(j["id"]), 0)
+    assert w.get(path)["number"] == 1
+    assert w.execute(j)["state"] == "FAILED"
+    w.post(path + "/retry")
+    last = w.execute(j)
+    assert (
+        last["number"] == 3
+        and last["state"] == "FAILED"
+        and last["machine"] == "REJECTED"
+    )
+    w.call(path + "/retry", "POST", expected=409)
+    w.call(path + "/artifacts", expected=409)
+
+
+def test_stale_attempt_cannot_commit(w, monkeypatch):
+    from stitchai_api import jobs
+
+    w.version()
+    j = w.job()
+    uid = UUID(j["id"])
+    original = w.store.save
+
+    def race(*args):
+        h = original(*args)
+        monkeypatch.setattr(w.store, "save", original)
+        with w.db.begin() as db:
+            jobs.locked(db, uid).due = d.now()
+        reconcile(w.db, lambda *_: None)
+        jobs.run(w.db, w.s, w.store, uid, 1)
+        return h
+
+    monkeypatch.setattr(w.store, "save", race)
+    current = w.execute(j)
+    assert current["number"] == 2 and current["state"] == "SUCCEEDED"
+    assert (
+        sum(x["name"] == "design.dst" for x in w.get("/jobs/" + j["id"] + "/artifacts"))
+        == 1
+    )
+
+
+def test_operational_summary(w):
+    from stitchai_api.operations import summary
+
+    w.version()
+    w.execute(w.job())
+    data = summary(w.s)
+    assert data["durable_jobs"]["SUCCEEDED"] >= 1
+    assert data["http_current_utc_hour"]["requests"] > 0
+    assert str(w.user) not in str(data)
+
+
+def test_complexity_is_explicit_resource_failure(w):
+    w.version(artwork("fragmented"))
+    job = w.execute(w.job())
+    assert job["error"] == "RESOURCE_LIMIT_EXCEEDED"
+    assert job["state"] == "FAILED" and job["machine"] == "REJECTED"
+    w.call("/jobs/" + job["id"] + "/artifacts", expected=409)
+
+
+def test_low_resource_mode():
+    cfg = Settings(
+        preview=256,
+        active=1,
+        queued=3,
+        max_pixels=2000000,
+        max_side=2048,
+        stitches=50000,
+        worker_memory_kib=524288,
+        upload_slots=1,
+    )
+    report, files = process(artwork("single"), Design(size=256), cfg)
+    assert (
+        report["machine"] == "EXPORTED"
+        and decode(files["design.dst"])["rows"][-1][0] == "END"
+    )
+    with pytest.raises(Problem, match="RESOURCE_LIMIT"):
+        process(artwork("single"), Design(size=384), cfg)

@@ -30,3 +30,7 @@ Test tools include pytest (MIT), psutil (BSD), Ruff and mypy (MIT). Local measur
 ## Phase 12 Studio
 
 The npm lockfile records resolved versions and license declarations. Next.js, React, React DOM, TanStack Query, Zustand, React Hook Form, Zod, Supabase JS and Tailwind use MIT. Lucide React uses ISC with inherited icon notices. Fontsource Inter and Manrope use OFL-1.1. TypeScript and Playwright use Apache-2.0. Vitest, jsdom and Testing Library use MIT. axe-core uses MPL-2.0. Preserve upstream notices when redistributing built assets. Review the locked dependency tree for changes before distribution. No hosted digitizing service is required.
+
+## Phase 12.1
+
+The evaluation pack redistributes raster derivatives from Lucide 0.577.0 under the complete ISC and MIT notices in datasets/evaluation/LUCIDE-LICENSE.txt. The new runtime lock uses Pillow 13.0.0 and PyJWT 2.15.0. pip-audit, detect-secrets, tree-sitter, jsonschema and CairoSVG are verification or preparation tools outside the deployed application.
