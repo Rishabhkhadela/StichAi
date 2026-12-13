@@ -118,7 +118,7 @@ def test_security_storage(tmp_path):
         ("straight", "satin"),
         ("single", "tatami"),
         ("running", "running"),
-        ("lettering", "unsupported"),
+        ("lettering", "tatami"),
     ],
 )
 def test_pipeline_strategy(name, strategy):
@@ -133,7 +133,7 @@ def test_pipeline_strategy(name, strategy):
             and f["design.dst"] == other["design.dst"]
         )
     if name == "lettering":
-        assert "design.dst" not in f
+        assert "design.dst" in f and r["regions"][0]["partition"]["path_split"]
 
 
 def test_security_near_hole():
@@ -250,10 +250,10 @@ def test_security_download_and_cleanup(w):
 
 @pytest.mark.parametrize(
     "name,quality",
-    [("lettering", "UNSUPPORTED"), ("corridor", "REVIEW"), ("rounded", "SUPPORTED")],
+    [("pointed", "UNSUPPORTED"), ("corridor", "REVIEW"), ("rounded", "SUPPORTED")],
 )
 def test_security_rejection(w, name, quality):
-    w.version(artwork(name), width_mm=29 if name == "rounded" else 30)
+    w.version(artwork(name), width_mm=26 if name == "rounded" else 30)
     j = w.execute(w.job())
     assert (j["quality"], j["machine"]) == (quality, "REJECTED")
     names = [f["name"] for f in w.get("/jobs/" + j["id"] + "/artifacts")]

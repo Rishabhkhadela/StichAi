@@ -1,0 +1,234 @@
+"""Portable controller. Run with Python 3.12. No hosted credentials needed."""
+
+import argparse
+import json
+import os
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+import webbrowser
+from contextlib import contextmanager
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+for folder in [
+    "packages/embroidery-engine/src",
+    "packages/shared-schemas/src",
+    "services/api",
+    "services/local",
+]:
+    sys.path.insert(0, str(REPO / folder))
+for k in list(os.environ):
+    if k.startswith(("STITCHAI_", "NEXT_PUBLIC_SUPABASE_")) and k not in (
+        "STITCHAI_LOCAL_DIR",
+        "STITCHAI_LOCAL_PORT",
+    ):
+        del os.environ[k]
+os.environ["OPENBLAS_NUM_THREADS"] = "1"
+
+
+@contextmanager
+def exclusive(root):
+    with (root / "studio.lock").open("a+b") as lock:
+        lock.seek(0)
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as e:
+            raise SystemExit("This workspace is already open") from e
+        yield
+
+
+def request(port, path, token):
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{port}/api/" + path,
+        headers={"Authorization": "Bearer " + token},
+        method="POST" if path == "stop" else "GET",
+    )
+    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(
+        req, timeout=2
+    ) as r:
+        return r.status
+
+
+def serve(root, port, pending, auto):
+    import uvicorn
+    from standalone import Store, create_local
+
+    token = secrets.token_urlsafe(32)
+    store = Store(root, pending=pending)
+    app = create_local(store, token, port, lambda: setattr(server, "should_exit", True))
+    server = uvicorn.Server(
+        uvicorn.Config(
+            app,
+            host="127.0.0.1",
+            port=port,
+            proxy_headers=False,
+            access_log=False,
+            limit_concurrency=16,
+            timeout_keep_alive=3,
+            ws="none",
+        )
+    )
+    session = root / "session.json"
+    session.unlink(missing_ok=True)
+
+    def ready():
+        for _ in range(150):
+            time.sleep(0.1)
+            if server.started:
+                try:
+                    if request(port, "jobs", token) != 200:
+                        continue
+                except OSError:
+                    continue
+                with session.open("x") as f:
+                    json.dump([port, token], f)
+                if auto:
+                    webbrowser.open(f"http://127.0.0.1:{port}/#{token}")
+                print(
+                    "Studio ready. Use the opened tab or run local.py open.", flush=True
+                )
+                return
+        server.should_exit = True
+
+    threading.Thread(target=ready, daemon=True).start()
+    try:
+        server.run()
+    finally:
+        session.unlink(missing_ok=True)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "action", choices=["doctor", "setup", "init", "start", "open", "stop"]
+    )
+    parser.add_argument(
+        "--root",
+        type=Path,
+        default=Path(
+            os.getenv(
+                "STITCHAI_LOCAL_DIR",
+                Path(os.getenv("LOCALAPPDATA", Path.home() / ".local/share"))
+                / "StitchAI",
+            )
+        ),
+    )
+    parser.add_argument(
+        "--port", type=int, default=os.getenv("STITCHAI_LOCAL_PORT", "8765")
+    )
+    parser.add_argument("--host", choices=["127.0.0.1"], default="127.0.0.1")
+    parser.add_argument("--pending", type=int, choices=[1, 2], default=2)
+    parser.add_argument("--no-browser", action="store_true")
+    a = parser.parse_args()
+    if not 1024 <= a.port <= 65535:
+        parser.error("Invalid port")
+    if sys.version_info[:2] != (3, 12):
+        parser.error("Install Python 3.12")
+    root = a.root.expanduser().resolve()
+    if root.is_relative_to(REPO):
+        parser.error("Select an application directory outside the repository")
+    if os.name != "nt":
+        os.umask(0o077)
+    root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    py = root / (
+        "runtime/Scripts/python.exe" if os.name == "nt" else "runtime/bin/python"
+    )
+    if a.action in ["stop", "open"]:
+        state = root / "session.json"
+        if not state.exists():
+            raise SystemExit("No active Studio session")
+        port, token = json.loads(state.read_text())
+        if type(port) is not int or not 1024 <= port <= 65535:
+            raise SystemExit("Invalid session")
+        if a.action == "stop":
+            request(port, "stop", token)
+        elif request(port, "jobs", token) == 200:
+            webbrowser.open(f"http://127.0.0.1:{port}/#{token}")
+        return
+    if (
+        a.action == "start"
+        and Path(sys.prefix).resolve() != (root / "runtime").resolve()
+    ):
+        if not py.exists():
+            raise SystemExit("Run setup first")
+        raise SystemExit(
+            subprocess.call([str(py), str(Path(__file__).resolve()), *sys.argv[1:]])
+        )
+    with exclusive(root):
+        if a.action in ("doctor", "setup", "start"):
+            with socket.socket() as sock:
+                if os.name != "nt":
+                    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                sock.bind((a.host, a.port))
+            free = shutil.disk_usage(root).free
+            if free < (1024 if a.action != "start" else 300) * 1024**2:
+                raise SystemExit("Insufficient free disk space")
+            print(
+                "Loopback port available",
+                a.port,
+                "Python",
+                sys.version.split()[0],
+                "Free MiB",
+                free // 1024**2,
+            )
+        if a.action in ("doctor", "setup"):
+            npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
+            if not npm or not shutil.which("node"):
+                raise SystemExit("Install Node 22 or 24 with npm")
+            v = subprocess.check_output(["node", "-v"], text=True).strip()
+            if int(v.split(".")[0][1:]) not in (22, 24):
+                raise SystemExit("Use Node 22 or 24")
+            print(
+                "Node",
+                v,
+                "npm",
+                subprocess.check_output([npm, "-v"], text=True).strip(),
+            )
+            if a.action == "doctor":
+                return
+            subprocess.run(
+                [sys.executable, "-m", "venv", str(root / "runtime")], check=True
+            )
+            subprocess.run(
+                [
+                    str(py),
+                    "-m",
+                    "pip",
+                    "install",
+                    "-r",
+                    str(REPO / "services/local/runtime.lock"),
+                ],
+                check=True,
+            )
+            for args in [["ci", "--ignore-scripts", "--no-audit"], ["run", "build"]]:
+                subprocess.run([npm, *args], cwd=REPO / "apps/local", check=True)
+            from_cmd = (
+                "import sys; sys.path[:0]=%r;from standalone import Store;from pathlib import Path; Store(Path(sys.argv[1]))"
+                % sys.path[:4]
+            )
+            subprocess.run([str(py), "-c", from_cmd, str(root)], check=True)
+        elif a.action == "init":
+            from standalone import Store
+
+            Store(root)
+        else:
+            if not (REPO / "apps/local/playback.js").exists():
+                raise SystemExit("Run setup first")
+            serve(root, a.port, a.pending, not a.no_browser)
+
+
+if __name__ == "__main__":
+    main()

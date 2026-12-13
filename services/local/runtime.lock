@@ -1,0 +1,19 @@
+annotated-doc==0.0.7
+annotated-types==0.8.0
+anyio==4.16.0
+click==8.5.1
+fastapi==0.141.1
+h11==0.16.0
+idna==3.22
+numpy==2.3.5
+pillow==13.0.0
+pydantic==2.13.4
+pydantic-core==2.46.4
+pydantic-settings==2.15.0
+python-dotenv==1.2.4
+shapely==2.1.2
+starlette==1.10.0
+typing-extensions==4.16.0
+typing-inspection==0.4.5
+uvicorn==0.52.1
+colorama==0.4.6; platform_system == "Windows"

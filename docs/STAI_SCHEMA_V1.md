@@ -5,3 +5,7 @@ The native document is UTF-8 JSON. Required fields are format, version, engine_v
 The authoritative inputs are the Phase 7 region plans, sequencing settings, constraints and thread table. Each plan retains its original and compensated geometry including holes, profile, layer roles, strategies, path IDs, source coordinates and upstream issues. Thread table values are RGB triples or null when the upstream identity lacks a known RGB. Derived Phase 8 commands and validation must match regeneration. Review and unsupported records may be stored. Only complete supported records can enter ordinary export.
 
 Canonical serialization sorts object keys, preserves arrays, emits literal Unicode, disallows nonfinite values, and uses compact separators. Hash the canonical object without its sha256 field. The digest gives revision identity and detects changes; it authenticates no author. This version requires exact 1.0.0 compatibility. Future minor or major versions need an explicit reader update or migration. Loading rejects duplicate keys, data over 32 MiB and nesting deeper than 64. Geometry validation and graph replay provide the semantic checks beyond JSON field types. Local paths are unnecessary for export.
+
+## Phase 12.3
+
+The engine_version field permits 0.4.0, 0.5.0 and 0.6.0. The serialized orientation-1 search selects 0.6.0 semantics. The verifier regenerates the stream before trusting a document. Never silently upgrade older stored plans.

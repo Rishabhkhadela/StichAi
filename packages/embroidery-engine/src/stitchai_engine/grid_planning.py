@@ -57,7 +57,15 @@ def search(doc, cfg):
     nodes, *_ = read_inputs(
         doc["plans"], SequencingConfig(**doc["settings"]), doc["constraints"]
     )
-    states = {(0, 0): 0.0}
+    # Closed 0.6 paths carry their chosen first needle through the DP.
+    # Up to four possible endpoints by four entry choices per layer.
+    states = {((0, 0), ()): 0.0}
+    closure = doc.get("engine_version") == "0.6.0"
+    remaining = {
+        k: len(v.points) - 1
+        for k, v in nodes.items()
+        if closure and v.points[0] == v.points[-1]
+    }
     history = []
     previous = None
     for c in doc["commands"]:
@@ -66,9 +74,19 @@ def search(doc, cfg):
         if c["op"] not in ("STITCH", "JUMP"):
             raise ValueError("unsupported grid transition")
         n = nodes[c["path"]]
+        cycle = c["tag"] == "original" and c["path"] in remaining
+        if cycle:
+            remaining[c["path"]] -= 1
         best = {}
         for q, e in neighbors(c["point"], cfg):
-            for last, cost in states.items():
+            for state, cost in states.items():
+                last, anchor = state
+                if cycle:
+                    anchor = anchor or last
+                    if remaining[c["path"]] == 0:
+                        if q != anchor:
+                            continue
+                        anchor = ()
                 if last == q:
                     continue
                 a = tuple(v / 10 for v in last)
@@ -85,9 +103,10 @@ def search(doc, cfg):
                             or (c["tag"] == "hidden" and not n.future.covers(line))
                         ):
                             continue
-                item = (cost + e * e, last)
-                if q not in best or item < best[q]:
-                    best[q] = item
+                item = (cost + e * e, state)
+                endpoint = (q, anchor)
+                if endpoint not in best or item < best[endpoint]:
+                    best[endpoint] = item
         if not best:
             raise ValueError("no feasible strict grid candidate")
         history.append((c["id"], best))
@@ -97,7 +116,7 @@ def search(doc, cfg):
     q = min(states, key=lambda q: (states[q], q))
     chosen = {}
     for index, layer in reversed(history):
-        chosen[index] = q
+        chosen[index] = q[0]
         q = layer[q][1]
     return chosen
 

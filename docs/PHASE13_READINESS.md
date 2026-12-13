@@ -1,5 +1,5 @@
 # Phase 13 decision
 
-Hold training and external release. The current dataset can test the deterministic pipeline and expose gaps. Three locked icons all reached the resource ceiling. There are no independent reference digitizations or physical labels. Acquire consented artwork, independently digitized references, protected-hole annotations and operator-approved trials before designing training or evaluation splits. Separate artwork families to prevent leakage. Retain unsupported and rejected examples.
+Hold model training and public release. The original strict result is 31/84, the new drawing result is 3/36 and the new icon result is 0/24. These are workflow diagnostics. No independently digitized or physically reviewed labels are available.
 
-Complete real containers, Windows verification, live authentication and private storage, staging recovery and security review. Profile large forward redraws and repeated navigation on a low-memory laptop. No training, paid service or public release is included in Phase 12.1.
+Prioritize palette and topology review on high-component logos, constrained curved and closed outlines, machine-specific trim research, operator trials, and a new independently collected benchmark. See [reference collection](INDEPENDENT_DATASET_COLLECTION.md). Resolve laptop redraw and memory targets and complete the Windows, container, hosted identity, private storage and staging checks before release. Do not reuse observed cases as an unseen evaluation.

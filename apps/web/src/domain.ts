@@ -12,6 +12,13 @@ export type Region = {
   strategy: string;
   reason: string;
   status: string;
+  partition?: {
+    verified: boolean;
+    cells: { id: string; candidate: string; area: number }[];
+  };
+  coverage?: number;
+  residual?: number;
+  tip?: { below_minimum_mm2: number };
   features?: { vertices: number; holes: number; branches: number | null };
   issues: { message: string }[];
 };
@@ -23,6 +30,7 @@ export type Report = S["Results"] & {
     grid: string;
     adjustments: number;
     profile: string;
+    trims?: { at: number[]; reason: string }[];
   };
 };
 export const numeric = {

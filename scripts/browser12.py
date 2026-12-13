@@ -88,7 +88,7 @@ if os.getenv("STUDIO_PERF") == "1":
     users["studio@test.invalid"] = json.loads((tmp / "scenes.json").read_text())[
         "subject"
     ]
-for name in ("single", "multi", "rounded", "corridor", "lettering", "straight", "hole"):
+for name in ("single", "multi", "rounded", "corridor", "lettering", "pointed", "straight", "hole"):
     (tmp / (name + ".png")).write_bytes(artwork(name))
 Image.open(tmp / "straight.png").convert("RGB").save(tmp / "straight.jpg")
 uvicorn.run(

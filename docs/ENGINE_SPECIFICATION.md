@@ -107,3 +107,7 @@ The adapter in services/api/stitchai_api/pipeline.py uses the existing public ge
 ## Phase 12.2
 
 See [Strategy and candidate selection](STITCH_STRATEGY_SELECTION.md) and [the release audit](PHASE12_2_AUDIT.md). Engine 0.5.0 adds strict grid candidates and traceable diagnostics. Create a new design version to reprocess older artwork. Existing authorization, attempt fencing and physical review requirements remain in force. Training and staging acceptance are pending.
+
+## Phase 12.3
+
+Engine 0.6.0 adds [exact partitions](GEOMETRY_DECOMPOSITION.md), [grid-aware columns](ADVANCED_MACHINE_GRID_PLANNING.md) and [oriented paths](MULTICOLOR_SEQUENCING.md). Existing strict gates remain mandatory.

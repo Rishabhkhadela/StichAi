@@ -18,3 +18,7 @@ Setup creates .env only when absent, with a randomly generated local PostgreSQL 
 Use start-windows.ps1 without -Build on subsequent starts. Use -Standard only when the larger defaults are wanted. Use stop-windows.ps1 when finished. If local policy blocks a script, use your approved PowerShell signing workflow or run the equivalent Compose commands in LOW_RESOURCE_DEVELOPMENT.md. Free ports 3000 and 8000 before startup. Diagnose failed services with docker compose ps. Inspect logs locally and redact identifiers before sharing.
 
 Without Docker, use the Linux native steps in LOCAL_DEVELOPMENT_GUIDE.md inside WSL2. Keep API, Redis, PostgreSQL and a single Linux prefork worker together. The Node frontend can run locally on Windows. Do not run a second Docker stack on the same ports.
+
+## Phase 12.3
+
+For a laptop without Docker, follow [the standalone procedure](WINDOWS_LOCAL_SETUP.md). The container instructions above remain a separate workflow.

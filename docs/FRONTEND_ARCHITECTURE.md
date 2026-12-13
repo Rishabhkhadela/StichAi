@@ -21,3 +21,7 @@ Lists use API pages of 100 records and client display pages. Current workspaces 
 ## Phase 12.2
 
 See [Strict machine-grid planning](MACHINE_GRID_PLANNING.md) and [the release audit](PHASE12_2_AUDIT.md). Engine 0.5.0 adds strict grid candidates and traceable diagnostics. Create a new design version to reprocess older artwork. Existing authorization, attempt fencing and physical review requirements remain in force. Training and staging acceptance are pending.
+
+## Phase 12.3
+
+The local shell uses the existing Playback module compiled from apps/simulator/playback.ts. The production Next Studio remains separate. Local requests use one guarded same-origin API.

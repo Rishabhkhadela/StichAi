@@ -12,3 +12,7 @@ Two eligible examples in outputs/phase12.1/sewout include machine bytes, native 
 ## Phase 12.2
 
 See [Evaluation protocol](CONVERSION_EVALUATION.md) and [the release audit](PHASE12_2_AUDIT.md). Engine 0.5.0 adds strict grid candidates and traceable diagnostics. Create a new design version to reprocess older artwork. Existing authorization, attempt fencing and physical review requirements remain in force. Training and staging acceptance are pending.
+
+## Phase 12.3
+
+The 60 new examples are stored under datasets/phase12_3. Keep the observed 16 previous cases as regression only. See [independent collection](INDEPENDENT_DATASET_COLLECTION.md).

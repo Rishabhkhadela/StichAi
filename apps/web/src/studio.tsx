@@ -227,6 +227,11 @@ function Validation({
               processed={processed}
             />
           )}
+          {r.diagnostics?.trims?.map((t, i) => (
+            <p key={"trim-" + i}>
+              Cut at {t.at.map((x) => x.toFixed(2)).join(", ")} mm · {t.reason}
+            </p>
+          ))}
           {r.warnings.map((v, i) => (
             <p className="warn" key={i}>
               {typeof v === "string" ? explain(v) : JSON.stringify(v)}
@@ -248,6 +253,30 @@ function Validation({
                     ? " · Branches detected. Check narrow junctions."
                     : ""}
                 </small>
+              )}
+              {region.partition?.verified && (
+                <details>
+                  <summary>
+                    {region.partition.cells.length} pieces checked together
+                  </summary>
+                  {region.partition.cells.map((x) => (
+                    <p key={x.id}>
+                      {x.id} · {x.candidate} candidate · {x.area.toFixed(2)} mm²
+                    </p>
+                  ))}
+                </details>
+              )}
+              {region.tip && (
+                <p>
+                  {region.tip.below_minimum_mm2.toFixed(2)} mm² below minimum
+                  width
+                </p>
+              )}
+              {region.coverage != null && (
+                <p>
+                  Modeled area {(100 * region.coverage).toFixed(2)}% ·{" "}
+                  {region.residual?.toFixed(3)} mm² uncovered
+                </p>
               )}
               {region.issues.map((issue, k) => (
                 <p key={k}>{issue.message}</p>

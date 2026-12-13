@@ -1,0 +1,338 @@
+[
+  {
+    "id": "Anchor",
+    "path": "Anchor.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Anchor",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "0db6a4faa6c253770b6dbfaf080f198d808b3a6b70b3446bead9ece100139f50"
+  },
+  {
+    "id": "Award",
+    "path": "Award.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Award",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "a8b661a3e6c324bb0ac244d3777cc1f151da4b89679ea46cb4aaa8406b911f00"
+  },
+  {
+    "id": "Bell",
+    "path": "Bell.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Bell",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "db238313b7f2dd0d9f77ca6e7789a33e93a875b959ed65b95fd0bdb4ee80e2a8"
+  },
+  {
+    "id": "BookOpen",
+    "path": "BookOpen.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, BookOpen",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "d647be6d5c00e35fc9d497e769dc1c280db83196cd7250d0d394e5433597ac26"
+  },
+  {
+    "id": "Bird",
+    "path": "Bird.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Bird",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "de4f1f73b8cb88479c1189d51b137d7db0256426ae7642b23601cf2dcbe26991"
+  },
+  {
+    "id": "Cloud",
+    "path": "Cloud.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Cloud",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "a15f76cd9cfa5e3aece3600645afad02a20a0bc32594c6ddc008210062fa920e"
+  },
+  {
+    "id": "Crown",
+    "path": "Crown.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Crown",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "587cdf8998ca202491b78332bdfb1ac437994b62e091ee73f6cedec8b1793ff7"
+  },
+  {
+    "id": "Diamond",
+    "path": "Diamond.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Diamond",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "9a926bbe76c190beac5665193db12fb15c6e301bee7146c1f145e5400ed25594"
+  },
+  {
+    "id": "Eye",
+    "path": "Eye.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Eye",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "939bfa204a8e3b3d883aa0d118119c7ac8c2fc460be1e07020e4c76567b87e51"
+  },
+  {
+    "id": "Feather",
+    "path": "Feather.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Feather",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "1d15e363fef3aa2262ae9b7e341c0396ba6f440d5f96911ac96d4939f10f7c32"
+  },
+  {
+    "id": "Fish",
+    "path": "Fish.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Fish",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "9bc7f721c27a1c3d506b73a414a298fec0f59ad9fa307accef252b8653eeb5c4"
+  },
+  {
+    "id": "Flame",
+    "path": "Flame.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Flame",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "2612757b35d822a5b5288ddb8bc192ed7ea0aa2a1e919db59d5a2d8446c8c472"
+  },
+  {
+    "id": "Flower",
+    "path": "Flower.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Flower",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "14460c4447fd53f3cd3b5660c81d7ad7194c9d0d41de514b21275975b21c8bd4"
+  },
+  {
+    "id": "Heart",
+    "path": "Heart.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Heart",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "79dbac141847d0a32576df91c1a54c1135726ed15aac027d12f1b807a45b70b9"
+  },
+  {
+    "id": "Key",
+    "path": "Key.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Key",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "3bc1d222cc5684e790e2e080cde5e5db283713f0b236d78416dc9397ffb05dcd"
+  },
+  {
+    "id": "Leaf",
+    "path": "Leaf.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Leaf",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "0ddef10d0f889064935d71820396474d714cbf71ad63e1886f501775c6fa7546"
+  },
+  {
+    "id": "Moon",
+    "path": "Moon.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Moon",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "b6ed30c830084444c97a5b867f05f6e0332f31b973398fbd2d67db45c3dc7cd1"
+  },
+  {
+    "id": "Music",
+    "path": "Music.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Music",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "06f1b66a7bc8d5700007f1b7efc124c236a9e43b991440aa98f4ebaa173d9980"
+  },
+  {
+    "id": "Rocket",
+    "path": "Rocket.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Rocket",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "67d534cdca153999f444c8ff50f4768bb6225fdb2f7318b700325ee3ea0233e7"
+  },
+  {
+    "id": "Scissors",
+    "path": "Scissors.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Scissors",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "03a1fd1ab099d11688dd8b6e04171675e9fe67a31a5cbab96bef472b0923fe09"
+  },
+  {
+    "id": "Snowflake",
+    "path": "Snowflake.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Snowflake",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "7ffcceb635fcc3daa7e02ae8cfcb712cae45f6bf5aeaca6d3e71b90d65c64319"
+  },
+  {
+    "id": "Sun",
+    "path": "Sun.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Sun",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "5661c227ab7f3196d8d3fe8ff9abbcee59ae9398ecc913f1d6ac58b44714d374"
+  },
+  {
+    "id": "TreePine",
+    "path": "TreePine.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, TreePine",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "b9e8f8e4b495ff8b481a4861371c8bbd6e50a45e7b6d6cdcbeada591b16055f3"
+  },
+  {
+    "id": "Umbrella",
+    "path": "Umbrella.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Umbrella",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "499344434792583e213249e0dd8c83f63992d12cac53cf3bbb78e175fd2cf151"
+  }
+]

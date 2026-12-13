@@ -10,3 +10,7 @@ Strict export rejects required trims and STOP. Optional three-jump behavior is e
 ## Phase 12.2
 
 See [Strict machine-grid planning](MACHINE_GRID_PLANNING.md) and [the release audit](PHASE12_2_AUDIT.md). Engine 0.5.0 adds strict grid candidates and traceable diagnostics. Create a new design version to reprocess older artwork. Existing authorization, attempt fencing and physical review requirements remain in force. Training and staging acceptance are pending.
+
+## Phase 12.3
+
+See [grid planning](ADVANCED_MACHINE_GRID_PLANNING.md). Generic strict DST remains the sole ordinary profile. Experimental three-jump files are isolated operator controls.

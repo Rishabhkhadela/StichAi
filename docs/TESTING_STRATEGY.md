@@ -78,3 +78,7 @@ The active browser runner writes outputs/phase12.1. Run the real full stack firs
 ## Phase 12.2
 
 See [Evaluation protocol](CONVERSION_EVALUATION.md) and [the release audit](PHASE12_2_AUDIT.md). Engine 0.5.0 adds strict grid candidates and traceable diagnostics. Create a new design version to reprocess older artwork. Existing authorization, attempt fencing and physical review requirements remain in force. Training and staging acceptance are pending.
+
+## Phase 12.3
+
+See [the audit](PHASE12_3_AUDIT.md) for tests and frozen evaluation commands. Use a new, empty local application root for scripts/local_browser123.py. Run hosted tests only against disposable migrated PostgreSQL and Redis.

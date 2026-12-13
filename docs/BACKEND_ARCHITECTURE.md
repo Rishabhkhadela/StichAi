@@ -10,3 +10,7 @@ Operationally separate the HTTP and CPU processes. Use the infrastructure guide 
 ## Phase 12.2
 
 See [Alpha-aware preprocessing](ADAPTIVE_PREPROCESSING.md) and [the release audit](PHASE12_2_AUDIT.md). Engine 0.5.0 adds strict grid candidates and traceable diagnostics. Create a new design version to reprocess older artwork. Existing authorization, attempt fencing and physical review requirements remain in force. Training and staging acceptance are pending.
+
+## Phase 12.3
+
+The [standalone adapter](STANDALONE_ARCHITECTURE.md) has no production identity path. Its service and data directory remain separate from the hosted application.

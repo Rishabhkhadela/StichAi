@@ -128,3 +128,7 @@ Local hardening and recovery evidence are recorded in PHASE12_1_AUDIT.md. Open w
 ## Phase 12.2
 
 See [Training remains on hold](PHASE13_DATASET_READINESS.md) and [the release audit](PHASE12_2_AUDIT.md). Engine 0.5.0 adds strict grid candidates and traceable diagnostics. Create a new design version to reprocess older artwork. Existing authorization, attempt fencing and physical review requirements remain in force. Training and staging acceptance are pending.
+
+## Phase 12.3
+
+Completed local conversion, persisted versions, parity tests, branch fill, closed-grid validation and frozen evaluation. Open work includes the 34/84 target, heterogeneous subregion emission, redraw cost, Windows and operator checks.

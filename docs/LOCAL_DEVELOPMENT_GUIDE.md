@@ -77,3 +77,7 @@ For lighter routine use, stop the development server and run npm run build once 
 ## Phase 12.1
 
 Use WINDOWS_SETUP_GUIDE.md and LOW_RESOURCE_DEVELOPMENT.md for the new default laptop profile. The current backend requires Pillow 13 and a patched PyJWT. From a new Python 3.12 environment use python -m pip install -r services/api/runtime.lock ./services/api ./packages/embroidery-engine ./packages/shared-schemas pytest psutil. See ENVIRONMENT_CONFIGURATION.md.
+
+## Phase 12.3
+
+The [single-user setup](DOCKER_FREE_SETUP.md) runs without hosted services. Use a fresh workspace for this option.

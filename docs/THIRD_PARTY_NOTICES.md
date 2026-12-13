@@ -34,3 +34,7 @@ The npm lockfile records resolved versions and license declarations. Next.js, Re
 ## Phase 12.1
 
 The evaluation pack redistributes raster derivatives from Lucide 0.577.0 under the complete ISC and MIT notices in datasets/evaluation/LUCIDE-LICENSE.txt. The new runtime lock uses Pillow 13.0.0 and PyJWT 2.15.0. pip-audit, detect-secrets, tree-sitter, jsonschema and CairoSVG are verification or preparation tools outside the deployed application.
+
+## Phase 12.3
+
+The local shell builds with the existing TypeScript compiler under Apache 2.0. The Windows CLI dependency Colorama 0.4.6 uses BSD-3-Clause. The 24 Lucide 0.577.0 raster derivatives retain the ISC and MIT notices in datasets/phase12_3/LUCIDE-LICENSE.txt. The setup downloads third-party packages separately.

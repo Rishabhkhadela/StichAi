@@ -52,3 +52,7 @@ Use PHASE13_READINESS.md for the hold decision. Collect independent reference da
 ## Phase 12.2
 
 See [Training remains on hold](PHASE13_DATASET_READINESS.md) and [the release audit](PHASE12_2_AUDIT.md). Engine 0.5.0 adds strict grid candidates and traceable diagnostics. Create a new design version to reprocess older artwork. Existing authorization, attempt fencing and physical review requirements remain in force. Training and staging acceptance are pending.
+
+## Phase 12.3
+
+Keep Phase 13 on hold. Complete topology-safe segmentation, closed outlines, diverse permissioned references and real sew-outs first. See [readiness](PHASE13_READINESS.md).

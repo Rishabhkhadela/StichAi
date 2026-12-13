@@ -72,7 +72,7 @@ def test_new_plan_and_decoded_overlay(name):
     r, f = process(artwork(name), cfg, Settings())
     assert r["machine"] == "EXPORTED"
     doc = verify(parse(f["design.stai"]))
-    assert doc["engine_version"] == "0.5.0"
+    assert doc["engine_version"] == "0.6.0"
     assert compile_planned(doc, Profile())[0] == f["design.dst"]
     if name == "arc":
         assert any(
@@ -94,8 +94,12 @@ def test_new_plan_and_decoded_overlay(name):
 @pytest.mark.parametrize("name", ["pointed", "lettering", "multi", "islands", "hole"])
 def test_no_forced_exports(name):
     r, f = process(artwork(name), Design(), Settings())
-    assert "design.dst" not in f
-    if name in ("multi", "islands", "hole"):
+    if name in ("lettering", "hole"):
+        assert decode(f["design.dst"])["rows"][-1][0] == "END"
+        assert not r["diagnostics"]["trims"]
+    else:
+        assert "design.dst" not in f
+    if name in ("multi", "islands"):
         assert "trim" in r["reason"]
     if name == "lettering":
         assert r["regions"][0]["features"]["branches"] > 0

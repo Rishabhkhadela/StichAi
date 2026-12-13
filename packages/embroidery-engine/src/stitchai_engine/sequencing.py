@@ -41,7 +41,7 @@ class SequencingConfig:
     def __post_init__(self):
         if not all(isinstance(k, str) for k in self.trim_before):
             raise PlanError("invalid explicit trim path")
-        if self.search not in ("greedy", "bounded"):
+        if self.search not in ("greedy", "bounded", "orientation-1"):
             raise PlanError("unknown optimizer")
         if self.trim_policy not in ("conservative", "distance", "explicit-only"):
             raise PlanError("unknown trim policy")
@@ -583,6 +583,69 @@ def emit(nodes, order, cfg):
     return stream, decisions, warnings
 
 
+def optimize_entries(nodes, order, cfg):
+    """Viterbi over allowed endpoint directions. Keep order, dependencies and cuts."""
+    states = [(0.0, (), None, (0.0, 0.0))]
+    for key, prior in order:
+        n = nodes[key]
+        frontier = []
+        for rev in [False, True] if n.reversible else [prior]:
+            pts = oriented(n, rev)
+
+            def score(state):
+                old, _, prev, end = state
+                t = transition(prev, n, end, pts[0], cfg)
+                return (
+                    old
+                    + t["distance"]
+                    * (
+                        cfg.travel_weight
+                        if t["kind"] in ("jump", "stationary")
+                        else cfg.stitched_weight
+                    )
+                    + cfg.trim_weight * t["trim"]
+                    + cfg.color_weight * t["color_change"]
+                )
+
+            best = min(states, key=score)
+            frontier.append((score(best), best[1] + ((key, rev),), n, pts[-1]))
+        states = frontier
+    return list(min(states, key=lambda item: item[0])[1])
+
+
+def around_counter(nodes):
+    """Walk bottom rows, one side, top rows and return on the other side."""
+    from itertools import groupby
+
+    if len({n.region for n in nodes.values()}) != 1 or not all(
+        n.reversible
+        and n.strategy == "tatami"
+        and abs(n.points[0][1] - n.points[-1][1]) < 1e-8
+        for n in nodes.values()
+    ):
+        return
+    key = lambda n: round(n.points[0][1], 7)
+    rows = [
+        sorted(group, key=lambda n: min(n.points[0][0], n.points[-1][0]))
+        for _, group in groupby(sorted(nodes.values(), key=key), key)
+    ]
+    split = [i for i, r in enumerate(rows) if len(r) == 2]
+    if (
+        not split
+        or split != list(range(min(split), max(split) + 1))
+        or any(len(r) > 2 for r in rows)
+    ):
+        return
+    for side in [0, 1]:
+        path = (
+            [r[0] for r in rows[: min(split)]]
+            + [rows[i][side] for i in split]
+            + [r[0] for r in rows[max(split) + 1 :]]
+            + [rows[i][1 - side] for i in reversed(split)]
+        )
+        yield [(n.id, False) for n in path]
+
+
 def sequence(plans, cfg=SequencingConfig(), constraints=None):
     from .sequencing_validation import replay
 
@@ -619,7 +682,7 @@ def sequence(plans, cfg=SequencingConfig(), constraints=None):
                 variants.append(evaluate(order))
                 # A bounded adjacent-swap pass on small jobs uses the actual replay objective.
                 if (
-                    cfg.search == "bounded"
+                    cfg.search in ("bounded", "orientation-1")
                     and len(order) <= 8
                     and len(variants[-1]["commands"]) <= 1000
                     and not groups
@@ -637,6 +700,22 @@ def sequence(plans, cfg=SequencingConfig(), constraints=None):
                         ):
                             variants[-1] = candidate
                             order = trial
+                if (
+                    cfg.search == "orientation-1"
+                    and 1 < len(nodes) <= 128
+                    and len(variants[0]["commands"]) <= 4000
+                    and not groups
+                ):
+                    trials = [variants[0]["order"], order]
+                    if not edges:
+                        trials.extend(around_counter(nodes))
+                    for trial in trials:
+                        candidate = evaluate(optimize_entries(nodes, trial, cfg))
+                        if (
+                            not candidate["validation"]["errors"]
+                            and not candidate["warnings"]
+                        ):
+                            variants.append(candidate)
             except PlanError as exc:
                 if str(exc) != "command limit":
                     raise

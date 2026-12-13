@@ -175,3 +175,35 @@ it("explains grid diagnostics and distinguishes the two rasters", () => {
     "blob:original",
   );
 });
+
+it("keeps all three ordered thread passes and releases seek state", () => {
+  const stroke = vi.fn(),
+    beginPath = vi.fn();
+  const canvas = {
+    width: 300,
+    height: 200,
+    getContext: () => ({
+      clearRect: vi.fn(),
+      beginPath,
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      stroke,
+    }),
+  } as unknown as HTMLCanvasElement;
+  const sim = new Playback(canvas, scene, {
+    ...opts,
+    top: true,
+    under: true,
+    mode: "Thread",
+  });
+  sim.seek(scene.events.length);
+  expect(stroke).toHaveBeenCalledTimes(
+    3 * scene.events.filter((e) => e.op === "STITCH").length,
+  );
+  expect(beginPath).toHaveBeenCalledTimes(
+    2 * scene.events.filter((e) => e.op === "STITCH").length,
+  );
+  sim.dispose();
+  expect(sim.grid.size).toBe(0);
+  expect(sim.prefix.byteLength).toBe(0);
+});

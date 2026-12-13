@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>StitchAI Studio · Local</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header>
+      <b><i>✳</i> StitchAI Studio</b><span>Local workspace</span
+      ><button id="new">+ New project</button>
+    </header>
+    <main>
+      <aside>
+        <h2>Project history</h2>
+        <p id="empty">Your versions stay on this computer.</p>
+        <div id="list"></div>
+      </aside>
+      <section>
+        <h1 id="heading">New design</h1>
+        <p id="message" role="status">Choose a PNG or JPEG to get started.</p>
+        <div id="actions"></div>
+        <div class="board">
+          <canvas
+            width="960"
+            height="680"
+            id="canvas"
+            aria-label="Chronological stitch simulation"
+          ></canvas>
+          <div id="placeholder">Artwork preview</div>
+        </div>
+        <div id="player" hidden>
+          <div class="row">
+            <button id="play">Play</button
+            ><input
+              type="range"
+              aria-label="Timeline"
+              value="0"
+              min="0"
+              id="seek"
+            /><output id="count"></output>
+          </div>
+          <div id="colors"></div>
+        </div>
+        <div id="images"></div>
+        <div id="palettes"></div>
+        <div id="downloads"></div>
+        <div id="details"></div>
+        <p>
+          Digital checks only. Machine and material performance remain
+          unverified.
+        </p>
+      </section>
+      <form id="form">
+        <h2>Design settings</h2>
+        <label
+          >Project name<input id="name" required maxlength="90" value="My logo"
+        /></label>
+        <label
+          >Logo artwork<input
+            type="file"
+            id="upload"
+            accept="image/png,image/jpeg"
+        /></label>
+        <div class="row">
+          <label
+            >Width · mm<input
+              name="width_mm"
+              type="number"
+              min="1"
+              max="300"
+              value="30"
+              step="any"
+              required /></label
+          ><label
+            >Colors · max<input
+              name="max_colors"
+              type="number"
+              min="1"
+              max="16"
+              value="8"
+              required
+          /></label>
+        </div>
+        <div class="row">
+          <label
+            >Hoop W · mm<input
+              name="hoop_width"
+              type="number"
+              min="1"
+              max="500"
+              value="100"
+              required /></label
+          ><label
+            >Hoop H · mm<input
+              name="hoop_height"
+              type="number"
+              min="1"
+              max="500"
+              value="100"
+              required
+          /></label>
+        </div>
+        <label
+          >Strategy<select name="strategy">
+            <option value="auto">Automatic</option>
+            <option>running</option>
+            <option>satin</option>
+            <option>tatami</option>
+          </select></label
+        >
+        <label
+          >Fabric preview<select name="fabric">
+            <option>linen</option>
+            <option>denim</option>
+            <option>plain</option>
+            <option>dark</option>
+          </select></label
+        >
+        <label
+          >Foundation<select name="underlays">
+            <option>NONE</option>
+            <option>CENTER_WALK</option>
+            <option>EDGE_WALK</option>
+            <option>ZIGZAG</option>
+            <option>TATAMI</option>
+          </select></label
+        >
+        <div class="row">
+          <label
+            >Satin pitch · mm<input
+              type="number"
+              name="satin_spacing"
+              value="0.4"
+              min=".3"
+              max=".8"
+              step=".01"
+              required /></label
+          ><label
+            >Run · mm<input
+              type="number"
+              name="running_length"
+              value="2.5"
+              min=".5"
+              max="4"
+              step=".1"
+              required
+          /></label>
+        </div>
+        <div class="row">
+          <label
+            >Fill angle · °<input
+              name="tatami_angle"
+              type="number"
+              value="0"
+              min="0"
+              max="179"
+              required /></label
+          ><label
+            >Preview · px<select name="size">
+              <option>256</option>
+              <option>384</option>
+              <option>512</option>
+            </select></label
+          >
+        </div>
+        <button class="primary" id="submit">Convert logo</button>
+        <p>
+          Each conversion saves a new version. Previous results keep their
+          original settings.
+        </p>
+      </form>
+    </main>
+    <script type="module" src="/studio.js"></script>
+  </body>
+</html>

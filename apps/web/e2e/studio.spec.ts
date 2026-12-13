@@ -3,7 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { writeFileSync, renameSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 const root = process.env.STITCHAI_ROOT!,
-  out = "../../outputs/phase12.1/";
+  out = process.env.STITCHAI_EVIDENCE || "../../outputs/phase12.1/";
 const dump = (n: string, data: unknown) =>
   writeFileSync(out + n + ".json", JSON.stringify(data, null, 2));
 const btn = (p: Page, name: string) =>
@@ -51,7 +51,7 @@ async function make(
   await click(p, "Continue");
   await p
     .getByLabel("Design width")
-    .fill(hero ? "48" : fixture === "rounded" ? "29" : "30");
+    .fill(hero ? "48" : fixture === "rounded" ? "26" : "30");
   if (hero && name === "Summit Club") await shot(p, "design-configuration");
   await click(p, "Continue");
   if (hero) await p.getByLabel("Strategy").selectOption("tatami");
@@ -353,7 +353,7 @@ assert decode(data)['rows'][-1][0]=='END' and compile_export(doc,Profile())[0]==
     await click(p, "Dashboard");
     for (const [key, n, fixture, reason] of [
       ["C", "review-design", "corridor", "Review"],
-      ["D", "unsupported-design", "lettering", "Unsupported"],
+      ["D", "unsupported-design", "pointed", "Unsupported"],
       ["F", "hoop-overflow", "single", "hoop"],
       ["G", "quantization-rejection", "rounded", "Rounding"],
     ]) {

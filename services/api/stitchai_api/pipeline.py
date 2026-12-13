@@ -11,6 +11,7 @@ from time import perf_counter
 
 from PIL import Image
 from shapely.geometry import MultiPolygon, Polygon
+from stitchai_engine.decomposition import column, cuts, partition, taper
 from stitchai_engine.grid_planning import capability, compile_planned
 from stitchai_engine.image import load_image
 from stitchai_engine.layered import plan, profile
@@ -221,6 +222,27 @@ def _process(data, c, s, stage, export):
         graphs.append((graph, widths))
         f = features(g, graph, widths)
         reference = kind
+        partition_info = None
+        if (f["branches"] or f["holes"] or kind == "unsupported") and len(
+            v.regions
+        ) <= 16:
+            partition_info = partition(g, r.source_region_id, r.color_id)
+            if (
+                c.strategy == "auto"
+                and kind == "unsupported"
+                and partition_info["verified"]
+                and 1 < len(partition_info["cells"]) <= 12
+                and f["branches"]
+                and not f["holes"]
+                and all(
+                    cell["candidate"] != "review" for cell in partition_info["cells"]
+                )
+                and g.area >= 25
+            ):
+                kind, why = (
+                    "tatami",
+                    "Verified branch partition. Cover the shared junction once with oriented fill.",
+                )
         if (
             c.strategy == "auto"
             and kind in ("unsupported", "tatami")
@@ -244,6 +266,11 @@ def _process(data, c, s, stage, export):
                 features=f,
                 simplification=comparison,
                 reference=reference,
+                partition=partition_info,
+                tip=taper(g) if kind == "satin" else None,
+                skeleton=dict(nodes=graph.nodes_mm, edges=graph.edges)
+                if graph and len(graph.nodes_mm) <= 512
+                else None,
             )
         )
     tick("generating_stitches_underlay_compensation", canonical(choices))
@@ -266,6 +293,56 @@ def _process(data, c, s, stage, export):
             satin, choice["candidates"] = select_satin(
                 satin, g, graph, r.source_region_id, r.color_id
             )
+            if (
+                c.strategy == "auto"
+                and c.optimized
+                and not c.compensation_mm
+                and c.underlays == ["NONE"]
+                and not choice["tip"]
+                and not choice["features"]["branches"]
+                and len(v.regions) == 1
+            ):
+                # Retain the continuous plan if strict rounding or normal DP works.
+                feasible = False
+                if satin.status == "supported":
+                    from shapely.geometry import Point
+                    from stitchai_engine.grid_planning import neighbors
+
+                    guard = g.buffer(1e-8)
+                    feasible = all(
+                        any(
+                            guard.covers(Point(x / 10, y / 10))
+                            for (x, y), _ in neighbors(
+                                pt.as_tuple(),
+                                Profile(width=c.hoop_width, height=c.hoop_height),
+                            )
+                        )
+                        for pt in satin.stitch_paths[0].needle_positions
+                    )
+                if not feasible:
+                    alt = column(g, r.source_region_id, r.color_id, satin.config)
+                    if alt:
+                        accepted = alt.status == "supported" and alt.validation.passed
+                        if accepted:
+                            satin = alt
+                            for entry in choice["candidates"]:
+                                entry["selected"] = False
+                            choice["reason"] += (
+                                ". Selected an inward grid-aware station plan."
+                            )
+                        choice["candidates"].append(
+                            dict(
+                                candidate="slab-grid-1",
+                                eligible=accepted,
+                                selected=accepted,
+                                status=alt.status,
+                                coverage=alt.coverage_assessments[
+                                    0
+                                ].geometric_area_coverage_ratio,
+                                errors=alt.validation.errors,
+                                warnings=alt.validation.warnings,
+                            )
+                        )
             if satin.status != "supported":
                 choice["reason"] += (
                     ". Check terminal width, curvature and coverage before reprocessing."
@@ -288,6 +365,13 @@ def _process(data, c, s, stage, export):
             g,
             kind,
             outline_inset=inset,
+            junction=bool(
+                choice["partition"]
+                and choice["partition"]["verified"]
+                and choice["features"]["branches"]
+                and not choice["features"]["holes"]
+                and c.optimized
+            ),
             cfg=profile(
                 length=c.running_length,
                 left=c.compensation_mm,
@@ -312,6 +396,20 @@ def _process(data, c, s, stage, export):
             p["issues"].append(
                 dict(code="fragment", message="possible compression artifact")
             )
+        cov = p.get("coverage", {}).get("top") or {}
+        choice["coverage"] = cov.get(
+            "area_ratio", cov.get("geometric_area_coverage_ratio")
+        )
+        choice["residual"] = cov.get(
+            "uncovered_area_mm2", cov.get("uncovered_polygon_area_mm2")
+        )
+        if choice["partition"]:
+            choice["partition"]["production_strategy"] = kind
+            choice["partition"]["path_split"] = (
+                len(p["layers"][-1]["paths"]) > len(p["original_paths"])
+                if p["layers"]
+                else False
+            )
         choice.update(status=p["status"], issues=p["issues"])
         plans.append(p)
         limit(
@@ -331,6 +429,7 @@ def _process(data, c, s, stage, export):
             optimized=c.optimized,
             max_commands=s.events,
             routed=True,
+            search="orientation-1",
             hidden="NONE" not in c.underlays,
         ),
         threads=colors,
@@ -414,7 +513,9 @@ def _process(data, c, s, stage, export):
             grid=grid,
             adjustments=sum(bool(x.get("adjusted")) for x in steps),
             profile="generic-dst-1",
-            algorithm="planning-1",
+            algorithm="slabs-1 / orientation-1 / grid-2",
+            trims=cuts(doc),
+            palette=colors,
         ),
         engine=ENGINE,
         source=digest(data),

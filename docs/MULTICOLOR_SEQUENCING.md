@@ -1,0 +1,7 @@
+# Entry orientation and cuts
+
+The orientation-1 setting enables a bounded pass over baseline and greedy orders. For at most 128 paths and 4,000 commands without locked groups, dynamic programming considers each legally reversible endpoint. It accounts for travel length, thread changes and trims. Candidate orders are checked by the original independent replay, with full source, dependency, layer, density and visibility rules. Existing explicit orders such as red, blue, red remain authoritative.
+
+An additional trial for single-region reversible horizontal tatami uses a contiguous band of two-interval rows. It visits the lower rows, moves along one side, visits the upper rows and returns along the other side. Both directions are tested only without dependency edges. It preserves split intervals and never connects through the counter. The original hole retained 369 stitches and fell from four cuts to zero. This is a geometric result. No physical concealment has been confirmed.
+
+The 15 original trim-first cases declined from 80 to 70 cuts. One case, multicolor-3, rose from one to two cuts because jump travel fell from 52 to 46.217 mm and the weighted objective fell from 86 to 84.217. The objective is not a minimum-cut guarantee. Strict mode rejects either outcome. See required_trim_report.json for every cut, including position, destination, distance, guard, possible hole crossing and layer. The 12 remaining grid-first cases also have mandatory cuts. Hidden routing cannot be assumed without the required underlay and future coverage.

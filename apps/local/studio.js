@@ -1,0 +1,405 @@
+import { Playback } from "./playback.js";
+const el = (id) => document.getElementById(id),
+  canvas = el("canvas"),
+  form = el("form"),
+  seek = el("seek");
+if (location.hash) {
+  sessionStorage.studio = location.hash.slice(1);
+  history.replaceState(null, "", "/");
+}
+let current = null,
+  sim,
+  frame,
+  urls = [],
+  revision = 0,
+  signature = "",
+  busy = false;
+const say = (v) => (el("message").textContent = v);
+async function api(path, opts = {}) {
+  const res = await fetch("/api/jobs" + path, {
+    ...opts,
+    headers: {
+      ...opts.headers,
+      Authorization: "Bearer " + sessionStorage.studio,
+    },
+  });
+  if (!res.ok)
+    throw Error(
+      res.status === 401
+        ? "Open Studio again with the local launcher."
+        : (await res.json().catch(() => ({}))).detail ||
+            "Request failed " + res.status,
+    );
+  return res;
+}
+function add(parent, tag, text) {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  el(parent)?.append(node);
+  return node;
+}
+function button(parent, title, fn) {
+  const b = add(parent, "button", title);
+  b.type = "button";
+  b.onclick = async () => {
+    b.disabled = true;
+    try {
+      await fn();
+    } catch (e) {
+      say(e.message);
+    } finally {
+      b.disabled = false;
+    }
+  };
+  return b;
+}
+function pause() {
+  cancelAnimationFrame(frame);
+  frame = null;
+  el("play").textContent = "Play";
+}
+function clear() {
+  ++revision;
+  el("palettes").replaceChildren();
+  el("placeholder").textContent = "Artwork preview";
+  pause();
+  sim?.dispose();
+  sim = null;
+  canvas.getContext("2d").clearRect(0, 0, 960, 680);
+  for (const id of ["actions", "images", "colors", "details", "downloads"])
+    el(id).replaceChildren();
+  urls.forEach((u) => URL.revokeObjectURL(u));
+  urls = [];
+  el("player").hidden = true;
+  el("placeholder").hidden = false;
+}
+function paint(n) {
+  if (!sim) return;
+  sim.seek(n);
+  seek.value = n;
+  el("count").textContent = n + " / " + seek.max;
+}
+seek.oninput = () => {
+  pause();
+  paint(+seek.value);
+};
+el("play").onclick = () => {
+  if (frame) return pause();
+  if (seek.value === seek.max) paint(0);
+  el("play").textContent = "Pause";
+  const advance = () => {
+    if (!sim) return;
+    paint(
+      Math.min(
+        +seek.max,
+        +seek.value + Math.max(1, Math.ceil(+seek.max / 600)),
+      ),
+    );
+    if (seek.value !== seek.max) frame = requestAnimationFrame(advance);
+    else pause();
+  };
+  advance();
+};
+function showConfig(j) {
+  const cfg = JSON.parse(j.config);
+  for (const f of form.elements) if (f.name) f.value = cfg[f.name];
+  el("name").value = j.name;
+  el("name").readOnly = true;
+  el("upload").value = "";
+  el("submit").textContent = "Convert new version";
+}
+async function openJob(j, select = true) {
+  clear();
+  const seq = revision;
+  current = j;
+  if (select) showConfig(j);
+  el("heading").textContent = j.name + " · " + j.id.slice(0, 6);
+  say(j.status + " · " + j.stage.replaceAll("_", " "));
+  const base = "/" + j.id + "/";
+  for (const [states, action] of [
+    [["queued", "running"], "cancel"],
+    [["cancelled", "failed"], "retry"],
+  ]) {
+    if (states.includes(j.status))
+      button("actions", action === "retry" ? "Retry" : "Cancel", async () => {
+        const row = await (await api(base + action, { method: "POST" })).json();
+        if (current?.id === j.id) await openJob(row);
+        signature = "";
+        await refresh();
+      });
+  }
+  if (["failed", "done"].includes(j.status)) {
+    button("actions", "Compare palettes", async () => {
+      const palettes = await (await api(base + "palettes")).json();
+      if (seq !== revision) return;
+      el("palettes").replaceChildren();
+      add(
+        "palettes",
+        "p",
+        "These previews can merge small details or counters. Compare the source before choosing a new color limit.",
+      );
+      for (const item of palettes) {
+        const img = document.createElement("img");
+        img.alt = item.max_colors + " color limit";
+        img.src = URL.createObjectURL(
+          new Blob(
+            [Uint8Array.from(atob(item.preview), (c) => c.charCodeAt(0))],
+            { type: "image/png" },
+          ),
+        );
+        urls.push(img.src);
+        el("palettes").append(img);
+        add(
+          "palettes",
+          "p",
+          item.colors +
+            " colors · " +
+            item.regions +
+            " regions · mean color difference ΔE " +
+            item.mean_delta_e.toFixed(1),
+        );
+        button("palettes", "Set limit to " + item.max_colors, async () => {
+          form.elements.namedItem("max_colors").value = item.max_colors;
+          say("Color limit changed. Convert a new version to check it.");
+        });
+      }
+    });
+  }
+  if (!j.result) {
+    if (j.status === "failed") {
+      const response = await api(base + "source");
+      const data = await response.arrayBuffer();
+      if (seq !== revision) return;
+      const im = document.createElement("img");
+      im.alt = "Source";
+      im.src = URL.createObjectURL(
+        new Blob([data], {
+          type: new Uint8Array(data)[0] === 137 ? "image/png" : "image/jpeg",
+        }),
+      );
+      urls.push(im.src);
+      el("images").append(im);
+      el("placeholder").textContent = "No stitches were published";
+    }
+    return;
+  }
+  const result = JSON.parse(j.result);
+  const get = async (n) => (await api(base + n)).json();
+  const [r, s] = await Promise.all([
+    get("validation.json"),
+    get("simulation_scene.json"),
+  ]);
+  if (seq !== revision) return;
+  say(
+    r.quality +
+      " · Strict DST " +
+      r.machine +
+      " · " +
+      r.stitches +
+      " stitches · " +
+      result.seconds.toFixed(2) +
+      " s" +
+      (r.reason ? " · " + r.reason : ""),
+  );
+  el("placeholder").hidden = true;
+  el("player").hidden = false;
+  sim = new Playback(canvas, s, {
+    top: true,
+    under: true,
+    coverage: false,
+    mode: "Thread",
+    jumps: false,
+  });
+  seek.max = s.events.length;
+  paint(s.events.length);
+  el("play").disabled = !s.events.length;
+  for (const b of s.blocks) {
+    const t = add("colors", "span", b.stitches + " stitches");
+    const chip = document.createElement("canvas");
+    chip.width = chip.height = 14;
+    const c = chip.getContext("2d");
+    c.fillStyle = "rgb(" + (b.rgb || [100, 100, 100]).join(",") + ")";
+    c.fillRect(0, 0, 14, 14);
+    chip.title = c.fillStyle;
+    t.prepend(chip);
+  }
+  for (const name of [
+    "design.stai",
+    "design.dst",
+    "thread_chart.csv",
+    "validation.json",
+  ])
+    if (result.files[name])
+      button("downloads", name, async () => {
+        const a = document.createElement("a");
+        a.download = j.id.slice(0, 8) + "-" + name;
+        a.href = URL.createObjectURL(await (await api(base + name)).blob());
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+      });
+  const d = r.diagnostics;
+  add(
+    "details",
+    "p",
+    d.preprocessing +
+      " · " +
+      d.grid +
+      " · " +
+      d.adjustments +
+      " adjusted points · " +
+      (d.trims?.length ?? 0) +
+      " cuts",
+  );
+  for (const t of d.trims || [])
+    add(
+      "details",
+      "p",
+      "Cut at " +
+        t.at.map((v) => v.toFixed(2)).join(", ") +
+        " mm · " +
+        t.reason,
+    );
+  for (const [i, q] of r.regions.entries()) {
+    const a = add("details", "details", "");
+    a.open = i === 0;
+    const summary = document.createElement("summary");
+    summary.textContent =
+      "Region " + (i + 1) + " · " + q.strategy + " · " + q.status;
+    a.append(summary);
+    for (const msg of [
+      q.reason,
+      (q.features?.holes || 0) + " protected holes",
+      ...q.issues.map((x) => x.message),
+      ...(q.partition?.cells || []).map(
+        (x) =>
+          x.id +
+          " · " +
+          x.candidate +
+          " candidate · " +
+          x.area.toFixed(2) +
+          " mm²",
+      ),
+      q.coverage != null
+        ? "Modeled coverage " +
+          (100 * q.coverage).toFixed(2) +
+          "% · residual " +
+          q.residual.toFixed(3) +
+          " mm²"
+        : "Coverage unavailable",
+    ]) {
+      let p = document.createElement("p");
+      p.textContent = msg;
+      a.append(p);
+    }
+  }
+  await Promise.all(
+    ["normalized", "processed", "segmented", "technical", "realistic"].map(
+      async (name) => {
+        const f = add("images", "figure", ""),
+          im = document.createElement("img");
+        im.alt = name;
+        f.append(
+          im,
+          document.createTextNode(name === "normalized" ? "Source" : name),
+        );
+        const b = await (await api(base + name + ".png")).arrayBuffer();
+        if (seq !== revision) return;
+        im.src = URL.createObjectURL(new Blob([b], { type: "image/png" }));
+        urls.push(im.src);
+      },
+    ),
+  );
+}
+async function refresh() {
+  const rows = await (await api("")).json(),
+    key = JSON.stringify(rows.map((j) => [j.id, j.status, j.stage]));
+  if (key === signature) return;
+  signature = key;
+  el("empty").hidden = !!rows.length;
+  el("list").replaceChildren();
+  for (const j of rows) {
+    const b = button("list", j.name + " · " + j.id.slice(0, 6), () =>
+      openJob(j),
+    );
+    b.append(document.createElement("br"));
+    const t = document.createElement("small");
+    t.textContent =
+      j.status + " · " + new Date(j.created * 1000).toLocaleString();
+    b.append(t);
+  }
+  const updated = rows.find((j) => j.id === current?.id);
+  if (
+    updated &&
+    (updated.status !== current.status || updated.stage !== current.stage)
+  )
+    await openJob(updated, false);
+}
+el("new").onclick = () => {
+  clear();
+  current = null;
+  form.reset();
+  el("name").readOnly = false;
+  el("heading").textContent = "New design";
+  el("submit").textContent = "Convert logo";
+  say("Choose artwork for a new project.");
+};
+form.onsubmit = async (e) => {
+  e.preventDefault();
+  if (busy) return;
+  busy = el("submit").disabled = true;
+  try {
+    const j = current;
+    let file = el("upload").files[0];
+    if (!file && j) file = await (await api("/" + j.id + "/source")).blob();
+    if (!file || file.size > 10485760)
+      throw Error("Choose a PNG or JPEG up to 10 MiB.");
+    const config = {};
+    for (const f of form.elements)
+      if (f.name)
+        config[f.name] =
+          f.name === "underlays"
+            ? [f.value]
+            : f.type === "number" || f.name === "size"
+              ? Number(f.value)
+              : f.value;
+    const meta = JSON.stringify({
+      name: el("name").value,
+      config,
+      project: j?.project,
+    }).replace(
+      /[^\x20-\x7e]/g,
+      (x) => "\\u" + x.charCodeAt(0).toString(16).padStart(4, "0"),
+    );
+    const row = await (
+      await api("", {
+        method: "POST",
+        body: file,
+        headers: { "X-Design": meta },
+      })
+    ).json();
+    await openJob(row);
+    await poll();
+  } catch (e) {
+    say(e.message);
+  } finally {
+    busy = el("submit").disabled = false;
+  }
+};
+let timer;
+async function poll() {
+  try {
+    await refresh();
+  } catch (e) {
+    say(e.message);
+  }
+  clearTimeout(timer);
+  timer = setTimeout(
+    poll,
+    current &&
+      !current.result &&
+      ["running", "queued", "cancelling"].includes(current.status)
+      ? 700
+      : 5000,
+  );
+}
+poll();

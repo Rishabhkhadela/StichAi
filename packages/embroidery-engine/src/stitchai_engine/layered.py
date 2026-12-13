@@ -176,6 +176,7 @@ def plan(
     color="color-fill",
     fragmented=False,
     outline_inset=0.0,
+    junction=False,
 ):
     from .layered_validation import validate
 
@@ -275,6 +276,15 @@ def plan(
         else:
             raise ValueError("unknown top strategy")
         top_paths = original_paths
+        if (
+            junction
+            and strategy == "tatami"
+            and not (cfg.left or cfg.right)
+            and strategies == ["NONE"]
+        ):
+            from .decomposition import split_junction
+
+            top_paths = split_junction(original_paths, region, color)
         coverage["top"] = coverage.get("original")
         if cfg.left or cfg.right:
             if strategy == "running":

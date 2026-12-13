@@ -1,5 +1,17 @@
 # StitchAI
 
+## Phase 12.3 · Local Studio
+
+Start with [Windows local setup](docs/WINDOWS_LOCAL_SETUP.md) or [Docker-free setup](docs/DOCKER_FREE_SETUP.md). Use Python 3.12 and Node 22 or 24. The standalone app uses SQLite and the same strict conversion pipeline as the hosted Studio. Run the following in PowerShell from the project root.
+
+~~~powershell
+.\scripts\doctor-local.ps1
+.\scripts\setup-local.ps1
+.\scripts\start-local.ps1
+~~~
+
+Use .\scripts\stop-local.ps1 in a second shell to stop. Windows execution, hosted infrastructure and physical sew-outs remain unverified. Read [the 12.3 audit](docs/PHASE12_3_AUDIT.md) before evaluating the results. Earlier sections below describe historical milestones.
+
 ## Phase 12.1
 
 Use [Windows laptop setup](docs/WINDOWS_SETUP_GUIDE.md) and the [engineering audit](docs/PHASE12_1_AUDIT.md). The current local milestone adds safer private infrastructure, recovery drills, bounded simulation checkpoints and a 20-case artwork baseline. Hosted operation remains pending.

@@ -1,0 +1,842 @@
+[
+  {
+    "id": "glyph-A",
+    "path": "glyph-A.png",
+    "category": "lettering",
+    "split": "new_development",
+    "config": {
+      "width_mm": 20,
+      "size": 192
+    },
+    "source": "StitchAI original drawn in freeze123.py",
+    "license": "Project-owned internal evaluation",
+    "reference_digitization": false,
+    "sha256": "8f1968368fc0891100a4614ed536c0f6e8530d0367b6a0e98a5114c255857dc9"
+  },
+  {
+    "id": "glyph-B",
+    "path": "glyph-B.png",
+    "category": "lettering",
+    "split": "new_development",
+    "config": {
+      "width_mm": 20,
+      "size": 192
+    },
+    "source": "StitchAI original drawn in freeze123.py",
+    "license": "Project-owned internal evaluation",
+    "reference_digitization": false,
+    "sha256": "c77b40ab0dbef60063b3fa60fa9be53f280005169e2e681f55fe870c4ca71aed"
+  },
+  {
+    "id": "glyph-C",
+    "path": "glyph-C.png",
+    "category": "lettering",
+    "split": "new_development",
+    "config": {
+      "width_mm": 20,
+      "size": 192
+    },
+    "source": "StitchAI original drawn in freeze123.py",
+    "license": "Project-owned internal evaluation",
+    "reference_digitization": false,
+    "sha256": "af1562ea25903ab428177de532bcefd7a1bbb9ff84b6b97d3fb6237bc7e22846"
+  },
+  {
+    "id": "glyph-D",
+    "path": "glyph-D.png",
+    "category": "lettering",
+    "split": "new_development",
+    "config": {
+      "width_mm": 20,
+      "size": 192
+    },
+    "source": "StitchAI original drawn in freeze123.py",
+    "license": "Project-owned internal evaluation",
+    "reference_digitization": false,
+    "sha256": "af4721b108da3e8c42ea2327e3e54f26e31187c73aa9703b0c096f43a51ca70f"
+  },
+  {
+    "id": "glyph-E",
+    "path": "glyph-E.png",
+    "category": "lettering",
+    "split": "new_development",
+    "config": {
+      "width_mm": 20,
+      "size": 192
+    },
+    "source": "StitchAI original drawn in freeze123.py",
+    "license": "Project-owned internal evaluation",
+    "reference_digitization": false,
+    "sha256": "2e0f1493ce41d20ae9c7d7aead8b7a96bae5834cbfe2a2e0eb0b9087b0eaeafc"
+  },
+  {
+    "id": "glyph-H",
+    "path": "glyph-H.png",
+    "category": "lettering",
+    "split": "new_development",
+    "config": {
+      "width_mm": 20,
+      "size": 192
+    },
+    "source": "StitchAI original drawn in freeze123.py",
+    "license": "Project-owned internal evaluation",
+    "reference_digitization": false,
+    "sha256": "331b9e3b3ef782d803827189c615262e2ef78a91cf662801275ea33a5b096b66"
+  },
+  {
+    "id": "glyph-I",
+    "path": "glyph-I.png",
+    "category": "lettering",
+    "split": "new_development",
+    "config": {
+      "width_mm": 20,
+      "size": 192
+    },
+    "source": "StitchAI original drawn in freeze123.py",
+    "license": "Project-owned internal evaluation",
+    "reference_digitization": false,
+    "sha256": "88e2c633a39e3a991b89c3e0ce80135c00e079e9f453335ae0728a792bbf8f91"
+  },
+  {
+    "id": "glyph-O",
+    "path": "glyph-O.png",
+    "category": "lettering",
+    "split": "new_development",
+    "config": {
+      "width_mm": 20,
+      "size": 192
+    },
+    "source": "StitchAI original drawn in freeze123.py",
+    "license": "Project-owned internal evaluation",
+    "reference_digitization": false,
+    "sha256": "ce702511a9003335089e3a50b7c18b95cf654cc79529a9267c28511e3d9b4212"
+  },
+  {
+    "id": "glyph-P",
+    "path": "glyph-P.png",
+    "category": "lettering",
+    "split": "new_development",
+    "config": {
+      "width_mm": 20,
+      "size": 192
+    },
+    "source": "StitchAI original drawn in freeze123.py",
+    "license": "Project-owned internal evaluation",
+    "reference_digitization": false,
+    "sha256": "2cfce7edb50c0c142d6150702b4ce88374c9732e1e3f6aee7246627fc721a47f"
+  },
+  {
+    "id": "glyph-R",
+    "path": "glyph-R.png",
+    "category": "lettering",
+    "split": "new_development",
+    "config": {
+      "width_mm": 20,
+      "size": 192
+    },
+    "source": "StitchAI original drawn in freeze123.py",
+    "license": "Project-owned internal evaluation",
+    "reference_digitization": false,
+    "sha256": "94861479d259c5a5f7ad2301489aec581ef8b95e21ff02390f0305507c57b7b9"
+  },
+  {
+    "id": "glyph-S",
+    "path": "glyph-S.png",
+    "category": "lettering",
+    "split": "new_development",
+    "config": {
+      "width_mm": 20,
+      "size": 192
+    },
+    "source": "StitchAI original drawn in freeze123.py",
+    "license": "Project-owned internal evaluation",
+    "reference_digitization": false,
+    "sha256": "642922ae91631d935f5a20a8a6da70149c1e4059df404ca19ca3115ff90eedbd"
+  },
+  {
+    "id": "glyph-T",
+    "path": "glyph-T.png",
+    "category": "lettering",
+    "split": "new_development",
+    "config": {
+      "width_mm": 20,
+      "size": 192
+    },
+    "source": "StitchAI original drawn in freeze123.py",
+    "license": "Project-owned internal evaluation",
+    "reference_digitization": false,
+    "sha256": "44e498603b5d7607cf7d22d053ebc54474a240ecb5e1ad50759ee0e701d115fb"
+  },
+  {
+    "id": "glyph-X",
+    "path": "glyph-X.png",
+    "category": "lettering",
+    "split": "new_development",
+    "config": {
+      "width_mm": 20,
+      "size": 192
+    },
+    "source": "StitchAI original drawn in freeze123.py",
+    "license": "Project-owned internal evaluation",
+    "reference_digitization": false,
+    "sha256": "cb2f5d8ecb0fda568dd642227656ca97dfed8f52c183189feea5bfed31921867"
+  },
+  {
+    "id": "glyph-Y",
+    "path": "glyph-Y.png",
+    "category": "lettering",
+    "split": "new_development",
+    "config": {
+      "width_mm": 20,
+      "size": 192
+    },
+    "source": "StitchAI original drawn in freeze123.py",
+    "license": "Project-owned internal evaluation",
+    "reference_digitization": false,
+    "sha256": "1a50c8cf2ac730705958c44b03d4dc16ef6945264e90b1fbc0f3bd14bfd0a390"
+  },
+  {
+    "id": "glyph-zero",
+    "path": "glyph-zero.png",
+    "category": "lettering",
+    "split": "new_development",
+    "config": {
+      "width_mm": 20,
+      "size": 192
+    },
+    "source": "StitchAI original drawn in freeze123.py",
+    "license": "Project-owned internal evaluation",
+    "reference_digitization": false,
+    "sha256": "b17f5101a91d3cbd5b476ae12d433f34e8ed69fbc503568a6230d947308fe2c1"
+  },
+  {
+    "id": "glyph-eight",
+    "path": "glyph-eight.png",
+    "category": "lettering",
+    "split": "new_development",
+    "config": {
+      "width_mm": 20,
+      "size": 192
+    },
+    "source": "StitchAI original drawn in freeze123.py",
+    "license": "Project-owned internal evaluation",
+    "reference_digitization": false,
+    "sha256": "cd3935cdc8af4c52d400c764efce58ae699fdbb7b5d1a38dd6c416f623b746ba"
+  },
+  {
+    "id": "glyph-lower_i",
+    "path": "glyph-lower_i.png",
+    "category": "lettering",
+    "split": "new_development",
+    "config": {
+      "width_mm": 20,
+      "size": 192
+    },
+    "source": "StitchAI original drawn in freeze123.py",
+    "license": "Project-owned internal evaluation",
+    "reference_digitization": false,
+    "sha256": "d2dc630910dad9c2f955b15fb66ffaab421471a5535c666e23dfbc75dc66fc80"
+  },
+  {
+    "id": "glyph-lower_b",
+    "path": "glyph-lower_b.png",
+    "category": "lettering",
+    "split": "new_development",
+    "config": {
+      "width_mm": 20,
+      "size": 192
+    },
+    "source": "StitchAI original drawn in freeze123.py",
+    "license": "Project-owned internal evaluation",
+    "reference_digitization": false,
+    "sha256": "d6cca04e15fa4a272d7948395743ab8c3ef6f06cd56e1885b1b569acb2a1dd55"
+  },
+  {
+    "id": "glyph-lower_n",
+    "path": "glyph-lower_n.png",
+    "category": "lettering",
+    "split": "new_development",
+    "config": {
+      "width_mm": 20,
+      "size": 192
+    },
+    "source": "StitchAI original drawn in freeze123.py",
+    "license": "Project-owned internal evaluation",
+    "reference_digitization": false,
+    "sha256": "4eb1ed3cb5b3dc238abc3a661b825650bee992755e1c4780e5d2c0640de28f1c"
+  },
+  {
+    "id": "glyph-lower_a",
+    "path": "glyph-lower_a.png",
+    "category": "lettering",
+    "split": "new_development",
+    "config": {
+      "width_mm": 20,
+      "size": 192
+    },
+    "source": "StitchAI original drawn in freeze123.py",
+    "license": "Project-owned internal evaluation",
+    "reference_digitization": false,
+    "sha256": "3895ed1a20c7afa4fd17deb8751a3cf6000ec12a124e7caa96e1b808537915b0"
+  },
+  {
+    "id": "plus",
+    "path": "plus.png",
+    "category": "plus",
+    "split": "new_development",
+    "config": {
+      "width_mm": 20,
+      "size": 192
+    },
+    "source": "StitchAI original drawn in freeze123.py",
+    "license": "Project-owned internal evaluation",
+    "reference_digitization": false,
+    "sha256": "3c980c5510e7b3c80926f434def37377d90e64d6c503b3a5535faad9d6619e2d"
+  },
+  {
+    "id": "fork",
+    "path": "fork.png",
+    "category": "fork",
+    "split": "new_development",
+    "config": {
+      "width_mm": 20,
+      "size": 192
+    },
+    "source": "StitchAI original drawn in freeze123.py",
+    "license": "Project-owned internal evaluation",
+    "reference_digitization": false,
+    "sha256": "025bcd9647d75896e2bbd73ccde668bd970815f641d1a876a94a288d082ddd77"
+  },
+  {
+    "id": "comb",
+    "path": "comb.png",
+    "category": "comb",
+    "split": "new_development",
+    "config": {
+      "width_mm": 20,
+      "size": 192
+    },
+    "source": "StitchAI original drawn in freeze123.py",
+    "license": "Project-owned internal evaluation",
+    "reference_digitization": false,
+    "sha256": "f4aaec59a6616a933cda9e4c0099a0da65eb727e574d4a4124dbf1d890bd60fb"
+  },
+  {
+    "id": "badge",
+    "path": "badge.png",
+    "category": "badge",
+    "split": "new_development",
+    "config": {
+      "width_mm": 20,
+      "size": 192
+    },
+    "source": "StitchAI original drawn in freeze123.py",
+    "license": "Project-owned internal evaluation",
+    "reference_digitization": false,
+    "sha256": "b7ff3a3354914bfb27585fca272f19d7e572f33d8d41369249f4d42dccc7e31f"
+  },
+  {
+    "id": "twin-annulus",
+    "path": "twin-annulus.png",
+    "category": "twin-annulus",
+    "split": "new_development",
+    "config": {
+      "width_mm": 20,
+      "size": 192
+    },
+    "source": "StitchAI original drawn in freeze123.py",
+    "license": "Project-owned internal evaluation",
+    "reference_digitization": false,
+    "sha256": "745f2cffe18f829eef59534032e4382ce427438eda9405a82aa338e6fc261cc3"
+  },
+  {
+    "id": "kite",
+    "path": "kite.png",
+    "category": "kite",
+    "split": "new_development",
+    "config": {
+      "width_mm": 20,
+      "size": 192
+    },
+    "source": "StitchAI original drawn in freeze123.py",
+    "license": "Project-owned internal evaluation",
+    "reference_digitization": false,
+    "sha256": "071eb4da20ce2eb77ec8fb0629fd35c51270fd6af6528a5a00af5ce6f1a93a50"
+  },
+  {
+    "id": "wave",
+    "path": "wave.png",
+    "category": "wave",
+    "split": "new_development",
+    "config": {
+      "width_mm": 20,
+      "size": 192
+    },
+    "source": "StitchAI original drawn in freeze123.py",
+    "license": "Project-owned internal evaluation",
+    "reference_digitization": false,
+    "sha256": "cc07d9f495853708f0f666cd9140ca2ae3367be4557e1c259d81931066b682e9"
+  },
+  {
+    "id": "crescent",
+    "path": "crescent.png",
+    "category": "crescent",
+    "split": "new_development",
+    "config": {
+      "width_mm": 20,
+      "size": 192
+    },
+    "source": "StitchAI original drawn in freeze123.py",
+    "license": "Project-owned internal evaluation",
+    "reference_digitization": false,
+    "sha256": "87252576ba114ebc96360d53e0d8d26c2089f0d8c3d756b81d81668431e99390"
+  },
+  {
+    "id": "tricolor",
+    "path": "tricolor.png",
+    "category": "tricolor",
+    "split": "new_development",
+    "config": {
+      "width_mm": 20,
+      "size": 192
+    },
+    "source": "StitchAI original drawn in freeze123.py",
+    "license": "Project-owned internal evaluation",
+    "reference_digitization": false,
+    "sha256": "030836922853459f6627ae76ca416c92df780ae568e926c5e49d736acba1cc13"
+  },
+  {
+    "id": "stars",
+    "path": "stars.png",
+    "category": "stars",
+    "split": "new_development",
+    "config": {
+      "width_mm": 20,
+      "size": 192
+    },
+    "source": "StitchAI original drawn in freeze123.py",
+    "license": "Project-owned internal evaluation",
+    "reference_digitization": false,
+    "sha256": "70aea32fd39f804a564998ba0b3546b7bed4e216f310b9aadbb46aff90de9479"
+  },
+  {
+    "id": "thin-stripe",
+    "path": "thin-stripe.png",
+    "category": "thin-stripe",
+    "split": "new_development",
+    "config": {
+      "width_mm": 20,
+      "size": 192
+    },
+    "source": "StitchAI original drawn in freeze123.py",
+    "license": "Project-owned internal evaluation",
+    "reference_digitization": false,
+    "sha256": "799f07538efe162b5b3fcf421ca43302725efb8f015889087f1508874b7657c9"
+  },
+  {
+    "id": "gradient-stair",
+    "path": "gradient-stair.png",
+    "category": "gradient-stair",
+    "split": "new_development",
+    "config": {
+      "width_mm": 20,
+      "size": 192
+    },
+    "source": "StitchAI original drawn in freeze123.py",
+    "license": "Project-owned internal evaluation",
+    "reference_digitization": false,
+    "sha256": "8366fb5a9ab84c77b49def796ea4cac5207f98065e94e594d8be68605b4efccd"
+  },
+  {
+    "id": "small-cross",
+    "path": "small-cross.png",
+    "category": "small-cross",
+    "split": "new_development",
+    "config": {
+      "width_mm": 20,
+      "size": 192
+    },
+    "source": "StitchAI original drawn in freeze123.py",
+    "license": "Project-owned internal evaluation",
+    "reference_digitization": false,
+    "sha256": "ba0bde6f8fc253dc2aca22c10d776e835b012230930469831f8a47447d642885"
+  },
+  {
+    "id": "noisy-weave",
+    "path": "noisy-weave.jpg",
+    "category": "noisy-weave",
+    "split": "new_development",
+    "config": {
+      "width_mm": 20,
+      "size": 192
+    },
+    "source": "StitchAI original drawn in freeze123.py",
+    "license": "Project-owned internal evaluation",
+    "reference_digitization": false,
+    "sha256": "23a6a9d058c6d7311d4cb60d0bc2529af02ddce2783d2132da5fe94a51de7309"
+  },
+  {
+    "id": "shield",
+    "path": "shield.png",
+    "category": "shield",
+    "split": "new_development",
+    "config": {
+      "width_mm": 20,
+      "size": 192
+    },
+    "source": "StitchAI original drawn in freeze123.py",
+    "license": "Project-owned internal evaluation",
+    "reference_digitization": false,
+    "sha256": "3c23a147c8344b7c47b0a206f96e5871960dbf54472fb1d280ab207109cf933e"
+  },
+  {
+    "id": "circular-seal",
+    "path": "circular-seal.png",
+    "category": "circular-seal",
+    "split": "new_development",
+    "config": {
+      "width_mm": 20,
+      "size": 192
+    },
+    "source": "StitchAI original drawn in freeze123.py",
+    "license": "Project-owned internal evaluation",
+    "reference_digitization": false,
+    "sha256": "c076f323dbd0ce73dc48bddf0e475be162647c220877c6fd4d252031a1ef4add"
+  },
+  {
+    "id": "Anchor",
+    "path": "Anchor.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Anchor",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "0db6a4faa6c253770b6dbfaf080f198d808b3a6b70b3446bead9ece100139f50"
+  },
+  {
+    "id": "Award",
+    "path": "Award.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Award",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "a8b661a3e6c324bb0ac244d3777cc1f151da4b89679ea46cb4aaa8406b911f00"
+  },
+  {
+    "id": "Bell",
+    "path": "Bell.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Bell",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "db238313b7f2dd0d9f77ca6e7789a33e93a875b959ed65b95fd0bdb4ee80e2a8"
+  },
+  {
+    "id": "BookOpen",
+    "path": "BookOpen.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, BookOpen",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "d647be6d5c00e35fc9d497e769dc1c280db83196cd7250d0d394e5433597ac26"
+  },
+  {
+    "id": "Bird",
+    "path": "Bird.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Bird",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "de4f1f73b8cb88479c1189d51b137d7db0256426ae7642b23601cf2dcbe26991"
+  },
+  {
+    "id": "Cloud",
+    "path": "Cloud.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Cloud",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "a15f76cd9cfa5e3aece3600645afad02a20a0bc32594c6ddc008210062fa920e"
+  },
+  {
+    "id": "Crown",
+    "path": "Crown.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Crown",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "587cdf8998ca202491b78332bdfb1ac437994b62e091ee73f6cedec8b1793ff7"
+  },
+  {
+    "id": "Diamond",
+    "path": "Diamond.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Diamond",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "9a926bbe76c190beac5665193db12fb15c6e301bee7146c1f145e5400ed25594"
+  },
+  {
+    "id": "Eye",
+    "path": "Eye.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Eye",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "939bfa204a8e3b3d883aa0d118119c7ac8c2fc460be1e07020e4c76567b87e51"
+  },
+  {
+    "id": "Feather",
+    "path": "Feather.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Feather",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "1d15e363fef3aa2262ae9b7e341c0396ba6f440d5f96911ac96d4939f10f7c32"
+  },
+  {
+    "id": "Fish",
+    "path": "Fish.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Fish",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "9bc7f721c27a1c3d506b73a414a298fec0f59ad9fa307accef252b8653eeb5c4"
+  },
+  {
+    "id": "Flame",
+    "path": "Flame.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Flame",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "2612757b35d822a5b5288ddb8bc192ed7ea0aa2a1e919db59d5a2d8446c8c472"
+  },
+  {
+    "id": "Flower",
+    "path": "Flower.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Flower",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "14460c4447fd53f3cd3b5660c81d7ad7194c9d0d41de514b21275975b21c8bd4"
+  },
+  {
+    "id": "Heart",
+    "path": "Heart.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Heart",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "79dbac141847d0a32576df91c1a54c1135726ed15aac027d12f1b807a45b70b9"
+  },
+  {
+    "id": "Key",
+    "path": "Key.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Key",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "3bc1d222cc5684e790e2e080cde5e5db283713f0b236d78416dc9397ffb05dcd"
+  },
+  {
+    "id": "Leaf",
+    "path": "Leaf.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Leaf",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "0ddef10d0f889064935d71820396474d714cbf71ad63e1886f501775c6fa7546"
+  },
+  {
+    "id": "Moon",
+    "path": "Moon.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Moon",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "b6ed30c830084444c97a5b867f05f6e0332f31b973398fbd2d67db45c3dc7cd1"
+  },
+  {
+    "id": "Music",
+    "path": "Music.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Music",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "06f1b66a7bc8d5700007f1b7efc124c236a9e43b991440aa98f4ebaa173d9980"
+  },
+  {
+    "id": "Rocket",
+    "path": "Rocket.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Rocket",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "67d534cdca153999f444c8ff50f4768bb6225fdb2f7318b700325ee3ea0233e7"
+  },
+  {
+    "id": "Scissors",
+    "path": "Scissors.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Scissors",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "03a1fd1ab099d11688dd8b6e04171675e9fe67a31a5cbab96bef472b0923fe09"
+  },
+  {
+    "id": "Snowflake",
+    "path": "Snowflake.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Snowflake",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "7ffcceb635fcc3daa7e02ae8cfcb712cae45f6bf5aeaca6d3e71b90d65c64319"
+  },
+  {
+    "id": "Sun",
+    "path": "Sun.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Sun",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "5661c227ab7f3196d8d3fe8ff9abbcee59ae9398ecc913f1d6ac58b44714d374"
+  },
+  {
+    "id": "TreePine",
+    "path": "TreePine.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, TreePine",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "b9e8f8e4b495ff8b481a4861371c8bbd6e50a45e7b6d6cdcbeada591b16055f3"
+  },
+  {
+    "id": "Umbrella",
+    "path": "Umbrella.png",
+    "category": "licensed illustration",
+    "split": "independent",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    },
+    "source": "lucide-react 0.577.0, Umbrella",
+    "license": "LUCIDE-LICENSE.txt",
+    "reference_digitization": false,
+    "sha256": "499344434792583e213249e0dd8c83f63992d12cac53cf3bbb78e175fd2cf151"
+  }
+]

@@ -144,7 +144,9 @@ def load_scene(
             from .grid_planning import compile_planned
 
             compiler = (
-                compile_planned if doc["engine_version"] == "0.5.0" else compile_export
+                compile_planned
+                if doc["engine_version"] in ("0.5.0", "0.6.0")
+                else compile_export
             )
             encoded, _, steps, expected_chart, _ = compiler(doc, profile or Profile())
             if encoded != data:

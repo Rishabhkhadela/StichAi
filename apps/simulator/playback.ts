@@ -230,7 +230,10 @@ export class Playback {
       } else if (o.mode === "Thread") {
         const w = threadWidth;
         line(c, a, b, "#49504a", w);
-        line(c, a, b, color, w * 0.78);
+        // stroke() retains the path. Restroke it in order without rebuilding it.
+        c.strokeStyle = color;
+        c.lineWidth = w * 0.78;
+        c.stroke();
         const dx = b[0] - a[0],
           dy = b[1] - a[1],
           len = Math.hypot(dx, dy) || 1;

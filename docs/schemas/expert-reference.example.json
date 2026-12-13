@@ -1,0 +1,15 @@
+{
+  "schema": "operator-reference-1",
+  "sample_id": null,
+  "family": null,
+  "source": {"private_uri": null, "sha256": null},
+  "reference_native": {"private_uri": null, "sha256": null},
+  "reference_machine": {"private_uri": null, "sha256": null, "format": null},
+  "rights": {"owner": null, "license": null, "consent_record": null, "research": false, "training": false, "redistribution": false},
+  "size_mm": {"width": null, "height": null},
+  "thread_order": [],
+  "regions": [{"source_id": null, "strategy": null, "thread": null, "fill_angle_deg": null, "row_spacing_mm": null, "density_per_mm": null, "underlay": [], "trim_decisions": []}],
+  "material": {"fabric": null, "stabilizer": null, "needle": null, "thread": null},
+  "machine": {"model": null, "firmware": null, "hoop": null, "settings": null},
+  "review": {"operator_id": null, "tool": null, "judgment": null, "defects": [], "photographs": [], "approval": "UNVERIFIED"}
+}
