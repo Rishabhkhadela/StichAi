@@ -85,6 +85,9 @@ export class Playback {
     }
     this.checkpoints.clear();
     this.grid.clear();
+    this.colors = [];
+    this.painted = 0;
+    this.scene = { ...this.scene, events: [], blocks: [], regions: [] };
     this.prefix = new Uint32Array(0);
   }
   prefix: Uint32Array;
@@ -196,7 +199,9 @@ export class Playback {
       (Math.floor(this.painted / this.stride) + 1) * this.stride;
     const c = this.canvas.getContext("2d")!,
       o = this.options;
-    const threadWidth = Math.max(1, this.scale * 0.32);
+    const threadWidth = Math.max(1, this.scale * 0.32),
+      pigment = threadWidth * 0.78,
+      highlight = Math.max(0.5, threadWidth * 0.17);
     for (
       ;
       this.painted < Math.min(count, this.scene.events.length);
@@ -208,6 +213,36 @@ export class Playback {
       }
       const e = this.scene.events[this.painted];
       if (!visible(e, o)) continue;
+      // The three strokes share a path and screen coordinates only within one
+      // movement. Batching across movements changes overlap and alpha order.
+      if (e.op === "STITCH" && o.mode === "Thread") {
+        const ax = this.ox + e.start[0] * this.scale,
+          ay = this.oy - e.start[1] * this.scale,
+          bx = this.ox + e.end[0] * this.scale,
+          by = this.oy - e.end[1] * this.scale,
+          dx = bx - ax,
+          dy = by - ay,
+          len = Math.hypot(dx, dy) || 1,
+          shift = (0.19 * threadWidth * (dx - dy) * Math.SQRT1_2) / len,
+          x = (-dy * shift) / len,
+          y = (dx * shift) / len;
+        c.beginPath();
+        c.moveTo(ax, ay);
+        c.lineTo(bx, by);
+        c.strokeStyle = "#49504a";
+        c.lineWidth = threadWidth;
+        c.stroke();
+        c.strokeStyle = this.colors[e.block] ?? "#737c90";
+        c.lineWidth = pigment;
+        c.stroke();
+        c.beginPath();
+        c.moveTo(ax + x, ay + y);
+        c.lineTo(bx + x, by + y);
+        c.strokeStyle = "#ffffff5c";
+        c.lineWidth = highlight;
+        c.stroke();
+        continue;
+      }
       const a = this.point(e.start),
         b = this.point(e.end);
       if (e.op === "JUMP" && o.jumps) {
@@ -227,26 +262,6 @@ export class Playback {
             e.invalid ? "#d21c29" : "#9246a3",
             1.6,
           );
-      } else if (o.mode === "Thread") {
-        const w = threadWidth;
-        line(c, a, b, "#49504a", w);
-        // stroke() retains the path. Restroke it in order without rebuilding it.
-        c.strokeStyle = color;
-        c.lineWidth = w * 0.78;
-        c.stroke();
-        const dx = b[0] - a[0],
-          dy = b[1] - a[1],
-          len = Math.hypot(dx, dy) || 1;
-        const shift = (0.19 * w * (dx - dy) * Math.SQRT1_2) / len,
-          x = (-dy * shift) / len,
-          y = (dx * shift) / len;
-        line(
-          c,
-          [a[0] + x, a[1] + y],
-          [b[0] + x, b[1] + y],
-          "#ffffff5c",
-          Math.max(0.5, w * 0.17),
-        );
       } else line(c, a, b, color, 1.5);
     }
     if (

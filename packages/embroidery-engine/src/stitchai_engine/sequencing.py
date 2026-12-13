@@ -41,7 +41,7 @@ class SequencingConfig:
     def __post_init__(self):
         if not all(isinstance(k, str) for k in self.trim_before):
             raise PlanError("invalid explicit trim path")
-        if self.search not in ("greedy", "bounded", "orientation-1"):
+        if self.search not in ("greedy", "bounded", "orientation-1", "contour-2"):
             raise PlanError("unknown optimizer")
         if self.trim_policy not in ("conservative", "distance", "explicit-only"):
             raise PlanError("unknown trim policy")
@@ -177,7 +177,7 @@ def read_inputs(plans, cfg, constraints):
         previous = []
         for i, layer in enumerate(layers):
             allowed_types = (
-                ("running", "tatami", "satin")
+                ("running", "tatami", "satin", "mixed")
                 if layer["role"] == "TOP_STITCH"
                 else ("center_walk", "edge_walk", "zigzag", "tatami")
             )
@@ -186,6 +186,10 @@ def read_inputs(plans, cfg, constraints):
             if layer["order"] != i or not layer["paths"]:
                 raise PlanError("empty or unordered layer")
             guard = shape(layer["permitted_geometry"]).intersection(comp).buffer(1e-8)
+            if cfg.search == "contour-2":
+                from shapely import prepare
+
+                prepare(guard)
             current = []
             for p in layer["paths"]:
                 key = p["path_id"]
@@ -198,6 +202,27 @@ def read_inputs(plans, cfg, constraints):
                     raise PlanError("input complexity limit")
                 pts = tuple(map(point, p["needle_positions"]))
                 strategy = layer["strategy"].lower()
+                if strategy == "mixed":
+                    strategy = p["stitch_type"]
+                    if strategy not in ("satin", "tatami") or cfg.search != "contour-2":
+                        raise PlanError("invalid mixed path")
+                    owners = [
+                        o
+                        for o in plan["coverage"]["top"]["ownership"]
+                        if key in o["paths"]
+                    ]
+                    from shapely.geometry import box
+
+                    if (
+                        len(owners) != 1
+                        or owners[0]["parent"] != region
+                        or owners[0]["color"] != color
+                        or owners[0]["strategy"] != strategy
+                        or not box(*owners[0]["bounds"])
+                        .buffer(1e-8)
+                        .covers(LineString(pts))
+                    ):
+                        raise PlanError("mixed path outside owned cell")
                 reverse = (
                     layer["role"] == "TOP_STITCH"
                     and strategy in ("running", "tatami")
@@ -311,7 +336,7 @@ def read_inputs(plans, cfg, constraints):
     return nodes, edges, excluded, reviews
 
 
-def transition(prev, n, a, b, cfg):
+def transition(prev, n, a, b, cfg, *, scoring=False):
     distance = math.dist(a, b)
     change = prev is not None and prev.color != n.color
     local = prev is not None and prev.region == n.region and not change
@@ -350,7 +375,8 @@ def transition(prev, n, a, b, cfg):
         color_change=change,
         potential_exposure=exposed,
         crosses_protected_hole=bool(
-            segment
+            not scoring
+            and segment
             and (segment.crosses(n.holes) or (prev and segment.crosses(prev.holes)))
         ),
         changes_region=bool(prev and prev.region != n.region),
@@ -415,7 +441,7 @@ def route(nodes, edges, cfg, optimize, groups):
                     if isinstance(rev, str)
                     else n.points[-1 if rev else 0]
                 )
-                t = transition(prev, n, pos, entry, cfg)
+                t = transition(prev, n, pos, entry, cfg, scoring=True)
                 cost = (
                     t["distance"]
                     * (
@@ -594,7 +620,7 @@ def optimize_entries(nodes, order, cfg):
 
             def score(state):
                 old, _, prev, end = state
-                t = transition(prev, n, end, pts[0], cfg)
+                t = transition(prev, n, end, pts[0], cfg, scoring=True)
                 return (
                     old
                     + t["distance"]
@@ -603,7 +629,8 @@ def optimize_entries(nodes, order, cfg):
                         if t["kind"] in ("jump", "stationary")
                         else cfg.stitched_weight
                     )
-                    + cfg.trim_weight * t["trim"]
+                    + (1000000 if cfg.search == "contour-2" else cfg.trim_weight)
+                    * t["trim"]
                     + cfg.color_weight * t["color_change"]
                 )
 
@@ -646,6 +673,44 @@ def around_counter(nodes):
         yield [(n.id, False) for n in path]
 
 
+def contour_orders(nodes):
+    """Trace opposing banks from the lowest split. Never omit a span."""
+    if len({n.region for n in nodes.values()}) != 1 or not all(
+        n.reversible
+        and n.strategy == "tatami"
+        and abs(n.points[0][1] - n.points[-1][1]) < 1e-8
+        for n in nodes.values()
+    ):
+        return
+    rows = defaultdict(list)
+    for n in nodes.values():
+        rows[round(n.points[0][1], 7)].append(n)
+    rows = [
+        sorted(rows[y], key=lambda n: min(n.points[0][0], n.points[-1][0]))
+        for y in sorted(rows)
+    ]
+    if max(map(len, rows)) < 2:
+        return
+    # A tour may enter at either bank and finish at a cap. Dropping the
+    # closing edge of an open tour can remove a real cut without adding travel.
+    splits = [i for i, row in enumerate(rows) if len(row) > 1]
+    if max(map(len, rows)) == 2 and splits == list(range(splits[0], splits[-1] + 1)):
+        a, b = splits[0], splits[-1] + 1
+        low = [r[0] for r in rows[:a]]
+        high = [r[0] for r in rows[b:]]
+        left = [r[0] for r in rows[a:b]]
+        right = [r[1] for r in rows[a:b]]
+        for pieces in [(low, left, high, right[::-1]), (low, right, high, left[::-1])]:
+            for j in (1, 2, 3):
+                yield [(n.id, False) for part in pieces[j:] + pieces[:j] for n in part]
+        return
+    for direction in (rows, rows[::-1]):
+        for side in (0, -1):
+            outward = [r[side] for r in direction]
+            back = [n for row in direction[::-1] for n in row if n is not row[side]]
+            yield [(n.id, False) for n in outward + back]
+
+
 def sequence(plans, cfg=SequencingConfig(), constraints=None):
     from .sequencing_validation import replay
 
@@ -682,7 +747,7 @@ def sequence(plans, cfg=SequencingConfig(), constraints=None):
                 variants.append(evaluate(order))
                 # A bounded adjacent-swap pass on small jobs uses the actual replay objective.
                 if (
-                    cfg.search in ("bounded", "orientation-1")
+                    cfg.search in ("bounded", "orientation-1", "contour-2")
                     and len(order) <= 8
                     and len(variants[-1]["commands"]) <= 1000
                     and not groups
@@ -701,15 +766,29 @@ def sequence(plans, cfg=SequencingConfig(), constraints=None):
                             variants[-1] = candidate
                             order = trial
                 if (
-                    cfg.search == "orientation-1"
-                    and 1 < len(nodes) <= 128
+                    cfg.search in ("orientation-1", "contour-2")
+                    and 1 < len(nodes) <= (180 if cfg.search == "contour-2" else 128)
                     and len(variants[0]["commands"]) <= 4000
                     and not groups
                 ):
                     trials = [variants[0]["order"], order]
                     if not edges:
                         trials.extend(around_counter(nodes))
+                        if cfg.search == "contour-2":
+                            trials.extend(contour_orders(nodes))
+                    tried = set()
                     for trial in trials:
+                        if cfg.search == "contour-2":
+                            if tuple(trial) in tried:
+                                continue
+                            tried.add(tuple(trial))
+                            if any(
+                                not v["warnings"]
+                                and not v["validation"]["errors"]
+                                and not any(c["op"] == "TRIM" for c in v["commands"])
+                                for v in variants
+                            ):
+                                break
                         candidate = evaluate(optimize_entries(nodes, trial, cfg))
                         if (
                             not candidate["validation"]["errors"]
@@ -723,7 +802,17 @@ def sequence(plans, cfg=SequencingConfig(), constraints=None):
         valid = [v for v in variants if not v["validation"]["errors"]]
         if not valid or baseline not in valid:
             raise PlanError("baseline replay: " + str(baseline["validation"]["errors"]))
-        best = min(valid, key=lambda v: v["validation"]["objective"])
+        if cfg.search == "contour-2" and cfg.optimized:
+            clean = [v for v in valid if not v["warnings"]]
+            best = min(
+                clean or valid,
+                key=lambda v: (
+                    sum(c["op"] == "TRIM" for c in v["commands"]),
+                    v["validation"]["objective"],
+                ),
+            )
+        else:
+            best = min(valid, key=lambda v: v["validation"]["objective"])
         return dict(
             status="review" if excluded or reviews or best["warnings"] else "supported",
             region_count=len(plans),

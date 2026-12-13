@@ -56,3 +56,7 @@ See [Training remains on hold](PHASE13_DATASET_READINESS.md) and [the release au
 ## Phase 12.3
 
 Keep Phase 13 on hold. Complete topology-safe segmentation, closed outlines, diverse permissioned references and real sew-outs first. See [readiness](PHASE13_READINESS.md).
+
+## After 12.4
+
+Target closed-curve grid feasibility and legal travel first. Add independent annotated art and expert trials. Repeat sustained browser sessions on native Windows, verify hosted operations independently and require operator review. Phase 13 remains on hold.

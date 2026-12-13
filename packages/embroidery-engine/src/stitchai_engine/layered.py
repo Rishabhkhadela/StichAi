@@ -177,6 +177,7 @@ def plan(
     fragmented=False,
     outline_inset=0.0,
     junction=False,
+    grid_rows=False,
 ):
     from .layered_validation import validate
 
@@ -226,7 +227,23 @@ def plan(
                 g, tg, source_region_id=region, color_id=color, fragmented=fragmented
             )
 
-        if strategy == "satin":
+        if strategy == "mixed":
+            if (
+                cfg.left
+                or cfg.right
+                or strategies != ["NONE"]
+                or fragmented
+                or not isinstance(satin, SatinStitchConfig)
+            ):
+                raise ValueError(
+                    "Mixed plans require an uncompensated, unfragmented top layer"
+                )
+            from .mixed import mixed_paths
+
+            original_paths, footprint, coverage["original"] = mixed_paths(
+                source, region, color, tg, satin
+            )
+        elif strategy == "satin":
             if satin is None or satin.status != "supported" or len(satin.columns) != 1:
                 raise ValueError("validated single satin column required")
             col = satin.columns[0]
@@ -241,6 +258,12 @@ def plan(
             coverage["original"] = asdict(satin.coverage_assessments[0])
         elif strategy == "tatami":
             t = fill(source)
+            if grid_rows:
+                from .row_planning import fitted_rows
+
+                t = fitted_rows(source, t)
+                if t is None:
+                    raise ValueError("No validated inward station plan")
             status = t.status
             original_paths = tuple(f.path for f in t.paths)
             coverage["original"] = t.coverage
@@ -276,6 +299,10 @@ def plan(
         else:
             raise ValueError("unknown top strategy")
         top_paths = original_paths
+        if grid_rows and strategy == "tatami":
+            from .row_planning import split_banks
+
+            top_paths = split_banks(top_paths, region, color)
         if (
             junction
             and strategy == "tatami"

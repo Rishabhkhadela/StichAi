@@ -60,7 +60,7 @@ def search(doc, cfg):
     # Closed 0.6 paths carry their chosen first needle through the DP.
     # Up to four possible endpoints by four entry choices per layer.
     states = {((0, 0), ()): 0.0}
-    closure = doc.get("engine_version") == "0.6.0"
+    closure = doc.get("engine_version") in ("0.6.0", "0.7.0")
     remaining = {
         k: len(v.points) - 1
         for k, v in nodes.items()

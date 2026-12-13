@@ -1,5 +1,5 @@
-# Phase 13 decision
+# Phase 13 remains on hold
 
-Hold model training and public release. The original strict result is 31/84, the new drawing result is 3/36 and the new icon result is 0/24. These are workflow diagnostics. No independently digitized or physically reviewed labels are available.
+The original 84 reached 31 strict machine files, the fixed 144 reached 36, and the independent DejaVu pictographs reached zero of 12. Source-faithful artwork and digitally verified machine files are useful regression data. They lack operator labels and actual sew-outs.
 
-Prioritize palette and topology review on high-component logos, constrained curved and closed outlines, machine-specific trim research, operator trials, and a new independently collected benchmark. See [reference collection](INDEPENDENT_DATASET_COLLECTION.md). Resolve laptop redraw and memory targets and complete the Windows, container, hosted identity, private storage and staging checks before release. Do not reuse observed cases as an unseen evaluation.
+Before training, obtain licensed, provenance-linked source, native and machine references, independent operator review, calibrated physical samples and a source-separated unseen set. Follow the independent collection protocol. Resolve the remaining protected-hole, grid, trim, redraw and platform verification gaps before production release. No training or public deployment occurred in this phase.

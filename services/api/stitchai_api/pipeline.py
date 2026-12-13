@@ -37,6 +37,7 @@ from stitchai_engine.vectorization_models import (
     VectorizationConfig,
 )
 
+from stitchai_engine.topology import adjacency, restore_ink
 from .config import ENGINE, Problem
 
 
@@ -162,17 +163,29 @@ def _process(data, c, s, stage, export):
     files["processed.png"] = png(pre.image)
     files["preprocessing.json"] = canonical(transform)
     tick("segmenting", files["processed.png"])
-    seg = segment_image(
-        pre,
-        SegmentationConfig(
-            max_colors=c.max_colors,
-            color_merge_delta_e=c.merge_delta,
-            max_regions=s.regions,
-            max_pixels=s.max_pixels,
-        ),
+    segmentation_cfg = SegmentationConfig(
+        max_colors=c.max_colors,
+        color_merge_delta_e=c.merge_delta,
+        max_regions=s.regions,
+        max_pixels=s.max_pixels,
     )
+    try:
+        seg = segment_image(pre, segmentation_cfg)
+    except SegmentationComplexityError as err:
+        if err.warning.code != "region_complexity_exceeded":
+            raise
+        recovered = restore_ink(pre, transform)
+        if not recovered:
+            raise
+        pre, transform = recovered
+        files["processed.png"] = png(pre.image)
+        files["preprocessing.json"] = canonical(transform)
+        marks["preprocessing"] = digest(files["processed.png"])
+        seg = segment_image(pre, segmentation_cfg)
     if not seg.supported or seg.excluded_mask.any() or not seg.color_masks:
         raise Problem("UNSUPPORTED_GEOMETRY")
+    transform["topology"] = adjacency(seg)
+    files["preprocessing.json"] = canonical(transform)
     colors = {m.candidate.color_id: m.candidate.rgb for m in seg.color_masks}
     preview = Image.new("RGBA", pre.image.size)
     for m in seg.color_masks:
@@ -257,6 +270,20 @@ def _process(data, c, s, stage, export):
             and f["skeleton_mm"] > 4 * f["width_min_median_max_mm"][1]
         ):
             kind, why = "satin", "Long open skeleton with bounded local width"
+        if (
+            c.strategy == "auto"
+            and kind == "unsupported"
+            and g.geom_type == "Polygon"
+            and g.interiors
+            and g.area >= 25
+            and len(g.interiors) <= 8
+            and f["components"] == 1
+            and g.area / g.envelope.area >= 0.15
+        ):
+            kind, why = (
+                "tatami",
+                "Closed contour trial with all source holes and short intervals retained",
+            )
         f["suitability"] = kind
         choices.append(
             dict(
@@ -429,12 +456,97 @@ def _process(data, c, s, stage, export):
             optimized=c.optimized,
             max_commands=s.events,
             routed=True,
-            search="orientation-1",
+            search="contour-2",
             hidden="NONE" not in c.underlays,
         ),
         threads=colors,
         artwork=dict(reference="source", sha256=digest(data)),
     )
+    if (
+        c.optimized
+        and c.strategy == "auto"
+        and len(plans) == 1
+        and doc["status"] == "supported"
+        and plans[0]["strategy"] == "tatami"
+        and c.tatami_angle == 0
+        and not c.compensation_mm
+        and c.underlays == ["NONE"]
+        and len(doc["commands"]) <= 3000
+    ):
+        from stitchai_engine.row_planning import alternative
+
+        doc, trial = alternative(
+            doc,
+            shapes[0],
+            Profile(width=c.hoop_width, height=c.hoop_height, records=s.records),
+        )
+        choices[0]["row_trial"] = trial
+        plans = doc["plans"]
+        cov = plans[0]["coverage"]["top"]
+        choices[0].update(
+            coverage=cov["area_ratio"], residual=cov["uncovered_area_mm2"]
+        )
+    if (
+        c.optimized
+        and c.strategy == "auto"
+        and len(plans) == 1
+        and not c.compensation_mm
+        and c.underlays == ["NONE"]
+        and choices[0]["partition"]
+        and not choices[0]["tip"]
+        and (
+            doc["status"] == "unsupported"
+            or (doc["status"] == "supported" and cuts(doc))
+        )
+        and v.regions[0].quality_assessment.classification
+        != "potential_compression_artifact"
+    ):
+        old = plans[0]
+        from stitchai_engine.layered import Settings as LayerSettings
+
+        trial = plan(
+            shapes[0],
+            "mixed",
+            cfg=LayerSettings(**old["profile"]),
+            region=old["region"],
+            color=old["color"],
+            underlays=["NONE"],
+            neighbors=[],
+            satin=SatinStitchConfig(
+                maximum_satin_width_mm=c.satin_max_mm,
+                same_rail_spacing_mm=c.satin_spacing,
+                alternating_progression_mm=c.satin_spacing / 2,
+                max_stitches=s.stitches,
+            ),
+        )
+        evidence = choices[0]["mixed_trial"] = dict(
+            status=trial["status"], issues=trial["issues"], selected=False
+        )
+        if trial["status"] == "supported" and not trial["issues"]:
+            alt = make_document(
+                "logo",
+                [trial],
+                settings=doc["settings"],
+                threads=colors,
+                artwork=doc["artwork"],
+            )
+            cov = trial["coverage"]["top"]
+            evidence.update(coverage=cov, cuts=len(cuts(alt)), sequence=alt["status"])
+            if alt["status"] == "supported" and (
+                doc["status"] == "unsupported" or len(cuts(alt)) < len(cuts(doc))
+            ):
+                doc = alt
+                plans = [trial]
+                evidence["selected"] = True
+                choices[0].update(
+                    strategy="mixed",
+                    reason="Exact slab ownership",
+                    status="supported",
+                    issues=[],
+                    coverage=cov["area_ratio"],
+                    residual=cov["uncovered_area_mm2"],
+                )
+                choices[0]["partition"]["production_strategy"] = "mixed"
     tick("validating_geometry", canonical(doc["commands"]))
     native = canonical(doc)
     limit(len(native) <= s.artifact_bytes)
@@ -513,7 +625,7 @@ def _process(data, c, s, stage, export):
             grid=grid,
             adjustments=sum(bool(x.get("adjusted")) for x in steps),
             profile="generic-dst-1",
-            algorithm="slabs-1 / orientation-1 / grid-2",
+            algorithm="ink-2 / contour-2 / grid-rows",
             trims=cuts(doc),
             palette=colors,
         ),

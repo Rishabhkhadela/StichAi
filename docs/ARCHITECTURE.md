@@ -87,3 +87,7 @@ See [Geometry schema 1](GEOMETRY_FEATURE_SCHEMA.md) and [the release audit](PHAS
 ## Phase 12.3
 
 The local launcher hosts the lightweight shell and SQLite adapter on one loopback port. Both workers use the same pipeline. See [Standalone architecture](STANDALONE_ARCHITECTURE.md).
+
+## Phase 12.4
+
+The shared pipeline owns segmentation recovery and candidate selection. Engine modules topology.py, mixed.py and row_planning.py do not depend on the service. Both application modes consume identical native plans through STAI replay. The contour-2 policy identifies 0.7.0 documents while historical policies retain their old replay semantics. See [topology](TOPOLOGY_AWARE_SEGMENTATION.md) and [mixed paths](MIXED_STITCH_STRATEGY.md).

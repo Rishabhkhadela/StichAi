@@ -207,3 +207,17 @@ it("keeps all three ordered thread passes and releases seek state", () => {
   expect(sim.grid.size).toBe(0);
   expect(sim.prefix.byteLength).toBe(0);
 });
+
+it("drops disposed scene references without mutating the caller", () => {
+  const canvas = {
+    width: 300, height: 200, getContext: () => ({ clearRect: vi.fn() }),
+  } as unknown as HTMLCanvasElement;
+  const sim = new Playback(canvas, scene, opts);
+  const count = scene.events.length;
+  sim.dispose();
+  sim.dispose();
+  expect(sim.scene.events).toHaveLength(0);
+  expect(sim.scene.blocks).toHaveLength(0);
+  expect(scene.events).toHaveLength(count);
+  expect(count).toBeGreaterThan(0);
+});

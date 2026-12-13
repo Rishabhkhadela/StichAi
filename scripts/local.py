@@ -4,6 +4,8 @@ import argparse
 import json
 import os
 import secrets
+import re
+import sqlite3
 import shutil
 import socket
 import subprocess
@@ -50,6 +52,24 @@ def exclusive(root):
         yield
 
 
+def session_state(root):
+    file = root / "session.json"
+    try:
+        if file.is_symlink() or file.stat().st_size > 256:
+            raise ValueError
+        port, token = json.loads(file.read_bytes())
+        if (
+            type(port) is not int
+            or not 1024 <= port <= 65535
+            or not isinstance(token, str)
+            or not re.fullmatch(r"[A-Za-z0-9_-]{43}", token)
+        ):
+            raise ValueError
+        return port, token
+    except (ValueError, TypeError, OSError) as e:
+        raise SystemExit("Invalid or missing local session. Start Studio again.") from e
+
+
 def request(port, path, token):
     req = urllib.request.Request(
         f"http://127.0.0.1:{port}/api/" + path,
@@ -87,14 +107,24 @@ def serve(root, port, pending, auto):
     def ready():
         for _ in range(150):
             time.sleep(0.1)
+            if server.should_exit:
+                return
             if server.started:
                 try:
                     if request(port, "jobs", token) != 200:
                         continue
                 except OSError:
                     continue
-                with session.open("x") as f:
-                    json.dump([port, token], f)
+                # Publish a complete private session record even on slow file systems.
+                pending_file = root / "session.pending"
+                pending_file.unlink(missing_ok=True)
+                try:
+                    with pending_file.open("x") as f:
+                        json.dump([port, token], f)
+                    os.replace(pending_file, session)
+                except OSError:
+                    server.should_exit = True
+                    return
                 if auto:
                     webbrowser.open(f"http://127.0.0.1:{port}/#{token}")
                 print(
@@ -103,11 +133,15 @@ def serve(root, port, pending, auto):
                 return
         server.should_exit = True
 
-    threading.Thread(target=ready, daemon=True).start()
+    watcher = threading.Thread(target=ready, daemon=True)
+    watcher.start()
     try:
         server.run()
     finally:
+        server.should_exit = True
+        watcher.join(3)
         session.unlink(missing_ok=True)
+        (root / "session.pending").unlink(missing_ok=True)
 
 
 def main():
@@ -150,9 +184,7 @@ def main():
         state = root / "session.json"
         if not state.exists():
             raise SystemExit("No active Studio session")
-        port, token = json.loads(state.read_text())
-        if type(port) is not int or not 1024 <= port <= 65535:
-            raise SystemExit("Invalid session")
+        port, token = session_state(root)
         if a.action == "stop":
             request(port, "stop", token)
         elif request(port, "jobs", token) == 200:
@@ -172,7 +204,12 @@ def main():
             with socket.socket() as sock:
                 if os.name != "nt":
                     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-                sock.bind((a.host, a.port))
+                try:
+                    sock.bind((a.host, a.port))
+                except OSError as e:
+                    raise SystemExit(
+                        f"Loopback port {a.port} unavailable. Close the other session or use --port 8877."
+                    ) from e
             free = shutil.disk_usage(root).free
             if free < (1024 if a.action != "start" else 300) * 1024**2:
                 raise SystemExit("Insufficient free disk space")
@@ -231,4 +268,17 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except sqlite3.DatabaseError:
+        raise SystemExit(
+            "Workspace database is unavailable or corrupt. Stop Studio and restore a verified backup."
+        ) from None
+    except PermissionError:
+        raise SystemExit(
+            "Access denied. Select a private writable --root directory."
+        ) from None
+    except (OSError, ValueError):
+        raise SystemExit(
+            "Studio session or storage unavailable. Check the workspace and run doctor."
+        ) from None

@@ -1,0 +1,158 @@
+[
+  {
+    "id": "rook",
+    "path": "rook.png",
+    "category": "solid pictograph / rook",
+    "source": "DejaVu Sans U+265C",
+    "license": "LICENSE.txt",
+    "font_sha256": "57f73e11f51999432bf7ab22ce55b6f945d5eca1bf824404cfa9ec2e3718c84e",
+    "sha256": "2ca08cd5086f69276ab038cadce84660fc11a413696efe5e1c68ba33ee24e172",
+    "config": {
+      "width_mm": 22,
+      "size": 192
+    }
+  },
+  {
+    "id": "pawn",
+    "path": "pawn.png",
+    "category": "solid pictograph / pawn",
+    "source": "DejaVu Sans U+265F",
+    "license": "LICENSE.txt",
+    "font_sha256": "57f73e11f51999432bf7ab22ce55b6f945d5eca1bf824404cfa9ec2e3718c84e",
+    "sha256": "711ff6c32878d96c1f623f54d7c25728203088d071bc32faab0a919fec84d72a",
+    "config": {
+      "width_mm": 22,
+      "size": 192
+    }
+  },
+  {
+    "id": "knight",
+    "path": "knight.png",
+    "category": "solid pictograph / knight",
+    "source": "DejaVu Sans U+265E",
+    "license": "LICENSE.txt",
+    "font_sha256": "57f73e11f51999432bf7ab22ce55b6f945d5eca1bf824404cfa9ec2e3718c84e",
+    "sha256": "9dc085a4145ef1f36818cacb624c4086a6f4cf50d3735a950497b041799da7b4",
+    "config": {
+      "width_mm": 22,
+      "size": 192
+    }
+  },
+  {
+    "id": "spade",
+    "path": "spade.png",
+    "category": "solid pictograph / spade",
+    "source": "DejaVu Sans U+2660",
+    "license": "LICENSE.txt",
+    "font_sha256": "57f73e11f51999432bf7ab22ce55b6f945d5eca1bf824404cfa9ec2e3718c84e",
+    "sha256": "e91c869da71c47d93eea831eaca559bd28fa06d35049604e9e2f96fc6144d2e2",
+    "config": {
+      "width_mm": 22,
+      "size": 192
+    }
+  },
+  {
+    "id": "club",
+    "path": "club.png",
+    "category": "solid pictograph / club",
+    "source": "DejaVu Sans U+2663",
+    "license": "LICENSE.txt",
+    "font_sha256": "57f73e11f51999432bf7ab22ce55b6f945d5eca1bf824404cfa9ec2e3718c84e",
+    "sha256": "87ab11e864a2b8f9be803ac6cf57c35b1282ce3aa0adbc4e522c1278c90316a1",
+    "config": {
+      "width_mm": 22,
+      "size": 192
+    }
+  },
+  {
+    "id": "telephone",
+    "path": "telephone.png",
+    "category": "solid pictograph / telephone",
+    "source": "DejaVu Sans U+260E",
+    "license": "LICENSE.txt",
+    "font_sha256": "57f73e11f51999432bf7ab22ce55b6f945d5eca1bf824404cfa9ec2e3718c84e",
+    "sha256": "36f977629884677026841d0d1ebc2f6ea27d8f090849aa88558a9223918f545f",
+    "config": {
+      "width_mm": 22,
+      "size": 192
+    }
+  },
+  {
+    "id": "plane",
+    "path": "plane.png",
+    "category": "solid pictograph / plane",
+    "source": "DejaVu Sans U+2708",
+    "license": "LICENSE.txt",
+    "font_sha256": "57f73e11f51999432bf7ab22ce55b6f945d5eca1bf824404cfa9ec2e3718c84e",
+    "sha256": "d2fa408305af0d9b6a81ad6fed3e6104a681c2ab9f330320b55639f2a0ef526b",
+    "config": {
+      "width_mm": 22,
+      "size": 192
+    }
+  },
+  {
+    "id": "umbrella-silhouette",
+    "path": "umbrella-silhouette.png",
+    "category": "solid pictograph / umbrella-silhouette",
+    "source": "DejaVu Sans U+2602",
+    "license": "LICENSE.txt",
+    "font_sha256": "57f73e11f51999432bf7ab22ce55b6f945d5eca1bf824404cfa9ec2e3718c84e",
+    "sha256": "d4b238fecc6cefe90a8707820ac73c9198f13ab2df42413d362d277b6d4d4b41",
+    "config": {
+      "width_mm": 22,
+      "size": 192
+    }
+  },
+  {
+    "id": "flag",
+    "path": "flag.png",
+    "category": "solid pictograph / flag",
+    "source": "DejaVu Sans U+2691",
+    "license": "LICENSE.txt",
+    "font_sha256": "57f73e11f51999432bf7ab22ce55b6f945d5eca1bf824404cfa9ec2e3718c84e",
+    "sha256": "6706d9f1402c32581fdfd416fc8c9d7f4ab9898424d57439ccb43efa5451bdee",
+    "config": {
+      "width_mm": 22,
+      "size": 192
+    }
+  },
+  {
+    "id": "radiation",
+    "path": "radiation.png",
+    "category": "solid pictograph / radiation",
+    "source": "DejaVu Sans U+2622",
+    "license": "LICENSE.txt",
+    "font_sha256": "57f73e11f51999432bf7ab22ce55b6f945d5eca1bf824404cfa9ec2e3718c84e",
+    "sha256": "4dc64cb66c88dd9660f00c98eafdd02d2fe12cd9429ee54cee7f8f701ae3cd10",
+    "config": {
+      "width_mm": 22,
+      "size": 192
+    }
+  },
+  {
+    "id": "peace",
+    "path": "peace.png",
+    "category": "solid pictograph / peace",
+    "source": "DejaVu Sans U+262E",
+    "license": "LICENSE.txt",
+    "font_sha256": "57f73e11f51999432bf7ab22ce55b6f945d5eca1bf824404cfa9ec2e3718c84e",
+    "sha256": "66d7ff78f655a11da3693f80723613c95d77630a706765e5a6ce310762c46b6b",
+    "config": {
+      "width_mm": 22,
+      "size": 192
+    }
+  },
+  {
+    "id": "yin-yang",
+    "path": "yin-yang.png",
+    "category": "solid pictograph / yin-yang",
+    "source": "DejaVu Sans U+262F",
+    "license": "LICENSE.txt",
+    "font_sha256": "57f73e11f51999432bf7ab22ce55b6f945d5eca1bf824404cfa9ec2e3718c84e",
+    "sha256": "4db3cba750cfd1dac668a65710b17c99256e5df40fd27338796bd9250a47a64a",
+    "config": {
+      "width_mm": 22,
+      "size": 192
+    }
+  }
+]

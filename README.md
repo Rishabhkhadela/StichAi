@@ -170,3 +170,7 @@ Open an offline viewer from outputs/phase10 or use the installed stitchai-simula
 ## Phase 12.2
 
 See [the audit](docs/PHASE12_2_AUDIT.md) and [strict grid planning](docs/MACHINE_GRID_PLANNING.md). The original regression set yielded 6 of 20 strict files. Held-back drawings yielded 2 of 16. Physical approval and operational acceptance are pending.
+
+## Phase 12.4 local engineering checkpoint
+
+Start with [Windows setup](docs/WINDOWS_LOCAL_SETUP.md) or [Docker-free setup](docs/DOCKER_FREE_SETUP.md). Standalone Studio uses SQLite and a local worker. The hosted stack is optional for this workflow. See the [current audit](docs/PHASE12_4_AUDIT.md) for digital conversion rates, setup verification and open issues. Native Windows and physical sewing remain unverified. Keep rejected jobs in review.

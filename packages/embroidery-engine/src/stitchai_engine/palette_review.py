@@ -55,10 +55,28 @@ def analyze(image, colors, merge=0):
                 alpha_area_delta_px=0,
                 alpha_boundary_displacement_px=0,
                 mean_delta_e=float(err.mean()),
+                p95_delta_e=float(np.percentile(err, 95)),
+                thread_priority=sorted(
+                    [
+                        dict(rgb=m.candidate.rgb, pixels=m.candidate.pixel_count)
+                        for m in s.color_masks
+                    ],
+                    key=lambda v: (-v["pixels"], v["rgb"]),
+                ),
+                high_error_pixels=int((err > 10).sum()),
                 max_delta_e=float(err.max()),
                 changed_pixels=int(np.count_nonzero(err > 1e-6)),
                 review=True,
                 preview=Image.fromarray(rgb),
             )
+        )
+    # Never silently apply a recommendation. A small region count alone is insufficient.
+    base = result[0]
+    for r in result:
+        r["fidelity_gate"] = bool(
+            r["mean_delta_e"] <= min(8, base["mean_delta_e"] + 1)
+            and r["p95_delta_e"] <= 15
+            and r["regions"] <= 64
+            and r["alpha_holes"] == base["alpha_holes"]
         )
     return result

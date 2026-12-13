@@ -38,3 +38,5 @@ The evaluation pack redistributes raster derivatives from Lucide 0.577.0 under t
 ## Phase 12.3
 
 The local shell builds with the existing TypeScript compiler under Apache 2.0. The Windows CLI dependency Colorama 0.4.6 uses BSD-3-Clause. The 24 Lucide 0.577.0 raster derivatives retain the ISC and MIT notices in datasets/phase12_3/LUCIDE-LICENSE.txt. The setup downloads third-party packages separately.
+
+Phase 12.4 includes 12 rendered DejaVu Sans pictographs in datasets/phase12_4. The manifest identifies code points, the source font hash and image hashes. See LICENSE.txt there for the Bitstream Vera notice and DejaVu terms. No font binary or expert embroidery label is distributed.

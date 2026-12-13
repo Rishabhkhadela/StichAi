@@ -111,3 +111,7 @@ See [Strategy and candidate selection](STITCH_STRATEGY_SELECTION.md) and [the re
 ## Phase 12.3
 
 Engine 0.6.0 adds [exact partitions](GEOMETRY_DECOMPOSITION.md), [grid-aware columns](ADVANCED_MACHINE_GRID_PLANNING.md) and [oriented paths](MULTICOLOR_SEQUENCING.md). Existing strict gates remain mandatory.
+
+## Engine 0.7.0
+
+Read [segmentation](TOPOLOGY_AWARE_SEGMENTATION.md), [contours](COMPLEX_ARTWORK_DECOMPOSITION.md), [ownership](MIXED_STITCH_STRATEGY.md) and [fidelity](PALETTE_FIDELITY.md). All candidate plans undergo existing containment, hole, density and physical-width gates. The profile stays generic DST at 0.1 mm with a 0.070711 mm maximum point error. The default tatami spacing is 0.4 mm with 0.5–4 mm movements. Default same-rail satin spacing is 0.4 mm with 0.5–7 mm movements and automatic width 1–6 mm. No automatic fabric approval or jump-to-trim assumption is allowed.

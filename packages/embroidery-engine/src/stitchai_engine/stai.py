@@ -94,7 +94,9 @@ def make_document(
     payload = dict(
         format="STAI",
         version="1.0.0",
-        engine_version="0.6.0"
+        engine_version="0.7.0"
+        if cfg.search == "contour-2"
+        else "0.6.0"
         if cfg.search == "orientation-1"
         else "0.5.0"
         if "routed" in (settings or {})

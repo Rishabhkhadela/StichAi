@@ -53,3 +53,7 @@ py -3.12 scripts/local.py stop
 ~~~
 
 The launcher, conversion, rejection, download and recovery workflow ran on Linux. PowerShell syntax and availability of x64 Windows CPython 3.12 wheels were checked separately. Native Windows execution remains unverified.
+
+## Phase 12.4
+
+Extract the complete archive to a fresh parent directory such as E:\StitchAI-12.4. Run the commands above from E:\StitchAI-12.4\StichAi where scripts and services are visible. An existing private workspace must be backed up while stopped before upgrading. To isolate experiments, add the same --root option with an absolute private path to every command. See [Windows verification](WINDOWS_VERIFICATION.md) for tested and outstanding scenarios.

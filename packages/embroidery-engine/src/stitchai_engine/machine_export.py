@@ -346,7 +346,7 @@ def write_export(doc, out, cfg, validate_only):
             compiler = (
                 compile_planned
                 if isinstance(doc, dict)
-                and doc.get("engine_version") in ("0.5.0", "0.6.0")
+                and doc.get("engine_version") in ("0.5.0", "0.6.0", "0.7.0")
                 else compile_export
             )
             data, decoded, steps, chart, stats = compiler(doc, cfg)

@@ -1,0 +1,21 @@
+{
+  "sample_id": null,
+  "family_group": null,
+  "artifact_rights": [],
+  "artifact_entry_template": {
+    "kind": null,
+    "sha256": null,
+    "private_uri": null,
+    "owner": null,
+    "consent_id": null,
+    "review_allowed": false,
+    "distribution_allowed": false,
+    "training_allowed": false
+  },
+  "reviewer_ids": [],
+  "machine_safety": {"status": "UNVERIFIED", "decode": null, "thread_and_cuts": null, "clearance": null},
+  "geometry_fidelity": {"status": "UNVERIFIED", "uncovered_mm2": null, "overflow_mm2": null, "hole_hits": null},
+  "physical_review": {"status": "UNVERIFIED", "file_sha256": null, "measured_mm": null, "comments": null, "defects": [], "photo_hashes": []},
+  "adjudication": null,
+  "training_enabled": false
+}

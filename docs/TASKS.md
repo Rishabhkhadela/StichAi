@@ -132,3 +132,7 @@ See [Training remains on hold](PHASE13_DATASET_READINESS.md) and [the release au
 ## Phase 12.3
 
 Completed local conversion, persisted versions, parity tests, branch fill, closed-grid validation and frozen evaluation. Open work includes the 34/84 target, heterogeneous subregion emission, redraw cost, Windows and operator checks.
+
+## Phase 12.4
+
+Implemented bounded pigment recovery, topology diagnostics, mixed slabs, contour ordering, row fitting, launcher checks and browser profiling. See PHASE12_4_AUDIT.md. Open work includes higher strict conversion on counter-heavy art, Windows verification, cold redraw improvement, memory attribution, protected hosted staging and physical testing.

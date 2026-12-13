@@ -82,3 +82,7 @@ See [Evaluation protocol](CONVERSION_EVALUATION.md) and [the release audit](PHAS
 ## Phase 12.3
 
 See [the audit](PHASE12_3_AUDIT.md) for tests and frozen evaluation commands. Use a new, empty local application root for scripts/local_browser123.py. Run hosted tests only against disposable migrated PostgreSQL and Redis.
+
+## Phase 12.4
+
+Use a disposable database and broker for the hosted integration suite. Keep local Studio data separate. Run python -m pytest -q with repository and scripts paths configured, then npm run check, npm run lint, npm test and npm run build in apps/web. Use scripts/fullstack12.sh only with a fresh absolute STITCHAI_EVIDENCE directory including the trailing slash. The specialized scripts and partitions are described in [the phase audit](PHASE12_4_AUDIT.md). Existing diagnostic scripts may default to earlier output paths. Use isolated checkouts and new evidence paths.

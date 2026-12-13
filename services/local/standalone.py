@@ -55,7 +55,11 @@ def limits():
 def protect(root, name):
     p = root / name
     if (
-        Path(name).name != name
+        not name
+        or name in {".", ".."}
+        or any(c in name for c in (":", "/", "\\", "\0"))
+        or name.endswith((" ", "."))
+        or Path(name).name != name
         or p.is_symlink()
         or p.resolve().parent != root.resolve()
     ):
@@ -120,6 +124,11 @@ class Store:
         self.root = root.resolve()
         self.db = protect(self.root, "studio.sqlite3")
         self.lock = threading.RLock()
+        if (
+            self.db.exists()
+            and self.sql("PRAGMA quick_check(1)")[0]["quick_check"] != "ok"
+        ):
+            raise sqlite3.DatabaseError("Workspace integrity check failed")
         self.timeout = timeout
         self.pending = pending
         self.stop = threading.Event()
@@ -229,8 +238,13 @@ class Store:
             args=(self.root, key, job["config"], tx, cancel),
             daemon=True,
         )
-        worker.start()
-        tx.close()
+        try:
+            worker.start()
+        except BaseException:
+            rx.close()
+            raise
+        finally:
+            tx.close()
         deadline = time.monotonic() + self.timeout
         result = None
         reason = "WORKER_INTERRUPTED"
@@ -264,15 +278,12 @@ class Store:
             if worker.is_alive():
                 worker.kill()
                 worker.join()
+            exit_code = worker.exitcode
+            worker.close()
         tmp = protect(self.root, key + ".part")
         with self.lock:
             cancelled = self.get(key)["status"] == "cancelling"
-            if (
-                result
-                and worker.exitcode == 0
-                and not cancelled
-                and not cancel.is_set()
-            ):
+            if result and exit_code == 0 and not cancelled and not cancel.is_set():
                 tmp.rename(protect(self.root, key + ".out"))
                 self.sql(
                     "UPDATE jobs SET result=?,status='done',stage='complete' WHERE id=? AND status='running'",
@@ -435,7 +446,10 @@ def create_local(store, token, port, shutdown=lambda: None):
 
     @app.get("/api/jobs/{key}/{name}")
     def read(key: UUID, name: str):
-        data = store.read(key.hex, name)
+        try:
+            data = store.read(key.hex, name)
+        except (ValueError, KeyError, OSError, TypeError) as exc:
+            raise HTTPException(409, "Missing or corrupt local artifact") from exc
         return Response(
             data,
             media_type="application/octet-stream",

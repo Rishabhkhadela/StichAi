@@ -156,7 +156,9 @@ async function openJob(j, select = true) {
             " colors · " +
             item.regions +
             " regions · mean color difference ΔE " +
-            item.mean_delta_e.toFixed(1),
+            item.mean_delta_e.toFixed(1) +
+            " · 95th percentile " + item.p95_delta_e.toFixed(1) +
+            (item.fidelity_gate ? " · Inspect details" : " · Color loss or complexity needs review"),
         );
         button("palettes", "Set limit to " + item.max_colors, async () => {
           form.elements.namedItem("max_colors").value = item.max_colors;
