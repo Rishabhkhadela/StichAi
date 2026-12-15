@@ -1,0 +1,16 @@
+# Product roadmap
+
+## Phase 12.9 · local foundation
+
+The dashboard, creative briefs, reference and artwork import, version gallery, basic transformations, explicit decisions and handoff to the existing engine are available for local evaluation. The deterministic engine and previous region editor remain in use. Optional generation is a provider contract with no bundled model.
+
+## Before a wider release
+
+1. Resolve the Windows interruption using the owner's smoke report, job-level diagnostic timeline and version comparison. Verify a known-good design, restart, shutdown and a failing customer case under the owner's control.
+2. Evaluate a genuine operator-provided sketch model on appropriate hardware. Record latency, memory, artwork quality, license review and failures. Add image conditioning only with explicit support.
+3. Extend hosted workspaces with private artwork storage, tenant-scoped revisions and approvals, generation workers, quotas, audit and deletion policy. Verify tenant denial, revocation and storage recovery.
+4. Continue independent engine benchmarks, trim policy work and physical sew-outs. Keep unmet export targets visible. Do not infer machine safety from the dashboard.
+
+## Phase 13.1 recommendation
+
+Proceed with internal creative workflow iteration and planning. Hold production rollout, commercial model commitments, public deployment and claims of Windows support until the relevant gates pass. No training or billing work is included.

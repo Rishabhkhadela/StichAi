@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>StitchAI · Creative workspace</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="stylesheet" href="/creative.css" />
+    <script type="module" src="/creative.js"></script>
+  </head>
+  <body>
+    <aside>
+      <strong><span>✳</span> StitchAI</strong>
+      <nav aria-label="Workspace">
+        <a href="/">Dashboard</a><a href="/?view=new">Create design</a
+        ><a href="/?view=ideas">AI Design Studio</a
+        ><a href="/?view=library">My designs</a
+        ><a href="/index.html">Embroidery Studio</a
+        ><a href="/?view=exports">Export history</a
+        ><a href="/?view=settings">Settings</a>
+      </nav>
+      <footer>
+        ● &nbsp; Local workspace<br /><small>Stored on this device</small>
+      </footer>
+    </aside>
+    <main>
+      <header>
+        <b id="title">Dashboard</b
+        ><a class="primary" href="/?view=new">＋ New design</a>
+      </header>
+      <div id="alert" role="alert"></div>
+      <div id="page" aria-live="polite">Opening your workspace…</div>
+    </main>
+    <template id="hero"
+      ><section class="hero">
+        <div>
+          <label>CREATIVE STUDIO</label>
+          <h1>What would you<br />like to stitch?</h1>
+          <p>
+            Start with an idea. Refine your artwork, approve it, then see it in
+            stitches.
+          </p>
+          <a class="primary" href="/?view=ideas">Describe your idea &nbsp; →</a>
+        </div>
+        <svg viewBox="0 0 340 310" aria-hidden="true">
+          <defs>
+            <pattern
+              id="linen"
+              width="5"
+              height="5"
+              patternUnits="userSpaceOnUse"
+            >
+              <path d="M0 1H5 M1 0V5" stroke="#f3e5d1" stroke-width="1" />
+            </pattern>
+            <g id="petal">
+              <path
+                d="M0 0 C-54 -12 -42 -81 0 -72 C38 -73 45 -17 0 0"
+                fill="currentColor"
+              />
+              <path
+                d="M0 -6 Q-30 -24 -22 -54 M0 -8 L0 -63 M0 -6 Q23 -26 19 -54"
+                fill="none"
+                stroke="#fff0d6"
+                stroke-width="2"
+                stroke-dasharray="5 3"
+              />
+            </g>
+            <g id="leaf">
+              <path d="M0 0 Q-57 -19 -29 -67 Q12 -45 0 0" fill="#296456" />
+              <path
+                d="M0 0 L-25 -56"
+                stroke="#d5dc9d"
+                stroke-width="2"
+                stroke-dasharray="4 3"
+              />
+            </g>
+          </defs>
+          <g transform="rotate(12 170 160)">
+            <path
+              d="M160 32V9H182V32 M152 12H190"
+              stroke="#b4773b"
+              fill="none"
+              stroke-width="6"
+            />
+            <circle
+              cx="170"
+              cy="162"
+              r="132"
+              fill="#fffaf1"
+              stroke="#b67946"
+              stroke-width="12"
+            />
+            <circle
+              cx="170"
+              cy="162"
+              r="132"
+              fill="url(#linen)"
+              stroke="#e9ac6f"
+              stroke-width="7"
+            />
+            <circle
+              cx="170"
+              cy="162"
+              r="116"
+              stroke="#b59c86"
+              stroke-dasharray="4 4"
+              fill="none"
+            />
+            <path
+              d="M174 270Q196 184 154 124 M180 241Q206 203 239 184"
+              stroke="#21564c"
+              fill="none"
+              stroke-width="5"
+            />
+            <use href="#leaf" transform="translate(181 237) rotate(-32)" />
+            <use href="#leaf" transform="translate(177 207) rotate(70)" />
+            <use
+              href="#leaf"
+              transform="translate(171 185) rotate(-49) scale(.8)"
+            />
+            <g transform="translate(148 132) scale(.95)" color="#c44b36">
+              <use href="#petal" />
+              <use href="#petal" transform="rotate(60)" color="#f18462" />
+              <use href="#petal" transform="rotate(120)" />
+              <use href="#petal" transform="rotate(180)" color="#f18462" />
+              <use href="#petal" transform="rotate(240)" />
+              <use href="#petal" transform="rotate(300)" color="#f18462" />
+              <circle r="21" fill="#efa834" />
+              <circle
+                r="14"
+                stroke="#6f401e"
+                stroke-width="5"
+                stroke-dasharray="2 5"
+                fill="none"
+              />
+            </g>
+            <use
+              href="#petal"
+              color="#d2992c"
+              transform="translate(232 189) rotate(20) scale(.64)"
+            />
+          </g>
+        </svg></section
+    ></template>
+  </body>
+</html>

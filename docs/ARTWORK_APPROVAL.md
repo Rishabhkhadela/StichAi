@@ -1,0 +1,7 @@
+# Local artwork approval
+
+Approval binds the selected revision id and the SHA-256 of the original file. The local client sends both when approving. The server verifies current ownership and reads and hashes the stored bytes. The decision and preliminary assessment are recorded separately from artwork. Neither the text prompt nor a displayed thumbnail is used as engine input.
+
+New uploads, copies and every new revision require independent review, even with identical hashes. A new review or rejection supersedes earlier approval for future submissions. Selecting a thumbnail alone does not approve it. Approval can be granted again to an older immutable version. Jobs already admitted continue with their frozen input. Historical approvals and published artifacts remain available.
+
+Preflight uses the alpha bounding box, a default 30 mm width or the supplied dimensions, and the default 100 mm square hoop. Width wins over a conflicting height. RGBA counts are capped at 256. The segmentation scan uses at most 262,144 pixels and 128 regions. Components are counted per color, including their holes. Component boxes narrower than 1 mm are flagged. A locally thin neck in a wide shape can escape this heuristic. Over-limit detail produces an explicit warning and unknown fields. Final engine processing, actual hoop margins, protected holes and strict machine checks remain authoritative. No advisory changes artwork or authorizes a machine file.

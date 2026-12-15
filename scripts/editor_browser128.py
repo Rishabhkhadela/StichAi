@@ -57,7 +57,7 @@ def run(root, out, repo, cycles):
             window.setTimeout=(fn,ms,...args)=>{const id=st(()=>{timers.delete(id);fn(...args)},ms);timers.add(id);return id};
             window.clearTimeout=id=>{timers.delete(id);ct(id)};
             window.measure=()=>({urls:live.size,timers:timers.size,entries:performance.getEntries().length,canvasBytes:[...document.querySelectorAll('canvas')].reduce((s,c)=>s+c.width*c.height*4,0),versions:document.querySelectorAll('#list button').length})""")
-            page.goto(f"http://127.0.0.1:{port}/#{token}")
+            page.goto(f"http://127.0.0.1:{port}/index.html#{token}")
             cdp = page.context.new_cdp_session(page)
             url = f"http://127.0.0.1:{port}/api/jobs"
 

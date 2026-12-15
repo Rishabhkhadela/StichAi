@@ -29,6 +29,7 @@ for folder in [
     sys.path.insert(0, str(REPO / folder))
 for k in list(os.environ):
     if k.startswith(("STITCHAI_", "NEXT_PUBLIC_SUPABASE_")) and k not in (
+        "STITCHAI_SKETCH_PROVIDER",
         "STITCHAI_LOCAL_DIR",
         "STITCHAI_LOCAL_PORT",
     ):
@@ -348,6 +349,9 @@ def main():
 
 
 if __name__ == "__main__":
+    import multiprocessing
+
+    multiprocessing.freeze_support()
     try:
         main()
     except subprocess.CalledProcessError as error:

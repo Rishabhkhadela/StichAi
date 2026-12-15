@@ -63,7 +63,7 @@ def run():
             p.terminate()
             raise TimeoutError("Studio did not become ready")
         port, key = json.load(open(where / "session.json"))
-        return p, f"http://127.0.0.1:{port}/#{key}", time.perf_counter() - start
+        return p, f"http://127.0.0.1:{port}/index.html#{key}", time.perf_counter() - start
 
     def stop(p, where):
         subprocess.run(command("stop", where), check=True)

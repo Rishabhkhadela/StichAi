@@ -33,17 +33,17 @@ from stitchai_engine.stai import (
     canonical,
     make_document,
     parse,
-    verify,
     verification_scope,
+    verify,
 )
 from stitchai_engine.stitch_generation import StitchComplexityError
+from stitchai_engine.topology import adjacency, restore_ink
 from stitchai_engine.vectorization import vectorize_segmentation
 from stitchai_engine.vectorization_models import (
     VectorizationComplexityError,
     VectorizationConfig,
 )
 
-from stitchai_engine.topology import adjacency, restore_ink
 from .config import ENGINE, Problem
 
 
@@ -249,7 +249,8 @@ def _process(data, c, s, stage, export):
                 rgb = tuple(bytes.fromhex(opt.thread[1:]))
                 # Preserve ownership even if two independent assignments look alike.
                 r = replace(
-                    r, color_id="color-thread-" + digest(r.source_region_id.encode())[:16]
+                    r,
+                    color_id="color-thread-" + digest(r.source_region_id.encode())[:16],
                 )
         colors[r.color_id] = rgb
         regions.append(r)

@@ -11,7 +11,7 @@ const el = (id) => document.getElementById(id),
   seek = el("seek");
 if (location.hash) {
   sessionStorage.studio = location.hash.slice(1);
-  history.replaceState(null, "", "/");
+  history.replaceState(null, "", location.pathname + location.search);
 }
 let current = null,
   sim,
@@ -236,6 +236,38 @@ async function openJob(j, select = true, internal = false) {
   }
   if (!j.result) {
     if (j.status === "failed") {
+      const info = await (await api(base + "diagnostics")).json();
+      if (seq !== revision) return;
+      const last = info.events.findLast((e) => e.exception),
+        exit = info.events.findLast((e) => e.kind === "exit");
+      const stage = info.events.findLast((e) => e.kind === "stage");
+      add(
+        "details",
+        "p",
+        "Last stage · " +
+          (stage?.stage || "startup") +
+          " · Worker exit " +
+          (exit?.code ?? "unknown") +
+          " · " +
+          (last?.exception || j.stage),
+      );
+      if (j.stage.includes("INTERRUPTED") || j.stage === "TIMEOUT")
+        add(
+          "details",
+          "p",
+          "Save the diagnostic report. Check free disk space and workspace permissions, then run the Windows smoke test in a separate folder.",
+        );
+      button("actions", "Download diagnostics", () => {
+        const a = document.createElement("a");
+        a.download = "worker-" + j.id + ".json";
+        a.href = URL.createObjectURL(
+          new Blob([JSON.stringify(info, null, 2)], {
+            type: "application/json",
+          }),
+        );
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+      });
       const response = await api(base + "source");
       const data = await response.arrayBuffer();
       if (seq !== revision) return;
@@ -438,6 +470,7 @@ async function openJob(j, select = true, internal = false) {
     },
   });
 }
+let requested = new URLSearchParams(location.search).get("job");
 async function refresh() {
   const request = ++generation;
   const rows = await (await api("")).json(),
@@ -456,6 +489,12 @@ async function refresh() {
     t.textContent =
       j.status + " · " + new Date(j.created * 1000).toLocaleString();
     b.append(t);
+  }
+  if (requested) {
+    const row = rows.find((j) => j.id === requested);
+    requested = null;
+    if (row) return openJob(row);
+    say("Version not found. Choose one from the project history.");
   }
   const updated = rows.find((j) => j.id === current?.id);
   if (

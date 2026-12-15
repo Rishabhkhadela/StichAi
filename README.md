@@ -1,5 +1,13 @@
 # StitchAI
 
+## Phase 12.9 · Creative workspace
+
+Start with an idea, save a brief, compare sketches, refine one and explicitly approve it before digitizing. Direct import remains available. Use the [Windows setup and interruption guide](docs/WINDOWS_TROUBLESHOOTING.md) in a new folder. Native Windows acceptance is blocked. Real generation requires a separately installed provider. The local dashboard and existing embroidery editor share the same strict engine. Hosted creative projects remain planned.
+
+[Workflow](docs/CREATIVE_DESIGN_WORKFLOW.md) · [Vision](docs/PRODUCT_VISION.md) · [Architecture](docs/SAAS_ARCHITECTURE.md) · [Engineering audit](docs/PHASE12_9_AUDIT.md) · [Next steps](docs/UPDATED_DEVELOPMENT_ROADMAP.md)
+
+The earlier release instructions below are historical.
+
 ## Phase 12.5 · Local Studio
 
 [Engineering audit](docs/PHASE12_5_AUDIT.md) · [Windows execution gate](docs/WINDOWS_RUNTIME_VALIDATION.md) · [Strict grid planning](docs/GLOBAL_MACHINE_GRID_PLANNING.md)

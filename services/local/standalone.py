@@ -5,27 +5,38 @@ import base64
 import json
 import multiprocessing as mp
 import os
-import secrets
 import re
+import secrets
 import shutil
 import sqlite3
 import threading
 import time
 from contextlib import asynccontextmanager, closing
 from pathlib import Path
+from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException, Request, Response
-from typing import Literal
-from pydantic import BaseModel, Field, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.concurrency import run_in_threadpool
 from stitchai_api.config import ENGINE, Design, Problem, Settings
-from stitchai_engine.stai import canonical
 from stitchai_api.pipeline import digest, png, process, validate
 from stitchai_engine.palette_review import analyze
+from stitchai_engine.stai import canonical
+
+if __package__:
+    from . import creative
+    from . import studio_runtime as runtime
+else:
+    import creative
+    import studio_runtime as runtime
 
 STATIC = Path(__file__).resolve().parents[2] / "apps/local"
 ASSETS = {
+    "creative.html": "text/html",
+    "creative.js": "text/javascript",
+    "creative.css": "text/css",
+    "workflow.js": "text/javascript",
     "index.html": "text/html",
     "editor.js": "text/javascript",
     "studio.js": "text/javascript",
@@ -201,7 +212,7 @@ def protect(root, name):
     return p
 
 
-def convert(root, key, settings, channel, cancel, expected):
+def convert(root, key, settings, channel, cancel, expected, diagnostics=False):
     try:
         if os.name == "posix":
             import resource
@@ -251,8 +262,12 @@ def convert(root, key, settings, channel, cancel, expected):
             )
         )
     except (InterruptedError, MemoryError, Problem) as e:
+        if diagnostics:
+            channel.send(("exception", runtime.failure(e)))
         channel.send(("error", getattr(e, "code", type(e).__name__)))
-    except Exception:
+    except Exception as exc:
+        if diagnostics:
+            channel.send(("exception", runtime.failure(exc)))
         channel.send(("error", "CONVERSION_ERROR"))
     finally:
         channel.close()
@@ -310,6 +325,11 @@ class Store:
         id TEXT PRIMARY KEY, project TEXT, name TEXT, created REAL, config TEXT, hash TEXT,
         engine TEXT, status TEXT, stage TEXT, result TEXT, retry_of TEXT)""")
 
+        self.sql(
+            "CREATE TABLE IF NOT EXISTS worker_events(job TEXT, stamp REAL, kind TEXT, info TEXT)"
+        )
+        creative.migrate(self)
+
     def sql(self, statement, params=()):
         with self.lock, closing(sqlite3.connect(self.db)) as db, db:
             db.row_factory = sqlite3.Row
@@ -332,6 +352,9 @@ class Store:
             "SELECT * FROM jobs WHERE status IN ('running','cancelling','queued')"
         ):
             k = row["id"]
+            runtime.event(
+                self, k, "interrupted", reason="startup recovery", published=False
+            )
             if row["status"] == "queued" and row["engine"] == ENGINE:
                 continue
             for suffix in (".part", ".out"):
@@ -342,7 +365,9 @@ class Store:
                 "UPDATE jobs SET status='failed', stage='INTERRUPTED' WHERE id=?", (k,)
             )
 
-    def enqueue(self, name, data, config, project=None, retry=None):
+    def enqueue(
+        self, name, data, config, project=None, retry=None, *, approved_art=False
+    ):
         with self.lock:
             if (
                 len(self.sql("SELECT id FROM jobs WHERE status='queued'"))
@@ -351,9 +376,11 @@ class Store:
                 raise HTTPException(429, "Queue full")
             if project:
                 prior = self.sql("SELECT name FROM jobs WHERE project=?", (project,))
-                if not prior:
+                if not prior and not approved_art:
                     raise HTTPException(404)
-                name = prior[0]["name"]
+                if prior:
+                    name = prior[0]["name"]
+                creative.check_source(self, project, digest(data))
             try:
                 validate(data, limits())
             except Problem as e:
@@ -376,6 +403,7 @@ class Store:
                     retry,
                 ),
             )
+            runtime.event(self, key, "queued", engine=ENGINE)
             return self.get(key)
 
     def edit(self, key, edit):
@@ -436,6 +464,7 @@ class Store:
             row = self.get(key)
             if row["status"] not in ("queued", "running"):
                 raise HTTPException(409)
+            runtime.event(self, key, "cancel_requested", reason="user")
             state = "cancelled" if row["status"] == "queued" else "cancelling"
             self.sql(
                 "UPDATE jobs SET status=?, stage=? WHERE id=?", (state, state, key)
@@ -452,7 +481,14 @@ class Store:
             job = rows[0]
             try:
                 self.run(job)
-            except Exception:
+            except Exception as exc:
+                runtime.event(
+                    self,
+                    job["id"],
+                    "parent_exception",
+                    **runtime.failure(exc),
+                    published=False,
+                )
                 self.sql(
                     "UPDATE jobs SET status='failed',stage='WORKER_INTERRUPTED' WHERE id=? AND status!='done'",
                     (job["id"],),
@@ -462,16 +498,25 @@ class Store:
         key = job["id"]
         if digest(protect(self.root, key + ".src").read_bytes()) != job["hash"]:
             raise ValueError
+        runtime.event(
+            self,
+            key,
+            "starting",
+            pid=os.getpid(),
+            timeout=self.timeout,
+            **runtime.identity(),
+        )
         ctx = mp.get_context("spawn")
         rx, tx = ctx.Pipe(False)
         cancel = ctx.Event()
         worker = ctx.Process(
-            target=convert,
+            target=runtime.launch,
             args=(self.root, key, job["config"], tx, cancel, job["hash"]),
             daemon=True,
         )
         try:
             worker.start()
+            runtime.event(self, key, "spawn", pid=worker.pid)
         except BaseException:
             rx.close()
             raise
@@ -488,6 +533,14 @@ class Store:
                     or time.monotonic() > deadline
                 ):
                     reason = "INTERRUPTED" if self.stop.is_set() else "TIMEOUT"
+                    runtime.event(
+                        self,
+                        key,
+                        "stopping",
+                        reason="user"
+                        if self.get(key)["status"] == "cancelling"
+                        else reason,
+                    )
                     cancel.set()
                     break
                 if rx.poll(0.1):
@@ -495,12 +548,16 @@ class Store:
                         kind, value = rx.recv()
                     except EOFError:
                         break
-                    if kind == "stage":
+                    if kind in ("exception", "started", "heartbeat"):
+                        runtime.event(self, key, kind, **value)
+                    elif kind == "stage":
+                        runtime.event(self, key, "stage", stage=value)
                         self.sql(
                             "UPDATE jobs SET stage=? WHERE id=? AND status='running'",
                             (value, key),
                         )
                     elif kind == "ready":
+                        runtime.event(self, key, "ready")
                         result = value
                     else:
                         reason = value
@@ -509,6 +566,7 @@ class Store:
             exit_code = finish_worker(
                 worker, result is not None, cancel, self.stop, deadline
             )
+            runtime.event(self, key, "exit", code=exit_code)
         tmp = protect(self.root, key + ".part")
         with self.lock:
             cancelled = self.get(key)["status"] == "cancelling"
@@ -533,7 +591,19 @@ class Store:
                     "UPDATE jobs SET result=?,status='done',stage='complete' WHERE id=? AND status='running'",
                     (result, key),
                 )
+                runtime.event(self, key, "published", published=True)
             else:
+                if self.stop.is_set():
+                    reason = "INTERRUPTED"
+                elif time.monotonic() > deadline:
+                    reason = "TIMEOUT"
+                runtime.event(
+                    self,
+                    key,
+                    "withheld",
+                    reason="user" if cancelled else reason,
+                    published=False,
+                )
                 if tmp.exists():
                     sharing_retry(shutil.rmtree, tmp)
                 self.sql(
@@ -583,6 +653,8 @@ def create_local(store, token, port, shutdown=lambda: None):
         finally:
             store.stop.set()
             store.thread.join(6)
+            if hasattr(store, "generator"):
+                store.generator.join(3)
 
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None, lifespan=lifespan)
     upload = asyncio.Lock()
@@ -604,6 +676,19 @@ def create_local(store, token, port, shutdown=lambda: None):
             h.get("authorization", "").encode(), ("Bearer " + token).encode()
         ):
             return Response(status_code=401)
+        if (
+            req.method == "POST"
+            and req.url.path.startswith("/api/creative")
+            and not req.url.path.endswith("/art")
+        ):
+            size = h.get("content-length", "")
+            if (
+                not size.isdecimal()
+                or len(size) > 6
+                or int(size) > 32768
+                or "transfer-encoding" in h
+            ):
+                return Response(status_code=413)
         res = await call(req)
         res.headers.update(
             {
@@ -615,9 +700,28 @@ def create_local(store, token, port, shutdown=lambda: None):
         )
         return res
 
+    creative.install(app, store, limits, upload)
+
+    @app.get("/api/jobs/{key}/diagnostics")
+    def diagnostics(key: UUID):
+        j = store.get(key.hex)
+        return dict(
+            job=key.hex,
+            status=j["status"],
+            stage=j["stage"],
+            published=j["status"] == "done",
+            current=runtime.identity(),
+            events=[
+                dict(time=e["stamp"], kind=e["kind"], **json.loads(e["info"]))
+                for e in store.sql(
+                    "SELECT * FROM worker_events WHERE job=? ORDER BY rowid", (key.hex,)
+                )
+            ],
+        )
+
     @app.get("/")
     def index():
-        return Response((STATIC / "index.html").read_bytes(), media_type="text/html")
+        return Response((STATIC / "creative.html").read_bytes(), media_type="text/html")
 
     @app.get("/api/ready")
     def ready():

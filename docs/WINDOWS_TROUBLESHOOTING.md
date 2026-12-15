@@ -1,0 +1,48 @@
+# Critical blocker · Studio opens but conversion reports WORKER INTERRUPTED
+
+**Native Windows acceptance is BLOCKED.** The existing installation can open Studio at 127.0.0.1:8765. The owner reports that every conversion fails with no stitches published. Its precise version, machine logs, exit code and failure stage have not been established. An older GitHub screenshot is insufficient to identify the running build. Keep the existing installation and data unchanged.
+
+## Check a fresh copy
+
+Extract StitchAI-Phase-12.9-Local-Setup.zip into a new E:\StichAi-12.9 directory. Open ordinary, non-elevated PowerShell. Use 64-bit Python 3.12 with the py launcher, Node 22 or 24, npm, at least 1 GiB free space and network access for first installation. Studio runs locally without Docker, Codex Desktop, a GPU or a paid service. Run one command at a time. Stop if any command fails.
+
+```powershell
+Set-Location -LiteralPath 'E:\StichAi-12.9\StichAi'
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+$trial = Join-Path $env:LOCALAPPDATA "StitchAI-129-test-$stamp"
+$report = Join-Path $env:TEMP "StitchAI-smoke-$stamp.json"
+py -3.12 scripts/local.py doctor --root "$trial" --port 8877
+py -3.12 scripts/local.py setup --root "$trial" --port 8877
+py -3.12 scripts/windows_smoke.py --root "$trial" --port 8877 --report "$report"
+Write-Output $report
+```
+
+The smoke test refuses a populated data root and an existing report filename. It checks the pinned dependencies and private launch, submits a known 120 × 60 red patch, verifies denial before approval, approves it, checks the worker startup and publication, reads both PNGs, verifies STAI and hashes, recompiles the plan and decodes the downloaded DST independently. It stops Studio, reopens the project, checks persisted artifacts and stops again. This procedure leaves the synthetic project in the test folder. A failed setup cannot be diagnosed by a later successful launch from a different folder.
+
+After PASS, open the same **test** workspace and try one previously failing design locally. Verify the version and compare it with the original installation. A supported digital conversion and a cleanly rejected export are distinct from an interrupted process.
+
+```powershell
+py -3.12 scripts/local.py start --root "$trial" --port 8877 --pending 1
+```
+
+Use the automatically opened tab. Press Ctrl+C in the running terminal to stop, or use the following in a second terminal with the same folder and the actual trial path.
+
+```powershell
+py -3.12 scripts/local.py stop --root "$trial" --port 8877
+```
+
+## Collect evidence safely
+
+Share only the smoke JSON and, for a failed conversion, **Download diagnostics** from that job. If setup itself fails, report the failing step and error code with personal paths removed. Never upload session.json, the tokenized browser URL, the workspace database, an environment dump, raw logs or private artwork. Check the original checkout separately with git rev-parse HEAD and git status --short when Git metadata exists. Do not reset or merge folders.
+
+| Last observation | Investigate next |
+| --- | --- |
+| No session or readiness | Check free space, loopback port, Python architecture, lock ownership and the private runtime installation. |
+| starting without spawn | Check parent exception, OS code, executable permissions, process policy and temporary directory. |
+| spawn without started | Check child interpreter, isolated module paths, Python startup, Windows Event Viewer and blocked executable events. |
+| started with import exception | Check the recorded dependency versions, traceback frames, DLL loading and pinned package installation. |
+| Stage or heartbeat then abrupt exit | Compare child PID, exit code, memory and last stage with Windows logs. An exit code alone does not prove memory exhaustion. |
+| TIMEOUT or cancellation | Check the recorded reason and stage. No automatic retry or timeout extension is applied. |
+| ready without publication | Inspect integrity failures, file-sharing locks, rename permissions, disk and SQLite access. Preserve any existing validated versions. |
+
+The parent currently allows 180 seconds for the ordinary job. The watchdog and staged integrity checks remain active. Transient sharing violations use the existing bounded retry schedule. Do not disable endpoint protection or run Studio as administrator to bypass an unexplained failure. The Linux forced-interruption experiment demonstrates diagnostics only. Windows acceptance requires a report from the owner's actual environment and investigation of any remaining interruptions.
