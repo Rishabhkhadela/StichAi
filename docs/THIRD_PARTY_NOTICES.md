@@ -45,3 +45,7 @@ Phase 12.4 includes 12 rendered DejaVu Sans pictographs in datasets/phase12_4. T
 ## Phase 12.5
 
 Liberation Sans Bold rendered twelve isolated evaluation glyphs. The source package notice and SIL OFL 1.1 terms are retained in datasets/phase12_5/LICENSE.txt. No font binary or new runtime dependency is included.
+
+## Optional Phase 13.1 generation lab
+
+See MODEL_LICENSES.md for the separate PyTorch and Hugging Face environment. No weights or GPU packages are part of ordinary Studio setup. Lab dependencies must be installed separately after license review.

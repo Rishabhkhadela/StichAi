@@ -1,0 +1,7 @@
+# Revision and preparation guide
+
+Select the saved original or upload an authorized PNG or JPEG. With a capable endpoint choose Refine displayed version and describe the new image. Lower strength tends to retain more of the input. Higher strength allows larger changes. The GPU adapter pads to a white 1024 square and performs full-image diffusion. It does not guarantee localized preservation, exact lettering, inpainting or ControlNet guidance. An extracted outline can be supplied as ordinary image input.
+
+For deterministic revisions choose rotate, crop, scale, palette reduction, near-white removal, threshold or outline. Near-white removal affects interior highlights as well. Threshold retains alpha. The outline tool composites on white and thresholds an inverted edge response. Compare against the original before approval. No operation silently replaces a revision.
+
+The palette shows frequent visible thumbnail colors. The gradient estimate counts neighboring visible pairs with a maximum channel difference of 1–12 on a thumbnail. The bounded segmentation scan reports regions, counters and component spans. Small components have a maximum bounding span below 2 mm. The 1 mm narrow flag uses the shorter bounding span. It can miss thin strokes within a large region. Above 512 squared pixels the reduced scan can miss holes. Check all counters again after conversion. Suggestions can be dismissed or copied into a new prompt for review. The 100 mm hoop comparison and advisory findings do not authorize export.

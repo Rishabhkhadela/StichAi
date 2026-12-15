@@ -48,7 +48,7 @@ class Local(Storage):
         p = self.root
         for part in checked(key).split("/"):
             p = p / part
-            if p.is_symlink():
+            if p.is_symlink() or (hasattr(p, "is_junction") and p.is_junction()):
                 raise Problem("INVALID_KEY")
         if not p.resolve().is_relative_to(self.root):
             raise Problem("INVALID_KEY")

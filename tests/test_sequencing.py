@@ -199,8 +199,8 @@ def test_cli_cleanup(tmp_path):
     out = tmp_path / "out"
     args = ["--input", str(f), "--output", str(out)]
     assert main(args + ["--reinforce"]) == 0
-    img = Image.open(out / "complete_stitch_plan.png")
-    assert max(img.size) >= 1200
+    with Image.open(out / "complete_stitch_plan.png") as img:
+        assert max(img.size) >= 1200
     assert (out / "reinforcement_stitches.svg").exists()
     (out / "mine.txt").write_text("preserve")
     assert main(args) == 0

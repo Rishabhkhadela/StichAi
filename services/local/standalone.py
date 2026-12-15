@@ -273,6 +273,18 @@ def convert(root, key, settings, channel, cancel, expected, diagnostics=False):
         channel.close()
 
 
+def receive_worker(rx):
+    """Windows may report ERROR_BROKEN_PIPE from poll itself on peer close."""
+    try:
+        return rx.recv() if rx.poll(0.1) else None
+    except EOFError:
+        return ("closed", None)
+    except BrokenPipeError as exc:
+        if getattr(exc, "winerror", None) != 109:
+            raise
+        return ("closed", None)
+
+
 def finish_worker(worker, ready, cancel, stop, deadline):
     """Allow a completed child to finalize. Preserve the watchdog and cancellation."""
     until = min(deadline, time.monotonic() + (10 if ready else 1))
@@ -526,7 +538,7 @@ class Store:
         result = None
         reason = "WORKER_INTERRUPTED"
         try:
-            while worker.is_alive() or rx.poll():
+            while True:
                 if (
                     self.stop.is_set()
                     or self.get(key)["status"] == "cancelling"
@@ -543,10 +555,10 @@ class Store:
                     )
                     cancel.set()
                     break
-                if rx.poll(0.1):
-                    try:
-                        kind, value = rx.recv()
-                    except EOFError:
+                message = receive_worker(rx)
+                if message is not None:
+                    kind, value = message
+                    if kind == "closed":
                         break
                     if kind in ("exception", "started", "heartbeat"):
                         runtime.event(self, key, kind, **value)
@@ -559,6 +571,8 @@ class Store:
                     elif kind == "ready":
                         runtime.event(self, key, "ready")
                         result = value
+                        # Terminal message. Join and verify exit and staged hashes below.
+                        break
                     else:
                         reason = value
         finally:

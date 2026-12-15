@@ -97,9 +97,9 @@ def test_security_upload():
     assert validate(artwork("transparent"), Settings()).had_transparency
 
 
-def test_security_storage(tmp_path):
+def test_security_storage(tmp_path, directory_link):
     store = Local(Settings(root=tmp_path))
-    (tmp_path / "link").symlink_to(tmp_path.parent, target_is_directory=True)
+    directory_link(tmp_path / "link", tmp_path.parent)
     for k in ("../escape", "a/../../etc", "/x", "link/escape", "a\\file", "a/%2e%2e"):
         with pytest.raises(Problem):
             store.put(k, b"x", "text/plain")

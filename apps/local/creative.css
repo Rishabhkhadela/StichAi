@@ -305,3 +305,34 @@ dialog button {
 .grid > .card {
   margin: 0;
 }
+
+textarea {
+  min-height: 126px;
+  line-height: 1.55;
+}
+input[type="checkbox"] {
+  width: auto;
+  margin-right: 8px;
+  accent-color: var(--accent);
+}
+.generation {
+  margin-top: 20px;
+  border-top: 3px solid var(--accent);
+}
+#comparison {
+  overflow-wrap: anywhere;
+  scroll-margin-top: 24px;
+}
+#comparison .grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(310px, 100%), 1fr));
+}
+#comparison .preview {
+  height: 245px;
+}
+.grid > div > a.card {
+  display: block;
+  margin-top: 6px;
+}
+button:disabled {
+  cursor: not-allowed;
+}

@@ -46,3 +46,17 @@ Share only the smoke JSON and, for a failed conversion, **Download diagnostics**
 | ready without publication | Inspect integrity failures, file-sharing locks, rename permissions, disk and SQLite access. Preserve any existing validated versions. |
 
 The parent currently allows 180 seconds for the ordinary job. The watchdog and staged integrity checks remain active. Transient sharing violations use the existing bounded retry schedule. Do not disable endpoint protection or run Studio as administrator to bypass an unexplained failure. The Linux forced-interruption experiment demonstrates diagnostics only. Windows acceptance requires a report from the owner's actual environment and investigation of any remaining interruptions.
+
+## Phase 13.1 verified Windows pipe failure
+
+On the 12.9 checkout the private Python 3.12.10 child sent ready after publishing to staging and exited 0. The parent polled an already closed Windows pipe and raised BrokenPipeError 109. This produced WORKER_INTERRUPTED before publication. The updated parent stops reading on ready and treats that specific pipe close as EOF. Without a terminal result, successful exit, source integrity, intact artifacts and an active deadline, publication remains blocked.
+
+Use a fresh private directory outside the source tree from an ordinary PowerShell session. Check that python is 64-bit 3.12 and Node is 22 or 24. These commands do not open the existing workspace.
+
+```powershell
+$qa = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
+python -I scripts/local.py setup --root $qa --port 8881
+python -I scripts/windows_smoke.py --root $qa --port 8881 --report "$qa-smoke.json"
+```
+
+Keep the sanitized report only. Never share session.json or the private database. If the pattern differs, inspect startup, heartbeats, exception type, exit and withheld events before diagnosing. Missing ready, a crash or a timeout needs a separate investigation. Do not delete the existing data root or weaken the verifier.

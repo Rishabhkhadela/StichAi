@@ -134,11 +134,11 @@ def test_hosted_separation(monkeypatch, tmp_path):
     )
 
 
-def test_file_guard(tmp_path):
+def test_file_guard(tmp_path, directory_link):
     with pytest.raises(ValueError):
         protect(tmp_path, "../outside")
     (tmp_path / "nested").mkdir()
-    (tmp_path / "link").symlink_to(tmp_path / "nested", target_is_directory=True)
+    directory_link(tmp_path / "link", tmp_path / "nested")
     with pytest.raises(ValueError):
         protect(tmp_path, "link")
 

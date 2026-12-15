@@ -100,7 +100,7 @@ function choose() {
       .join("") +
     "</div>";
 }
-function brief(provider) {
+function brief(provider, presets) {
   title("AI Design Studio");
   const mode = params.get("mode") || "describe",
     describe = mode === "describe";
@@ -109,7 +109,7 @@ function brief(provider) {
     modes[["describe", "reference", "direct"].indexOf(mode)] +
     "</h1><p>" +
     (provider
-      ? "Configured model · " + escapeText(provider.model)
+      ? escapeText(provider.status) + " / Model · " + escapeText(provider.model)
       : "Sketch generation is unavailable on this device. Save your idea and add reference artwork in the next step.") +
     '</p><section><form id="brief"><label>Project name<input name="name" maxlength="78" placeholder="Garden study" required></label><label>Your idea<textarea name="description" maxlength="2000" placeholder="A pair of poppies, open leaves and a winding stem for a linen pocket" ' +
     (describe ? "required" : "") +
@@ -128,8 +128,14 @@ function brief(provider) {
     ]
       .map((k) => "<option>" + k + "</option>")
       .join("") +
-    '</select></label><label>Detail<select name="detail"><option>Balanced</option><option>Bold</option><option>Fine</option></select></label></div><div class="grid">' +
+    '</select></label><label>Detail<select name="detail"><option>Balanced</option><option>Bold</option><option>Fine</option></select></label><label>Sketch preset<select name="preset">' +
+    presets.map((v) => "<option>" + escapeText(v) + "</option>").join("") +
+    '</select></label></div><div class="grid">' +
     [
+      ["subject", "Subject"],
+      ["composition", "Composition"],
+      ["symmetry", "Symmetry"],
+      ["background", "Background"],
       ["style", "Visual style"],
       ["colors", "Preferred colors"],
       ["application", "Intended use"],
@@ -289,6 +295,31 @@ async function gallery(provider, jobs) {
   const art = base + "/art/" + selected?.id,
     related = jobs.filter((j) => j.project === selected?.id);
   const active = ["running", "queued", "cancelling"].includes(gen?.state);
+  const ready = provider && ["ready", "unverified"].includes(provider.status);
+  const last = gen ? JSON.parse(gen.request) : null;
+  const generatePanel = `
+    <section class="generation"><div class="bar"><h2>Generate sketches</h2>
+    <span class="tag">${escapeText(provider?.status || "offline")}</span></div>
+    <p>${provider ? escapeText(provider.model + " / " + (provider.resource || provider.status)) : "No sketch model configured. Import a reference below or connect a provider and restart Studio."}</p>
+    ${gen ? `<p role="status">Last request · ${escapeText(gen.state)} ${escapeText(gen.error)} ${gen.state === "failed" ? "Check the connection, image size and GPU resources, then retry. Saved versions remain available." : ""}</p>` : ""}
+    ${
+      active
+        ? '<button id="cancel">Cancel generation</button>'
+        : `
+    <label>Imagine your design<textarea id="prompt" maxlength="2000">${escapeText(last?.prompt || b.description)}</textarea></label>
+    <div class="grid"><label>Concepts<select id="count">${Array.from({ length: provider?.max_concepts || 4 }, (_, i) => "<option>" + (i + 1) + "</option>").join("")}</select></label>
+    ${
+      selected
+        ? `<label>Reference<select id="reference" ${provider?.reference ? "" : "disabled"}><option value="">Text only</option><option value="${selected.id}">Refine displayed version</option></select></label>
+    <label>Change strength<input id="strength" type="range" min="20" max="90" value="55" disabled></label>`
+        : ""
+    }</div>
+    ${selected ? "<p>" + (provider?.reference ? "Image-to-image may change the whole design. Higher strength allows more change." : "Image-to-image refinement unavailable with this provider.") + "</p>" : ""}
+    ${provider?.remote ? `<label><input type="checkbox" id="consent"> Send expanded prompt, settings and any selected reference to ${escapeText(provider.destination)} for processing. Confirm that the operator may receive this material.</label>` : ""}
+    <button id="generate" class="primary" ${ready ? "" : "disabled"}>${gen ? "Regenerate sketches" : "Generate sketches"}</button>
+    ${!ready ? '<button id="retry">Refresh availability</button>' : ""}`
+    }
+    </section>`;
   page.innerHTML =
     '<span class="tag">02 &nbsp; / &nbsp; SKETCH GALLERY</span><h1>' +
     escapeText(b.name) +
@@ -299,26 +330,17 @@ async function gallery(provider, jobs) {
       .filter(([, v]) => v)
       .map(([k, v]) => escapeText(k + " · " + v))
       .join("<br>") +
-    '</p><div class="bar"><button id="rename">Rename</button><button id="duplicate">Duplicate</button><button id="archive">Archive</button></div></details><div class="split"><section id="artwork"></section><section id="review"></section></div><section><h3>' +
+    '</p><div class="bar"><button id="rename">Rename</button><button id="duplicate">Duplicate</button><button id="archive">Archive</button></div></details>' +
+    (b.mode === "describe" ? generatePanel : "") +
+    '<div id="comparison"></div><div class="split"><section id="artwork"></section><section id="review"></section></div><section><h3>' +
     (b.mode === "direct" ? "Import artwork" : "Add a reference or sketch") +
-    '</h3><p>Each upload is saved separately. A new version resets approval.</p><label>PNG or JPEG · up to 10 MiB<input id="file" type="file" accept="image/png,image/jpeg"></label><button class="primary" id="save">Save artwork</button><h2>Sketch generation</h2>' +
-    (gen
-      ? "<p>Last request · " +
-        escapeText(gen.state) +
-        " " +
-        escapeText(gen.error) +
-        "</p>"
-      : "") +
-    (active
-      ? '<button id="cancel">Cancel generation</button>'
-      : provider
-        ? "<label>New text prompt for " +
-          escapeText(provider.model) +
-          '<textarea id="prompt" maxlength="2000">' +
-          escapeText(b.description) +
-          '</textarea></label><button id="generate">Generate concept</button>'
-        : '<p class="notice">No sketch model configured. Use your own artwork above, or configure a local provider and restart Studio.</p>') +
-    "</section>";
+    '</h3><p>Each upload is saved separately. A new version resets approval.</p><label>PNG or JPEG · up to 10 MiB<input id="file" type="file" accept="image/png,image/jpeg"></label><button class="primary" id="save">Save artwork</button></section>' +
+    (b.mode === "describe" ? "" : generatePanel);
+  if (el("retry")) action("retry", () => location.reload());
+  if (el("reference"))
+    el("reference").onchange = () => {
+      el("strength").disabled = !el("reference").value;
+    };
   for (const op of ["rename", "duplicate", "archive"])
     action(op, async () => {
       const name =
@@ -350,9 +372,15 @@ async function gallery(provider, jobs) {
       else setTimeout(() => progress().catch(warn), 2500);
     }
     setTimeout(() => progress().catch(warn), 2500);
-  } else if (provider)
+  } else if (ready)
     action("generate", async () => {
-      await request(base + "/generate", { prompt: el("prompt").value });
+      await request(base + "/generate", {
+        prompt: el("prompt").value,
+        count: Number(el("count").value),
+        reference: el("reference")?.value || null,
+        strength: Number(el("strength")?.value || 55) / 100,
+        consent: !!el("consent")?.checked,
+      });
       location.assign(url(p));
     });
   if (!selected) {
@@ -370,11 +398,15 @@ async function gallery(provider, jobs) {
     selected.id.slice(0, 6) +
     "</b><small>" +
     new Date(selected.created * 1000).toLocaleString() +
-    '</small></div><img class="preview" id="full" alt="Selected artwork"><div class="bar"><button id="zoom">Full size</button><a class="btn" id="download">Download</a></div><dialog id="zoomed"><button id="close">Close</button><img id="large" alt="Original pixels"></dialog><h2>Saved versions</h2><div class="grid">' +
+    '</small></div><img class="preview" id="full" alt="Selected artwork"><div class="bar"><button id="zoom">Full size</button><a class="btn" id="download">Download</a></div><dialog id="zoomed"><button id="close">Close</button><img id="large" alt="Original pixels"></dialog><h2>Saved versions</h2><p>Choose up to four versions for comparison.</p><button id="compare">Compare versions</button><div class="grid">' +
     concepts
       .map(
         (r, i) =>
-          '<a class="card ' +
+          '<div><label><input type="checkbox" name="compare" value="' +
+          i +
+          '" ' +
+          (i < 2 ? "checked" : "") +
+          '> Compare</label><a class="card ' +
           (r.id === selected.id ? "selected" : "") +
           '" href="' +
           url(p) +
@@ -386,7 +418,7 @@ async function gallery(provider, jobs) {
           (concepts.length - i) +
           '">Version ' +
           (concepts.length - i) +
-          "</a>",
+          "</a></div>",
       )
       .join("") +
     "</div><details><summary>Source & provenance</summary><p>" +
@@ -394,6 +426,37 @@ async function gallery(provider, jobs) {
     "</p><small>SHA-256 · " +
     selected.hash +
     "</small></details>";
+  function summary(r) {
+    return `<p>${r.pixels.join(" × ")} px · ${r.colors} colors · ${escapeText(r.palette?.join(", "))}<br>
+      ${r.regions ?? "Unknown"} regions · ${r.holes ?? "unknown"} counters · ${r.narrow ?? "unknown"} narrow<br>
+      Smallest component span ${r.min_component_mm ?? "unknown"} mm · ${r.complexity || "unknown"} complexity
+      </p>${r.notes.map((n) => '<p class="notice">' + escapeText(n) + "</p>").join("")}`;
+  }
+  action("compare", async () => {
+    const list = [...document.querySelectorAll("input[name=compare]:checked")];
+    if (list.length < 2 || list.length > 4)
+      throw Error("Select two to four versions.");
+    const box = el("comparison");
+    box.innerHTML =
+      "<h2>Compare concepts</h2><p>" +
+      escapeText(b.description) +
+      '</p><p>Preliminary estimates only. Approve one version to continue.</p><div class="grid"></div>';
+    box.scrollIntoView();
+    for (const item of list) {
+      const r = concepts[item.value],
+        m = JSON.parse(r.provenance),
+        path = base + "/art/" + r.id;
+      const data = await request(path + "/assessment");
+      const card = document.createElement("section");
+      card.innerHTML = `<h3>Version ${concepts.length - Number(item.value)}</h3><img class="preview" alt="Comparison artwork">
+      <small>${escapeText([m.kind, m.model, m.revision, m.prompt].filter(Boolean).join(" · "))}</small>
+      ${summary(data)}<a class="btn" href="${url(p)}&art=${r.id}">Choose this version</a>`;
+      card.querySelector("img").src = URL.createObjectURL(
+        await request(path, undefined, true),
+      );
+      box.lastElementChild.append(card);
+    }
+  });
   const report = ok ? JSON.parse(d.assessment) : null;
   el("review").innerHTML =
     '<span class="tag">' +
@@ -428,8 +491,30 @@ async function gallery(provider, jobs) {
           .join("") +
         '<p>Preliminary check only. Machine eligibility follows conversion.</p><button class="primary" id="convert">Digitize in Studio →</button>'
       : '<p>Approval applies to this exact version. You can inspect the design before starting conversion.</p><button class="primary" id="approve">Approve artwork</button>') +
-    ' <button id="reject">Reject</button><h2>Create a revision</h2><label>Adjustment<select id="operation"><option value="rotate">Rotate 90° clockwise</option><option value="scale">Scale to 10–100%</option><option value="crop">Crop all edges by 1–40%</option><option value="palette">Reduce to 2–16 colors</option><option value="clean">Remove near-white background</option></select></label><label id="valueLabel" hidden>Amount<input id="value" type="number" value="10"></label><button id="revise">Save new version</button><p>Original artwork stays in the gallery. Review any changed details before approval.</p>' +
+    ' <button id="reject">Reject</button><div id="insight"></div><h2>Deterministic edits</h2><label>Adjustment<select id="operation"><option value="rotate">Rotate 90° clockwise</option><option value="scale">Scale to 10–100%</option><option value="crop">Crop all edges by 1–40%</option><option value="palette">Reduce to 2–16 colors</option><option value="clean">Remove all near-white pixels</option><option value="threshold">Black and white threshold (0-100)</option><option value="outline">Extract outlines (0-100)</option></select></label><label id="valueLabel" hidden>Amount<input id="value" type="number" value="10"></label><button id="revise">Save new version</button><p>Original artwork stays in the gallery. Review any changed details before approval.</p>' +
     (related.length ? jobsList(related) : "");
+  request(art + "/assessment")
+    .then((r) => {
+      el("insight").innerHTML =
+        "<h3>Artwork analysis</h3>" +
+        summary(r) +
+        "<p>Advisory only. Measurements use a maximum 512 px detail scan.</p>" +
+        (r.notes.length && el("prompt")
+          ? '<button id="apply">Add suggestions to prompt</button><button id="dismiss">Dismiss</button>'
+          : "");
+      if (el("apply")) {
+        action("apply", () => {
+          el("prompt").value = (
+            el("prompt").value +
+            " " +
+            r.notes.join(" ")
+          ).slice(0, 2000);
+          el("prompt").focus();
+        });
+        action("dismiss", () => (el("insight").hidden = true));
+      }
+    })
+    .catch(warn);
   for (const name of ok ? ["reject"] : ["approve", "reject"])
     action(name, async () => {
       await request(art + "/decide", { action: name, hash: selected.hash });
@@ -484,7 +569,7 @@ async function gallery(provider, jobs) {
 async function init() {
   const data = await request(api);
   if (view === "new") return choose();
-  if (view === "ideas") return brief(data.provider);
+  if (view === "ideas") return brief(data.provider, data.presets);
   const jobs = await request("/api/jobs");
   if (view === "gallery") return gallery(data.provider, jobs);
   dashboard(data, jobs);

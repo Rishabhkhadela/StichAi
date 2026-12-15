@@ -14,9 +14,9 @@ from playwright.sync_api import sync_playwright
 from stitchai_engine.dst_reader import decode
 
 
-def run(root, out):
+def run(root, out, test_server=None):
     assert (
-        sys.platform == "linux"
+        (sys.platform == "linux" or test_server)
         and (root / "studio.sqlite3").exists()
         and not list(root.glob("*.src"))
         and not (root / "session.json").exists()
@@ -25,7 +25,7 @@ def run(root, out):
     def record(name, value):
         (out / (name + ".json")).write_text(json.dumps(value, indent=2))
 
-    cmd = [
+    cmd = test_server or [
         str(root / "runtime/bin/python"),
         "-I",
         str(Path(__file__).with_name("local.py").resolve()),
@@ -49,7 +49,7 @@ def run(root, out):
             page = browser.new_page(viewport=dict(width=1440, height=1030))
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
-            page.set_default_timeout(35000)
+            page.set_default_timeout(90000)
 
             def get(path):
                 res = page.request.get(
@@ -128,6 +128,16 @@ def run(root, out):
                 dict(original=first, revision=row, original_unchanged=True),
             )
             shot("sketch_gallery", True)
+            if test_server:
+                assert page.locator("#generate").is_disabled()
+                click("compare")
+                page.locator("#comparison section").nth(1).wait_for()
+                page.locator("#comparison img").last.evaluate("img=>img.decode()")
+                shot("comparison", True)
+                record(
+                    "stitchability_report",
+                    get(p + "/art/" + first["id"] + "/assessment"),
+                )
             page.locator(".thumb").nth(1).click()
             assert (
                 page.locator("#full[src]").evaluate(
@@ -196,6 +206,9 @@ def run(root, out):
             )
             shot("export_validation")
             record("browser_timings", timing)
+            if test_server:
+                browser.close()
+                return
             page.goto(origin + "/index.html")
             page.locator("#name").fill("Interruption drill")
             page.locator("#upload").set_input_files(

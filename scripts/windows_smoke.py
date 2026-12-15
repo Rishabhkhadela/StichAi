@@ -151,7 +151,7 @@ def run(root, port, report):
             else:
                 binary, moves, *_ = compile_planned(doc, Profile())
                 check(binary == data and moves == decode(data))
-                report["decoded_movements"] = len(moves)
+                report["decoded_movements"] = len(moves["rows"])
         report["download_and_verify_s"] = time.perf_counter() - start
     with server() as call:
         report["step"] = "Reopen project and verify persisted bytes"

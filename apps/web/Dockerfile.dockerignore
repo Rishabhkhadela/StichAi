@@ -2,6 +2,9 @@
 !apps/
 !apps/web/
 !apps/simulator/
+!apps/local/
+!apps/local/editor.js
+!apps/local/workflow.js
 !apps/web/**
 !apps/simulator/playback.ts
 **/node_modules

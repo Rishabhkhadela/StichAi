@@ -153,3 +153,10 @@ Completed the paired 144-case evaluation, strict grid and connector work, packet
 ## Phase 12.8
 
 Digital gates passed for bounded routing, immutable local region editing, the standalone installation, hosted regression and independent decoding. Fixed strict results reached 78/144 and paired median sequencing improved 26.68%. Remaining work includes the Windows drill, physical trials, authorized customer data, difficult contour and grid failures, and a larger independent evaluation. See PHASE12_8_AUDIT.md.
+
+## Phase 13.1
+
+- [x] Reproduce Windows error 109 and verify the corrected worker on Windows.
+- [x] Add private optional inference transport, SDXL lab code, review UI, deterministic preparation and 40 briefs.
+- [ ] Execute CUDA trials, compare actual models and evaluate genuine artwork through the strict engine.
+- [ ] Restore access to historical outputs for a read-only recheck. Exercise hosted creative permissions in PostgreSQL and complete physical verification.

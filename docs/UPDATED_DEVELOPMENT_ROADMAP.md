@@ -14,3 +14,7 @@ The dashboard, creative briefs, reference and artwork import, version gallery, b
 ## Phase 13.1 recommendation
 
 Proceed with internal creative workflow iteration and planning. Hold production rollout, commercial model commitments, public deployment and claims of Windows support until the relevant gates pass. No training or billing work is included.
+
+## Phase 13.1 result and next gates
+
+Native Windows smoke now passes for the reproduced pipe-close failure. Optional SDXL integration, comparison, preparation and a frozen text cohort are available for development. Phase 13.2 must first measure real GPU generation, reference changes, independent prompts and genuine conversions. Recheck archived evidence when available, validate the hosted migration and membership policies on disposable infrastructure, rerun Docker CI and complete physical sew-outs before release. No staging rollout.
