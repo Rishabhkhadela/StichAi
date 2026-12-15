@@ -22,16 +22,26 @@ PRESETS = {
     "Monogram": "legible initials, generous open counters",
     "Decorative border": "horizontal repeating trim, even spacing",
     "Minimalist design": "simple shapes, ample negative space",
-    "Custom": "clear silhouette",
+    "Pencil sketch": "expressive graphite strokes on paper",
+    "Traditional Indian embroidery": "Indian textile motifs with ornamental curves",
+    "Paisley": "curled paisley teardrops and open interiors",
+    "Animals and birds": "recognizable animal anatomy and distinct silhouette",
+    "Geometric design": "precise geometric shapes with deliberate spacing",
+    "Custom": "follow the requested visual direction",
 }
 
 
 def expand(brief, prompt):
     style = PRESETS[brief.get("preset", "Custom")]
-    parts = [prompt, style, "Flat illustration, crisp boundaries, no thread texture"]
+    parts = [prompt, style]
+    if brief.get("direction", "embroidery") == "embroidery":
+        parts.append(
+            "Clear silhouette, separated flat colors, crisp outlines, negative space, controlled detail, minimal gradients, clean background, no thread texture"
+        )
     for key in (
         "subject",
         "composition",
+        "outline",
         "colors",
         "style",
         "symmetry",
@@ -136,6 +146,7 @@ def discover(cfg):
             info.update(
                 status=h["status"],
                 reference=h["reference"] is True,
+                negative=h.get("negative") is True,
                 resource=str(h["resource"])[:100],
             )
     except Exception:
@@ -153,6 +164,8 @@ def infer(cfg, request, seed, ref, checkpoint):
         revision=cfg.revision,
         reference=base64.b64encode(ref).decode() if ref else None,
     )
+    if request.get("negative"):
+        body["negative"] = request["negative"]
     try:
         call(cfg, "POST", key, body, timeout=checkpoint())
         while True:

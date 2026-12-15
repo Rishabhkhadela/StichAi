@@ -24,7 +24,7 @@ def identity():
                 commit = ref
                 break
     return dict(
-        application="13.1",
+        application="13.2",
         commit=commit,
         python=platform.python_version(),
         bits=64 if sys.maxsize > 2**32 else 32,

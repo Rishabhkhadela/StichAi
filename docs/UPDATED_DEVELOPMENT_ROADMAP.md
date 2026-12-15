@@ -18,3 +18,7 @@ Proceed with internal creative workflow iteration and planning. Hold production 
 ## Phase 13.1 result and next gates
 
 Native Windows smoke now passes for the reproduced pipe-close failure. Optional SDXL integration, comparison, preparation and a frozen text cohort are available for development. Phase 13.2 must first measure real GPU generation, reference changes, independent prompts and genuine conversions. Recheck archived evidence when available, validate the hosted migration and membership policies on disposable infrastructure, rerun Docker CI and complete physical sew-outs before release. No staging rollout.
+
+## Phase 13.2 handoff
+
+Validate the private Kaggle smoke and notebook transfer before wider testing. Hold the independent cohort until the development configuration and scoring rules are frozen. Live GPU generation, genuine conversion metrics, hosted isolation, historical artifacts and physical verification remain separate gates.

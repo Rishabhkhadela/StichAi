@@ -7,3 +7,7 @@ Reviewed publisher cards, licenses and direct optional dependency metadata for t
 * PyPI metadata for torch 2.8.0 and psutil 7.2.2 identifies BSD-3-Clause. Diffusers 0.35.2, Transformers 4.56.2, Accelerate 1.10.1, huggingface-hub 0.35.3 and safetensors 0.6.2 identify Apache licensing. Retain upstream copyright, license, disclaimer and applicable NOTICE files. Pillow, FastAPI, Pydantic and Uvicorn are existing Studio dependencies. See THIRD_PARTY_NOTICES.md. No GPU binaries, CUDA libraries or weights are redistributed. CUDA, drivers, transitive licenses and vulnerability review on the selected GPU host remain release gates.
 
 A model license does not establish rights to user references or outputs. Use authorized artwork only. These findings are engineering due diligence, not general commercial clearance.
+
+## Phase 13.2 notebook scope
+
+The owner-selected pinned SDXL base retains the CreativeML Open RAIL++-M conditions above. The [Lightning publisher card](https://huggingface.co/ByteDance/SDXL-Lightning/blob/c9a24f48e1c025556787b0c58dd67a091ece2e44/README.md) separately declares openrail++. No commercial deployment clearance for that adapter is implied. Review its distribution terms and those of the exact base together before use. Notebook dependencies reuse the earlier GPU stack and the existing NumPy dependency. IPython display and platform file downloads are runtime facilities. No CUDA, third-party model or adapter weights are packaged.

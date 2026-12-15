@@ -693,7 +693,7 @@ def create_local(store, token, port, shutdown=lambda: None):
         if (
             req.method == "POST"
             and req.url.path.startswith("/api/creative")
-            and not req.url.path.endswith("/art")
+            and not req.url.path.endswith(("/art", "/notebook"))
         ):
             size = h.get("content-length", "")
             if (

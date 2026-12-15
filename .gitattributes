@@ -7,3 +7,4 @@ datasets/phase12_6/*.json text eol=lf
 datasets/phase12_7/*.json text eol=lf
 datasets/phase12_8/*.json text eol=lf
 datasets/creative131/*.json text eol=lf
+notebooks/*.ipynb text eol=lf

@@ -113,7 +113,7 @@ function brief(provider, presets) {
       : "Sketch generation is unavailable on this device. Save your idea and add reference artwork in the next step.") +
     '</p><section><form id="brief"><label>Project name<input name="name" maxlength="78" placeholder="Garden study" required></label><label>Your idea<textarea name="description" maxlength="2000" placeholder="A pair of poppies, open leaves and a winding stem for a linen pocket" ' +
     (describe ? "required" : "") +
-    '></textarea></label><div class="grid"><label>Category<select name="category">' +
+    '></textarea></label><label>Creative direction<select name="direction"><option value="embroidery">Optimize for embroidery</option><option value="artistic">Artistic freedom</option></select></label><div class="grid"><label>Category<select name="category">' +
     [
       "Floral",
       "Traditional",
@@ -133,6 +133,7 @@ function brief(provider, presets) {
     '</select></label></div><div class="grid">' +
     [
       ["subject", "Subject"],
+      ["outline", "Outline preference"],
       ["composition", "Composition"],
       ["symmetry", "Symmetry"],
       ["background", "Background"],
@@ -307,6 +308,7 @@ async function gallery(provider, jobs) {
         ? '<button id="cancel">Cancel generation</button>'
         : `
     <label>Imagine your design<textarea id="prompt" maxlength="2000">${escapeText(last?.prompt || b.description)}</textarea></label>
+    ${provider?.negative ? '<label>Avoid (optional)<input id="negative" maxlength="300"></label>' : ""}
     <div class="grid"><label>Concepts<select id="count">${Array.from({ length: provider?.max_concepts || 4 }, (_, i) => "<option>" + (i + 1) + "</option>").join("")}</select></label>
     ${
       selected
@@ -332,6 +334,7 @@ async function gallery(provider, jobs) {
       .join("<br>") +
     '</p><div class="bar"><button id="rename">Rename</button><button id="duplicate">Duplicate</button><button id="archive">Archive</button></div></details>' +
     (b.mode === "describe" ? generatePanel : "") +
+    '<section class="handoff"><h2>Bring sketches from a GPU notebook</h2><p>Import a private StitchAI result ZIP from Kaggle or Colab. Studio checks the files and hashes. The notebook supplies model details. Review each image before digitizing.</p><label>Result ZIP (up to 16 MiB)<input id="batch" type="file" accept=".zip,application/zip"></label><button id="importBatch">Import notebook results</button></section>' +
     '<div id="comparison"></div><div class="split"><section id="artwork"></section><section id="review"></section></div><section><h3>' +
     (b.mode === "direct" ? "Import artwork" : "Add a reference or sketch") +
     '</h3><p>Each upload is saved separately. A new version resets approval.</p><label>PNG or JPEG · up to 10 MiB<input id="file" type="file" accept="image/png,image/jpeg"></label><button class="primary" id="save">Save artwork</button></section>' +
@@ -354,6 +357,13 @@ async function gallery(provider, jobs) {
       );
       location.assign(op === "archive" ? "/?view=library" : url(row.id));
     });
+  action("importBatch", async () => {
+    const file = el("batch").files[0];
+    if (!file || file.size > 16 * 1024 ** 2)
+      throw Error("Choose a StitchAI ZIP up to 16 MiB.");
+    const result = await request(base + "/notebook", file);
+    location.assign(url(p) + "&art=" + result.ids[0]);
+  });
   action("save", async () => {
     const file = el("file").files[0];
     if (!file || file.size > 10485760)
@@ -377,6 +387,7 @@ async function gallery(provider, jobs) {
       await request(base + "/generate", {
         prompt: el("prompt").value,
         count: Number(el("count").value),
+        negative: el("negative")?.value || "",
         reference: el("reference")?.value || null,
         strength: Number(el("strength")?.value || 55) / 100,
         consent: !!el("consent")?.checked,
@@ -398,7 +409,7 @@ async function gallery(provider, jobs) {
     selected.id.slice(0, 6) +
     "</b><small>" +
     new Date(selected.created * 1000).toLocaleString() +
-    '</small></div><img class="preview" id="full" alt="Selected artwork"><div class="bar"><button id="zoom">Full size</button><a class="btn" id="download">Download</a></div><dialog id="zoomed"><button id="close">Close</button><img id="large" alt="Original pixels"></dialog><h2>Saved versions</h2><p>Choose up to four versions for comparison.</p><button id="compare">Compare versions</button><div class="grid">' +
+    '</small></div><img class="preview" id="full" alt="Selected artwork"><div class="bar"><button id="zoom">Full size</button><a class="btn" id="download">Download</a></div><button id="restoreVersion">Restore as new version</button><dialog id="zoomed"><div class="bar"><button id="close">Close</button><button id="smaller">Zoom out</button><button id="bigger">Zoom in</button><button id="backdrop">Toggle background</button></div><div id="pan"><img id="large" draggable="false" alt="Original pixels"></div></dialog><h2>Saved versions</h2><p>Choose up to four versions for comparison.</p><button id="compare">Compare versions</button><div class="grid">' +
     concepts
       .map(
         (r, i) =>
@@ -535,7 +546,31 @@ async function gallery(provider, jobs) {
     });
     location.assign(url(p));
   });
-  action("zoom", () => el("zoomed").showModal());
+  action("restoreVersion", async () => {
+    const item = await request(art + "/restore", {});
+    location.assign(url(p) + "&art=" + item.id);
+  });
+  const pan = el("pan"),
+    large = el("large");
+  let scale = 1;
+  function magnify(factor) {
+    scale = Math.max(0.125, Math.min(8, scale * factor));
+    large.width = Math.round(large.naturalWidth * scale);
+  }
+  action("zoom", () => {
+    el("zoomed").showModal();
+    scale = 1;
+    magnify(1);
+  });
+  action("smaller", () => magnify(0.5));
+  action("bigger", () => magnify(2));
+  action("backdrop", () => pan.classList.toggle("dark"));
+  pan.onpointerdown = (e) => pan.setPointerCapture(e.pointerId);
+  pan.onpointermove = (e) => {
+    if (pan.hasPointerCapture(e.pointerId))
+      pan.scrollBy(-e.movementX, -e.movementY);
+  };
+
   action("close", () => el("zoomed").close());
   const approve = el("approve");
   if (approve) approve.disabled = true;

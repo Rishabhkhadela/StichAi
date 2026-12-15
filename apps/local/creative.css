@@ -336,3 +336,29 @@ input[type="checkbox"] {
 button:disabled {
   cursor: not-allowed;
 }
+
+.handoff {
+  margin-top: 16px;
+}
+#pan {
+  width: min(78vw, 1100px);
+  height: 68vh;
+  overflow: auto;
+  cursor: grab;
+  touch-action: none;
+  background: repeating-conic-gradient(#edeae6 0% 25%, white 0% 50%) 0/20px 20px;
+}
+#pan.dark {
+  background: #242b39;
+}
+#pan:active {
+  cursor: grabbing;
+}
+#pan img {
+  display: block;
+  height: auto;
+  max-width: none;
+}
+#zoomed .bar button {
+  position: static;
+}

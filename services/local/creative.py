@@ -27,8 +27,9 @@ from stitchai_engine.segmentation import (
 )
 
 if __package__:
-    from . import sketch
+    from . import notebook_import, sketch
 else:
+    import notebook_import
     import sketch
 
 
@@ -46,6 +47,8 @@ class Brief(Input):
     composition: str = Field("", max_length=150)
     symmetry: str = Field("", max_length=100)
     background: str = Field("", max_length=100)
+    direction: Literal["embroidery", "artistic"] = "embroidery"
+    outline: str = Field("", max_length=150)
     preset: str = "Custom"
     category: str = Field("Custom", min_length=1, max_length=50)
     style: str = Field("", max_length=150)
@@ -80,6 +83,7 @@ class Generator(Input):
 
 
 class Prompt(Input):
+    negative: str = Field("", max_length=300)
     count: int = Field(1, ge=1, le=4)
     reference: str | None = Field(None, pattern="^[a-f0-9]{32}$")
     strength: float = Field(0.55, ge=0.2, le=0.9)
@@ -260,6 +264,10 @@ def assessment(data, b, limits):
             if len(regions) > 8
             else "low"
         )
+        if result["small_components"]:
+            notes.append(
+                "Isolated regions below 2 mm may disappear. Increase spacing and enlarge small shapes."
+            )
         if result["narrow"]:
             notes.append(
                 "Enlarge components under 1 mm or increase the design width within the hoop."
@@ -551,6 +559,32 @@ def install(app, s, limits, upload):
                 s.sql("UPDATE briefs SET brief=? WHERE id=?", (json.dumps(b), p))
             return {"id": p}
 
+    @app.post(api + "/{p}/notebook")
+    async def notebook(p: str, request: Request):
+        if upload.locked():
+            raise HTTPException(429)
+        async with upload, asyncio.timeout(60):
+            buf = bytearray()
+            async for part in request.stream():
+                if len(buf) + len(part) > notebook_import.LIMIT:
+                    raise HTTPException(413, "Result ZIP exceeds 16 MiB.")
+                buf.extend(part)
+            return await run_in_threadpool(
+                notebook_import.import_batch, s, p, bytes(buf)
+            )
+
+    @app.post(api + "/{p}/art/{c}/restore")
+    def restore(p: str, c: str):
+        original = source(s, p, c)
+        return save(
+            s,
+            p,
+            original["art"],
+            dict(kind="Restored copy", original=original["hash"]),
+            limits,
+            c,
+        )
+
     @app.post(api + "/{p}/art")
     async def art(p: str, request: Request):
         if upload.locked():
@@ -635,6 +669,10 @@ def install(app, s, limits, upload):
             )
         b = project(s, p)
         info = sketch.discover(cfg)
+        if q.negative and not info.get("negative"):
+            raise HTTPException(
+                422, "Negative prompts are unavailable with this model."
+            )
         if info["remote"] and not q.consent:
             raise HTTPException(409, "Confirm external processing first.")
         if q.count > info["max_concepts"] or (q.reference and not info["reference"]):

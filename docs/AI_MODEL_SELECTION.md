@@ -1,0 +1,7 @@
+# SDXL smoke configuration
+
+The owner selected [SDXL base 1.0](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/tree/462165984030d82259a11f4367a4eed129e94a7b) at revision 462165984030d82259a11f4367a4eed129e94a7b. The selected FP16 repository files total 6,941,187,536 bytes. Shared text and image components support reference and refinement without loading a second full model. The owner reported two T4s passing FP16 diagnostics. Neither actual memory consumption nor required minimum RAM is established by this.
+
+The initial experiment is 768 square, guidance 7, 25 steps and seed 42. The official notebook explicitly selects [DPM-Solver++ order two](https://huggingface.co/docs/diffusers/en/api/schedulers/multistep_dpm_solver). It keeps one GPU, one active concept, shared weights, VAE slicing and tiling enabled. Slicing may have little effect at batch size one. Tiling can affect appearance. Attention uses runtime defaults. Do not silently lower resolution or switch precision. No BF16 assumptions, quantization, extra attention packages or offloading. No optimization measurements yet.
+
+[ByteDance/SDXL-Lightning](https://huggingface.co/ByteDance/SDXL-Lightning/tree/c9a24f48e1c025556787b0c58dd67a091ece2e44) is a future comparison at c9a24f48e1c025556787b0c58dd67a091ece2e44. The four-step LoRA adds 393,854,592 bytes to the base snapshot. Its documented trailing Euler schedule and guidance zero differ from the selected settings. It was neither downloaded nor executed. No quality, memory or latency winner has been measured.

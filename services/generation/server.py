@@ -24,6 +24,7 @@ class Input(BaseModel):
     model: str
     revision: str
     prompt: str = Field(min_length=1, max_length=5000)
+    negative: str = Field("", max_length=300)
     seed: int = Field(ge=0, le=2147483647)
     reference: str | None = None
     strength: float = Field(ge=0.2, le=0.9)
@@ -113,6 +114,7 @@ class SDXL:
         with torch.inference_mode():
             out = pipeline(
                 prompt=q.prompt,
+                negative_prompt=q.negative or None,
                 generator=torch.Generator(device="cuda").manual_seed(q.seed),
                 callback_on_step_end=check,
                 **settings,
@@ -173,6 +175,7 @@ def create_service(engine, token):
             revision=REVISION,
             status="busy" if slot else "ready",
             reference=True,
+            negative=True,
             resource=engine.resource,
         )
 

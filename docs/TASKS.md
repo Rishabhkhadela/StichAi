@@ -160,3 +160,9 @@ Digital gates passed for bounded routing, immutable local region editing, the st
 - [x] Add private optional inference transport, SDXL lab code, review UI, deterministic preparation and 40 briefs.
 - [ ] Execute CUDA trials, compare actual models and evaluate genuine artwork through the strict engine.
 - [ ] Restore access to historical outputs for a read-only recheck. Exercise hosted creative permissions in PostgreSQL and complete physical verification.
+
+## Phase 13.2
+
+- [x] Prepare self-contained GPU notebooks, prompt modes and a bounded private ZIP handoff.
+- [ ] Collect and inspect the owner's actual preliminary and official SDXL evidence separately.
+- [ ] Exercise genuine reference changes, approval, conversion and live generation. Keep independent evaluation frozen.

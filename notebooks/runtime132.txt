@@ -1,0 +1,253 @@
+"""Self-contained SDXL run. Build platform notebooks with scripts/notebooks132.py."""
+# %% Inspect the runtime and check GPU 0 with a real FP16 operation
+import gc
+import hashlib
+import importlib
+import importlib.metadata
+import importlib.util
+import io
+import json
+import os
+import platform
+import subprocess
+import sys
+import time
+from IPython.display import display
+import uuid
+import zipfile
+from pathlib import Path
+
+PLATFORM = "kaggle"
+OUT = Path("/kaggle/working" if PLATFORM == "kaggle" else "/content")
+OUT.mkdir(exist_ok=True)
+RUN = uuid.uuid4().hex
+BASE = OUT / ("stitchai-" + RUN)
+DEVICE = "cuda:0"
+MODEL = "stabilityai/stable-diffusion-xl-base-1.0"
+REVISION = "462165984030d82259a11f4367a4eed129e94a7b"
+SMOKE = "Create a clean symmetrical floral embroidery artwork with a central lotus, four leaves, ornamental curves, four flat colors and a plain white background."
+SIZE, STEPS, GUIDANCE = 768, 25, 7.0
+NEGATIVE = "photograph, fabric texture, watermark, lettering, gradients, cast shadows"
+events = []
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def log(stage, **detail):
+    events.append(dict(stage=stage, timestamp=time.time(), **detail))
+    with BASE.with_suffix(".jsonl").open("a", encoding="utf8") as f:
+        f.write(json.dumps(events[-1], allow_nan=False) + "\n")
+
+
+def check_gpu(torch):
+    if not torch.cuda.is_available():
+        raise RuntimeError("Select a GPU accelerator, restart the session and run again. No CPU fallback.")
+    torch.cuda.set_device(0)
+    x = torch.ones((16, 16), device=DEVICE, dtype=torch.float16)
+    if (x @ x)[0, 0].item() != 16:
+        raise RuntimeError("GPU 0 failed FP16 matrix multiplication.")
+    torch.cuda.synchronize()
+    free, total = torch.cuda.mem_get_info(0)
+    return dict(gpu=torch.cuda.get_device_name(0), devices=torch.cuda.device_count(),
+                cuda=str(torch.version.cuda), free_bytes=free, total_bytes=total,
+                python=platform.python_version(), platform=PLATFORM)
+
+
+try:
+    import torch
+    environment = check_gpu(torch)
+except Exception as exc:
+    log("gpu_failed", error=type(exc).__name__)
+    raise RuntimeError("GPU 0 unavailable or incompatible. Select a T4 GPU runtime and restart.") from exc
+log("gpu", **environment)
+print(environment)
+
+# %% Keep working packages. Install missing libraries only
+packages = {
+    "torch": ("torch", None), "diffusers": ("diffusers", "0.35.2"),
+    "transformers": ("transformers", "4.56.2"), "accelerate": ("accelerate", "1.10.1"),
+    "safetensors": ("safetensors", "0.6.2"), "huggingface_hub": ("huggingface-hub", "0.35.3"),
+    "PIL": ("Pillow", "13.0.0"), "psutil": ("psutil", "7.2.2"), "numpy": ("numpy", "2.3.5")
+}
+missing = [name+"=="+version for mod,(name,version) in packages.items()
+           if version and importlib.util.find_spec(mod) is None]
+if missing:
+    print("Only missing requirements will be requested", missing)
+    subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", *missing],check=True)
+    importlib.invalidate_caches()
+try:
+    import psutil
+    from diffusers import DPMSolverMultistepScheduler, StableDiffusionXLPipeline, StableDiffusionXLImg2ImgPipeline
+    from huggingface_hub import snapshot_download
+    from PIL import Image
+    for mod in packages:
+        importlib.import_module(mod)
+except Exception as exc:
+    log("dependency_failed",error=type(exc).__name__)
+    raise RuntimeError("Check internet and package compatibility. Restart a clean GPU session after installation.") from exc
+environment["versions"]={name:importlib.metadata.version(name) for name,_ in packages.values()}
+log("dependencies",versions=environment["versions"])
+print(environment["versions"])
+
+# %% Explicit download of the pinned SDXL snapshot. Verify file sizes and SHA-256
+# SNAPSHOT
+def download():
+    start=time.perf_counter()
+    try:
+        folder=Path(snapshot_download(repo_id=MODEL,revision=REVISION,allow_patterns=list(FILES),
+                                      max_workers=2,token=False))
+    except Exception as exc:
+        log("download_failed",error=type(exc).__name__)
+        raise RuntimeError("Check notebook internet, Hugging Face model access and cache space. No fallback revision.") from None
+    elapsed=time.perf_counter()-start
+    for name,expected in FILES.items():
+        path=folder/name
+        if not path.is_file() or path.stat().st_size!=expected:
+            raise ValueError("Incomplete pinned snapshot: "+name)
+        if name in WEIGHTS:
+            h=hashlib.sha256()
+            with path.open("rb") as f:
+                for block in iter(lambda:f.read(4*1024**2),b""):
+                    h.update(block)
+            if h.hexdigest()!=WEIGHTS[name]:
+                raise ValueError("Unexpected weight hash: "+name)
+    return folder,elapsed
+
+
+folder,download_s=download()
+log("snapshot",seconds=download_s,bytes_on_disk=sum(FILES.values()),model=MODEL,revision=REVISION)
+print("Snapshot verified, including cached files",sum(FILES.values()),download_s)
+
+# %% Load once on GPU 0. Share components between text and image pipelines
+def load_model():
+    start=time.perf_counter()
+    torch.cuda.reset_peak_memory_stats()
+    text_pipe=StableDiffusionXLPipeline.from_pretrained(str(folder),torch_dtype=torch.float16,
+        variant="fp16",use_safetensors=True,local_files_only=True,add_watermarker=False)
+    text_pipe.scheduler=DPMSolverMultistepScheduler.from_config(text_pipe.scheduler.config,
+        algorithm_type="dpmsolver++",solver_order=2)
+    text_pipe.to(DEVICE)
+    text_pipe.enable_vae_slicing()
+    text_pipe.enable_vae_tiling()
+    edit_pipe=StableDiffusionXLImg2ImgPipeline(**text_pipe.components,add_watermarker=False)
+    torch.cuda.synchronize()
+    return text_pipe,edit_pipe,time.perf_counter()-start
+
+
+try:
+    text_pipe,edit_pipe,load_s=load_model()
+except Exception as exc:
+    log("load_failed",error=type(exc).__name__)
+    raise RuntimeError("SDXL load failed. Free GPU 0 or restart with an empty GPU runtime. See the exception below.") from exc
+environment.update(load_peak_bytes=torch.cuda.max_memory_allocated(),
+                   load_s=load_s,download_s=download_s,snapshot_bytes=sum(FILES.values()))
+log("loaded",**environment)
+print("Loaded in seconds",load_s)
+
+# %% Compile prompts and define the measured runner and portable result writer
+# COMPILER
+BRIEF=dict(preset="Floral design",direction="embroidery")
+items=[]
+images={}
+attempted=set()
+batch_started=time.perf_counter()
+
+
+def package():
+    if not items:
+        return
+    manifest=dict(schema_version="stitchai.gpu.1",run=RUN,model=MODEL,revision=REVISION,
+        environment=environment,batch_s=time.perf_counter()-batch_started,items=items)
+    body=json.dumps(manifest,sort_keys=True,allow_nan=False,ensure_ascii=False).encode()
+    target=BASE.with_suffix(".zip")
+    tmp=BASE.with_suffix(".partial")
+    with zipfile.ZipFile(tmp,"w",compression=zipfile.ZIP_STORED) as z:
+        z.writestr("manifest.json",body)
+        z.writestr("manifest.sha256",sha(body))
+        for name,data in images.items():
+            z.writestr(name,data)
+    os.replace(tmp,target)
+    BASE.with_suffix(".sha256").write_text(sha(target.read_bytes())+"  "+target.name+"\n")
+    print(target.name,len(items),"successful images",BASE.with_suffix(".sha256").read_text())
+
+
+def generate(original,seed,operation="concept",source=None,strength=None):
+    if seed in attempted or len(attempted)>=6:
+        raise ValueError("Use a fresh run for additional attempts.")
+    attempted.add(seed)
+    prompt=expand(BRIEF,original)
+    ref=sha(images[source]) if source else None
+    pipeline=edit_pipe if source else text_pipe
+    options=dict(width=SIZE,height=SIZE)
+    if source:
+        with Image.open(io.BytesIO(images[source])) as im:
+            options=dict(image=im.convert("RGB"),strength=strength)
+    truncated=any(len(tokenizer(value,truncation=False,verbose=False).input_ids)>tokenizer.model_max_length
+        for tokenizer in (pipeline.tokenizer,pipeline.tokenizer_2) for value in (prompt,NEGATIVE))
+    config=dict(width=SIZE,height=SIZE,steps=STEPS,guidance=GUIDANCE,device=DEVICE,dtype="float16",
+                scheduler=type(pipeline.scheduler).__name__,strength=strength,vae_slicing=True,vae_tiling=True,
+                truncated=truncated)
+    record=dict(operation=operation,original=original,expanded=prompt,negative=NEGATIVE,
+                seed=seed,settings=config,reference_hash=ref)
+    log("submitted",**record)
+    torch.cuda.synchronize()
+    torch.cuda.reset_peak_memory_stats()
+    start=time.perf_counter()
+    try:
+        with torch.inference_mode():
+            output=pipeline(prompt=prompt,negative_prompt=NEGATIVE,
+                generator=torch.Generator(device=DEVICE).manual_seed(seed),
+                num_inference_steps=STEPS,guidance_scale=GUIDANCE,**options).images[0]
+        torch.cuda.synchronize()
+        duration=time.perf_counter()-start
+        buf=io.BytesIO()
+        output.convert("RGB").save(buf,format="PNG")
+        data=buf.getvalue()
+        if output.size!=(SIZE,SIZE) or data in images.values() or all(lo==hi for lo,hi in output.getextrema()):
+            raise ValueError("Duplicate, blank or incorrectly sized result")
+        filename=f"image-{len(items):02d}.png"
+        record.update(file=filename,sha256=sha(data),duration_s=duration,
+            peak_bytes=torch.cuda.max_memory_allocated(),rss_bytes=psutil.Process().memory_info().rss)
+        images[filename]=data
+        items.append(record)
+        log("completed",**record)
+        package()
+        display(output)
+        return filename
+    except Exception as exc:
+        log("failed",error="cuda_oom" if isinstance(exc,torch.cuda.OutOfMemoryError) else type(exc).__name__,
+            elapsed_s=time.perf_counter()-start,peak_bytes=torch.cuda.max_memory_allocated(),**record)
+        gc.collect()
+        torch.cuda.empty_cache()
+        print("Attempt failed. Keep the JSONL and last successful ZIP. No automatic quality changes.")
+        raise
+
+
+# %% First milestone. Stop here if smoke generation fails
+smoke=generate(SMOKE,42,"smoke")
+print("Review the smoke image and keep the checkpoint ZIP before optional trials.")
+
+# %% Optional serial alternatives for the same creative brief
+if smoke and items[0]["seed"]==42:
+    for next_seed in (43,44):
+        generate(SMOKE,next_seed)
+
+# %% Optional image guidance and refinement using actual prior PNG bytes
+if smoke:
+    guided=generate("A lotus in the same arrangement with indigo petals and jade leaves on white.",
+                    45,"reference",smoke,0.48)
+    generate("Keep the indigo lotus and jade leaves, simplify small details and thicken the outlines.",
+             46,"refinement",guided,0.38)
+
+# %% Download private result files and attempt history
+package()
+for path in (BASE.with_suffix(".zip"),BASE.with_suffix(".sha256"),BASE.with_suffix(".jsonl")):
+    print(path)
+    if PLATFORM=="colab":
+        from google.colab import files
+        files.download(str(path))
+    else:
+        from IPython.display import FileLink
+        display(FileLink(str(path.relative_to(Path.cwd())) if path.is_relative_to(Path.cwd()) else str(path)))

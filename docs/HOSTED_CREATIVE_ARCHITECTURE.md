@@ -1,0 +1,5 @@
+# Hosted boundary
+
+Notebook import is available in standalone Studio under its authenticated loopback boundary. No public notebook or hosted import endpoint was deployed. No hosted API contract changed. The candidate infrastructure/creative131.sql models scoped requests, revisions, object keys, approvals and conversion lineage. The companion read query checks active membership. The SQLite prototype does not establish hosted security.
+
+Before enabling hosted creative import, run the migration on disposable PostgreSQL, authorize every project and object operation against active membership, store private bytes under server-assigned keys, enforce quotas and idempotency, recheck active approval and exact bytes at enqueue, and fence publication by attempt. Exercise reads and writes across tenants, membership removal, expired sessions and rejected download paths. Regenerate the hosted contract with python scripts/openapi12.py and npm.cmd --prefix apps/web run types after actual API changes. No Supabase configuration is needed locally.

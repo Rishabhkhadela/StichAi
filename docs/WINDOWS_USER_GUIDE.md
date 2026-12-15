@@ -77,3 +77,15 @@ Run `git status -sb`, `git remote -v`, `git log -3 --oneline`, then `git fetch o
 Use a small, nonprivate test PNG. After conversion, select R1 in Source, Segments, Vector and Stitches. Choose Tatami on a broad rectangle, change direction to 90° and save. Check the two previews and the new version ID. Undo and redo should leave both files unchanged. Try Running on the same wide patch. That version must have no machine download. Use the region guide for details.
 
 Run `py -3.12 scripts/diagnose_local.py` before launching. It writes a new `StitchAI-128-diagnostic.json` in the current directory. Move the prior report before repeating. Only share the sanitized JSON. It checks runtime versions, default port availability and a temporary Unicode SQLite roundtrip. It never authorizes a release. Mark the native scenarios in a separate copy of the report only after observing them. Keep personal artwork, database backups, console logs and session links private.
+
+## Phase 13.2 offline import
+
+Extract the local ZIP and use a fresh private data root outside the checkout for testing. In PowerShell run the following with 64-bit Python 3.12 and Node 22 or 24.
+
+```powershell
+$root = Join-Path $env:LOCALAPPDATA 'StitchAI-132-Trial'
+python -I scripts/local.py setup --root $root
+python -I scripts/local.py start --root $root
+```
+
+See GENERATION_RESULT_IMPORT.md. No GPU, notebook account or hosted credentials are needed to open Studio. Use python -I scripts/local.py stop --root $root from a second shell with the same root. Do not share session files or workspace databases.

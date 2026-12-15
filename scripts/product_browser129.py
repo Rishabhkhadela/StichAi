@@ -34,11 +34,13 @@ def run(root, out, test_server=None):
     start = time.monotonic()
     proc = subprocess.Popen(cmd + ["start"] + flags)
     try:
-        for _ in range(600):
+        for _ in range(1800 if test_server else 600):
             if (root / "session.json").exists():
                 break
             assert proc.poll() is None
             time.sleep(0.1)
+        else:
+            raise TimeoutError("Disposable Studio did not publish a session")
         port, token = json.loads((root / "session.json").read_bytes())
         origin = f"http://127.0.0.1:{port}"
         timing = dict(startup_s=time.monotonic() - start)
@@ -89,8 +91,26 @@ def run(root, out, test_server=None):
             ).items():
                 page.locator("[name=" + k + "]").fill(v)
             page.locator("[name=category]").select_option("Abstract")
+            if test_server:
+                page.locator("[name=outline]").fill("Continuous dark edge")
+                page.locator("[name=direction]").select_option("embroidery")
             shot("creative_brief", True)
             page.locator("#brief button").click()
+            if test_server:
+                page.locator("#batch").wait_for()
+                shot("offline_handoff", True)
+                page.locator("#batch").set_input_files(
+                    dict(
+                        name="invalid.zip",
+                        mimeType="application/zip",
+                        buffer=b"invalid",
+                    )
+                )
+                click("importBatch")
+                page.get_by_text("Invalid SDXL result ZIP", exact=False).wait_for()
+                shot("invalid_archive", True)
+                page.reload()
+                imported = time.monotonic()
             page.locator("#file").set_input_files(
                 dict(
                     name="reference.png", mimeType="image/png", buffer=artwork("multi")
@@ -98,8 +118,24 @@ def run(root, out, test_server=None):
             )
             click("save")
             page.locator("#approve").wait_for()
+            if test_server:
+                timing["fixture_import_to_review_s"] = time.monotonic() - imported
+                page.locator("#full[src]").wait_for()
+                click("zoom")
+                click("bigger")
+                click("backdrop")
+                assert page.locator("#large").evaluate(
+                    "im=>im.width===im.naturalWidth*2"
+                )
+                click("close")
+                started = time.monotonic()
             p = "creative/" + get("creative")["projects"][0]["id"]
             first = get(p)["concepts"][0]
+            if test_server:
+                timing["gallery_queries_s"] = time.monotonic() - started
+                start_scan = time.monotonic()
+                get(p + "/art/" + first["id"] + "/assessment")
+                timing["assessment_request_s"] = time.monotonic() - start_scan
             path = origin + "/api/" + p + "/art/" + first["id"]
             denial = page.request.post(
                 path + "/digitize", headers={"Authorization": "Bearer " + token}
@@ -111,6 +147,7 @@ def run(root, out, test_server=None):
             )
             page.locator("#operation").select_option("scale")
             page.locator("#value").fill("75")
+            edited = time.monotonic()
             click("revise")
             page.locator(".thumb").nth(1).wait_for()
             assert (
@@ -119,6 +156,8 @@ def run(root, out, test_server=None):
                 )
                 == 90
             )
+            if test_server:
+                timing["scale_revision_to_gallery_s"] = time.monotonic() - edited
             row = get(p)["concepts"][0]
             assert row["parent"] == first["id"] and row["hash"] != first["hash"]
             old = page.request.get(path, headers={"Authorization": "Bearer " + token})
@@ -250,9 +289,15 @@ def run(root, out, test_server=None):
             shot("error_diagnostics", True)
             browser.close()
     finally:
-        if (root / "session.json").exists():
-            subprocess.run(cmd + ["stop"] + flags, check=True)
-        assert proc.wait(30) == 0
+        try:
+            if (root / "session.json").exists():
+                subprocess.run(cmd + ["stop"] + flags, check=True, timeout=90)
+                assert proc.wait(30) == 0
+        finally:
+            # A slow start can leave our disposable child holding the workspace lock.
+            if proc.poll() is None:
+                proc.terminate()
+                proc.wait(30)
 
 
 if __name__ == "__main__":
