@@ -1,6 +1,10 @@
 # StitchAI
 
-## Phase 12.3 · Local Studio
+## Phase 12.5 · Local Studio
+
+[Engineering audit](docs/PHASE12_5_AUDIT.md) · [Windows execution gate](docs/WINDOWS_RUNTIME_VALIDATION.md) · [Strict grid planning](docs/GLOBAL_MACHINE_GRID_PLANNING.md)
+
+The fixed study yielded 52/144 strict exports. Physical approval and native Windows validation are pending.
 
 Start with [Windows local setup](docs/WINDOWS_LOCAL_SETUP.md) or [Docker-free setup](docs/DOCKER_FREE_SETUP.md). Use Python 3.12 and Node 22 or 24. The standalone app uses SQLite and the same strict conversion pipeline as the hosted Studio. Run the following in PowerShell from the project root.
 
@@ -174,3 +178,13 @@ See [the audit](docs/PHASE12_2_AUDIT.md) and [strict grid planning](docs/MACHINE
 ## Phase 12.4 local engineering checkpoint
 
 Start with [Windows setup](docs/WINDOWS_LOCAL_SETUP.md) or [Docker-free setup](docs/DOCKER_FREE_SETUP.md). Standalone Studio uses SQLite and a local worker. The hosted stack is optional for this workflow. See the [current audit](docs/PHASE12_4_AUDIT.md) for digital conversion rates, setup verification and open issues. Native Windows and physical sewing remain unverified. Keep rejected jobs in review.
+
+## Phase 12.7 local evaluation
+
+See [Windows setup](docs/WINDOWS_USER_GUIDE.md) for the lightweight download, full checkout, ordinary PowerShell commands and private data directory. A new installation requires Python 3.12 x64, Node 22 or 24 and npm. Docker and cloud accounts are optional for standalone use. The hosted system retains its original requirements.
+
+The fixed synthetic regression set produced 77 strict exports from 144 inputs. The [audit](docs/PHASE12_7_AUDIT.md) distinguishes these from the 11 of 24 new challenge cases. Native Windows validation and physical approval remain outstanding. See [digital export gates](docs/MACHINE_EXPORT_VALIDATION.md).
+
+## Phase 12.8 local Studio
+
+Select regions across source, segmentation, vector and stitch views. Adjust stitch type, physical settings, underlay and thread color in a new immutable version. Inspect the [region guide](docs/REGION_EDITING_GUIDE.md), [Windows instructions](docs/WINDOWS_USER_GUIDE.md) and [12.8 audit](docs/PHASE12_8_AUDIT.md). The local Studio runs without Docker or hosted credentials. Windows acceptance and physical trials remain outstanding.

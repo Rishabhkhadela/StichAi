@@ -2,6 +2,8 @@
 
 from dataclasses import asdict
 from hashlib import sha256
+from contextvars import ContextVar
+from contextlib import contextmanager
 import json
 import math
 from pathlib import Path
@@ -94,7 +96,13 @@ def make_document(
     payload = dict(
         format="STAI",
         version="1.0.0",
-        engine_version="0.7.0"
+        engine_version="0.10.0"
+        if cfg.search == "contour-5"
+        else "0.9.0"
+        if cfg.search == "contour-4"
+        else "0.8.0"
+        if cfg.search == "contour-3"
+        else "0.7.0"
         if cfg.search == "contour-2"
         else "0.6.0"
         if cfg.search == "orientation-1"
@@ -141,6 +149,19 @@ def make_document(
     return payload
 
 
+_verified = ContextVar("verified_stai", default=None)
+
+
+@contextmanager
+def verification_scope():
+    """One synchronous conversion. Only identical, independently rebuilt bytes can hit."""
+    token = _verified.set(frozenset())
+    try:
+        yield
+    finally:
+        _verified.reset(token)
+
+
 def verify(doc):
     if (
         not isinstance(doc, dict)
@@ -148,8 +169,12 @@ def verify(doc):
         or doc.get("version") != "1.0.0"
     ):
         raise ValueError("unsupported STAI format or version")
-    if len(canonical(doc)) > LIMIT:
+    raw = canonical(doc)
+    if len(raw) > LIMIT:
         raise ValueError("native document size limit")
+    known = _verified.get()
+    if known is not None and raw in known:
+        return doc
     expected = make_document(
         doc["name"],
         doc["plans"],
@@ -158,6 +183,8 @@ def verify(doc):
         doc["threads"],
         doc.get("artwork"),
     )
-    if canonical(expected) != canonical(doc):
+    if canonical(expected) != raw:
         raise ValueError("unsupported schema, integrity or source/stream disagreement")
+    if known is not None and len(known) < 2 and len(raw) <= 4 * 1024 * 1024:
+        _verified.set(known | {raw})
     return doc

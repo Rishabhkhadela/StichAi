@@ -60,3 +60,8 @@ Keep Phase 13 on hold. Complete topology-safe segmentation, closed outlines, div
 ## After 12.4
 
 Target closed-curve grid feasibility and legal travel first. Add independent annotated art and expert trials. Repeat sustained browser sessions on native Windows, verify hosted operations independently and require operator review. Phase 13 remains on hold.
+
+
+## Phase 12.5
+
+Next gates are Windows execution, machine trials, evaluation on licensed real artwork, performance and independent labels. [Training and release remain on hold](PHASE13_READINESS.md).

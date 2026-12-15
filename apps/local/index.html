@@ -21,6 +21,48 @@
         <h1 id="heading">New design</h1>
         <p id="message" role="status">Choose a PNG or JPEG to get started.</p>
         <div id="actions"></div>
+        <div id="workbench" hidden>
+          <div class="bar">
+            <div id="views" class="bar" aria-label="Inspection view">
+              <button data-view="normalized">Source</button
+              ><button data-view="segmented">Segments</button
+              ><button data-view="vector">Vector</button
+              ><button data-view="thread">Stitches</button>
+            </div>
+            <div class="bar">
+              <button id="smaller" aria-label="Zoom out">−</button
+              ><button id="fit">Fit</button
+              ><button id="larger" aria-label="Zoom in">+</button>
+            </div>
+          </div>
+          <canvas
+            id="map"
+            width="1280"
+            height="730"
+            aria-label="Interactive artwork regions"
+          ></canvas>
+          <div class="bar">
+            <small id="focus"></small
+            ><small>Drag to pan · dashed holes · red needs review</small>
+          </div>
+          <div class="bar version">
+            <div class="bar">
+              <button id="undo">Undo</button><button id="redo">Redo</button>
+            </div>
+            <small id="edition"></small>
+          </div>
+          <div id="comparison" hidden>
+            <figure>
+              <img id="prior" alt="Parent preview" />
+              <figcaption>Parent</figcaption>
+            </figure>
+            <figure>
+              <img id="now" alt="Current preview" />
+              <figcaption>Current</figcaption>
+            </figure>
+          </div>
+          <h2>Stitch playback</h2>
+        </div>
         <div class="board">
           <canvas
             width="960"
@@ -52,125 +94,168 @@
           unverified.
         </p>
       </section>
-      <form id="form">
-        <h2>Design settings</h2>
-        <label
-          >Project name<input id="name" required maxlength="90" value="My logo"
-        /></label>
-        <label
-          >Logo artwork<input
-            type="file"
-            id="upload"
-            accept="image/png,image/jpeg"
-        /></label>
-        <div class="row">
-          <label
-            >Width · mm<input
-              name="width_mm"
-              type="number"
-              min="1"
-              max="300"
-              value="30"
-              step="any"
-              required /></label
-          ><label
-            >Colors · max<input
-              name="max_colors"
-              type="number"
-              min="1"
-              max="16"
-              value="8"
-              required
-          /></label>
+      <div class="settings">
+        <div id="inspector" hidden>
+          <div class="bar">
+            <h2>Regions</h2>
+            <small id="threads"></small>
+          </div>
+          <div id="layers"></div>
+          <small id="threadOrder"></small>
+          <p id="help"></p>
+          <form id="regionForm">
+            <h2 id="regionName"></h2>
+            <div id="facts"></div>
+            <p id="decision"></p>
+            <label
+              >Stitch type<select id="method">
+                <option value="auto">Automatic</option>
+                <option value="running">Running</option>
+                <option value="satin">Satin</option>
+                <option value="tatami">Tatami</option>
+              </select></label
+            >
+            <label id="parameter"
+              ><span></span
+              ><input id="amount" type="number" step="any" required
+            /></label>
+            <label>Underlay<select id="foundation"></select></label>
+            <div class="bar">
+              <label>Thread · RGB<input type="color" id="thread" /></label
+              ><button type="button" id="restoreColor">Source color</button>
+            </div>
+            <small id="relation"></small>
+            <button id="apply" class="primary" disabled>
+              Save new version
+            </button>
+            <button id="discard" type="button" hidden>Discard draft</button>
+            <p id="draft" role="status"></p>
+          </form>
         </div>
-        <div class="row">
+        <form id="form">
+          <h2>Design settings</h2>
           <label
-            >Hoop W · mm<input
-              name="hoop_width"
-              type="number"
-              min="1"
-              max="500"
-              value="100"
-              required /></label
-          ><label
-            >Hoop H · mm<input
-              name="hoop_height"
-              type="number"
-              min="1"
-              max="500"
-              value="100"
+            >Project name<input
+              id="name"
               required
+              maxlength="90"
+              value="My logo"
           /></label>
-        </div>
-        <label
-          >Strategy<select name="strategy">
-            <option value="auto">Automatic</option>
-            <option>running</option>
-            <option>satin</option>
-            <option>tatami</option>
-          </select></label
-        >
-        <label
-          >Fabric preview<select name="fabric">
-            <option>linen</option>
-            <option>denim</option>
-            <option>plain</option>
-            <option>dark</option>
-          </select></label
-        >
-        <label
-          >Foundation<select name="underlays">
-            <option>NONE</option>
-            <option>CENTER_WALK</option>
-            <option>EDGE_WALK</option>
-            <option>ZIGZAG</option>
-            <option>TATAMI</option>
-          </select></label
-        >
-        <div class="row">
           <label
-            >Satin pitch · mm<input
-              type="number"
-              name="satin_spacing"
-              value="0.4"
-              min=".3"
-              max=".8"
-              step=".01"
-              required /></label
-          ><label
-            >Run · mm<input
-              type="number"
-              name="running_length"
-              value="2.5"
-              min=".5"
-              max="4"
-              step=".1"
-              required
+            >Logo artwork<input
+              type="file"
+              id="upload"
+              accept="image/png,image/jpeg"
           /></label>
-        </div>
-        <div class="row">
+          <div class="row">
+            <label
+              >Width · mm<input
+                name="width_mm"
+                type="number"
+                min="1"
+                max="300"
+                value="30"
+                step="any"
+                required /></label
+            ><label
+              >Colors · max<input
+                name="max_colors"
+                type="number"
+                min="1"
+                max="16"
+                value="8"
+                required
+            /></label>
+          </div>
+          <div class="row">
+            <label
+              >Hoop W · mm<input
+                name="hoop_width"
+                type="number"
+                min="1"
+                max="500"
+                value="100"
+                required /></label
+            ><label
+              >Hoop H · mm<input
+                name="hoop_height"
+                type="number"
+                min="1"
+                max="500"
+                value="100"
+                required
+            /></label>
+          </div>
           <label
-            >Fill angle · °<input
-              name="tatami_angle"
-              type="number"
-              value="0"
-              min="0"
-              max="179"
-              required /></label
-          ><label
-            >Preview · px<select name="size">
-              <option>256</option>
-              <option>384</option>
-              <option>512</option>
+            >Strategy<select name="strategy">
+              <option value="auto">Automatic</option>
+              <option>running</option>
+              <option>satin</option>
+              <option>tatami</option>
             </select></label
           >
-        </div>
-        <button class="primary" id="submit">Convert logo</button>
-        <p>
-          Each conversion saves a new version. Previous results keep their
-          original settings.
-        </p>
-      </form>
+          <label
+            >Fabric preview<select name="fabric">
+              <option>linen</option>
+              <option>denim</option>
+              <option>plain</option>
+              <option>dark</option>
+            </select></label
+          >
+          <label
+            >Foundation<select name="underlays">
+              <option>NONE</option>
+              <option>CENTER_WALK</option>
+              <option>EDGE_WALK</option>
+              <option>ZIGZAG</option>
+              <option>TATAMI</option>
+            </select></label
+          >
+          <div class="row">
+            <label
+              >Satin pitch · mm<input
+                type="number"
+                name="satin_spacing"
+                value="0.4"
+                min=".3"
+                max=".8"
+                step=".01"
+                required /></label
+            ><label
+              >Run · mm<input
+                type="number"
+                name="running_length"
+                value="2.5"
+                min=".5"
+                max="4"
+                step=".1"
+                required
+            /></label>
+          </div>
+          <div class="row">
+            <label
+              >Fill angle · °<input
+                name="tatami_angle"
+                type="number"
+                value="0"
+                min="0"
+                max="179"
+                required /></label
+            ><label
+              >Preview · px<select name="size">
+                <option>256</option>
+                <option>384</option>
+                <option>512</option>
+              </select></label
+            >
+          </div>
+          <button class="primary" id="submit">Convert logo</button>
+          <p>
+            Each conversion saves a new version. Previous results keep their
+            original settings.
+          </p>
+        </form>
+      </div>
     </main>
     <script type="module" src="/studio.js"></script>
   </body>

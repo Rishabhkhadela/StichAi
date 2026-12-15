@@ -41,7 +41,15 @@ class SequencingConfig:
     def __post_init__(self):
         if not all(isinstance(k, str) for k in self.trim_before):
             raise PlanError("invalid explicit trim path")
-        if self.search not in ("greedy", "bounded", "orientation-1", "contour-2"):
+        if self.search not in (
+            "greedy",
+            "bounded",
+            "orientation-1",
+            "contour-2",
+            "contour-3",
+            "contour-4",
+            "contour-5",
+        ):
             raise PlanError("unknown optimizer")
         if self.trim_policy not in ("conservative", "distance", "explicit-only"):
             raise PlanError("unknown trim policy")
@@ -77,6 +85,7 @@ class Node:
     travel_guard: object = None
     density_limit: int = 16
     holes: object = None
+    visibility: dict | None = None
 
 
 def point(raw):
@@ -186,11 +195,12 @@ def read_inputs(plans, cfg, constraints):
             if layer["order"] != i or not layer["paths"]:
                 raise PlanError("empty or unordered layer")
             guard = shape(layer["permitted_geometry"]).intersection(comp).buffer(1e-8)
-            if cfg.search == "contour-2":
+            if cfg.search in ("contour-2", "contour-3", "contour-4", "contour-5"):
                 from shapely import prepare
 
                 prepare(guard)
             current = []
+            visibility = {}
             for p in layer["paths"]:
                 key = p["path_id"]
                 if key in nodes or not key:
@@ -204,7 +214,12 @@ def read_inputs(plans, cfg, constraints):
                 strategy = layer["strategy"].lower()
                 if strategy == "mixed":
                     strategy = p["stitch_type"]
-                    if strategy not in ("satin", "tatami") or cfg.search != "contour-2":
+                    if strategy not in ("satin", "tatami") or cfg.search not in (
+                        "contour-2",
+                        "contour-3",
+                        "contour-4",
+                        "contour-5",
+                    ):
                         raise PlanError("invalid mixed path")
                     owners = [
                         o
@@ -244,7 +259,14 @@ def read_inputs(plans, cfg, constraints):
                     high,
                 )
                 n.holes = holes
+                n.visibility = visibility
                 n.travel_guard = guard
+                if layer["strategy"].lower() == "mixed" and cfg.search in (
+                    "contour-3",
+                    "contour-4",
+                    "contour-5",
+                ):
+                    n.guard = guard.intersection(box(*owners[0]["bounds"]).buffer(1e-8))
                 n.density_limit = profile.get("density_limit", 16)
                 n.rotatable = (
                     strategy == "running"
@@ -256,9 +278,16 @@ def read_inputs(plans, cfg, constraints):
                 )
                 if len(pts) < 2 or len(p["commands"]) != len(pts) - 1:
                     raise PlanError("path command count")
+                # A line is covered iff every constituent segment is covered.
+                # Keep per-movement checks for length and command provenance.
+                if not n.guard.covers(LineString(pts)):
+                    raise PlanError("invalid source movement")
                 for a, b, c in zip(pts, pts[1:], p["commands"]):
                     if (
-                        not legal(n, a, b)
+                        not (
+                            1e-9 < math.dist(a, b)
+                            and low - 1e-8 <= math.dist(a, b) <= high + 1e-8
+                        )
                         or point(c["point"]) != b
                         or c["command_type"] != "STITCH"
                         or (c["source_region_id"], c["color_id"]) != (region, color)
@@ -340,13 +369,46 @@ def transition(prev, n, a, b, cfg, *, scoring=False):
     distance = math.dist(a, b)
     change = prev is not None and prev.color != n.color
     local = prev is not None and prev.region == n.region and not change
-    segment = LineString((a, b)) if distance else None
+    # Only reuse symmetric line containment for this very same layer guard.
+    # Never bypass hole-crossing diagnostics during emission or stream replay.
+    shared = (
+        local
+        and distance
+        and prev.travel_guard is n.travel_guard
+        and n.visibility is not None
+    )
+    key = (a, b) if shared and a < b else (b, a)
+    cached = n.visibility.get(key) if shared else None
+    need_line = (
+        not scoring
+        or ((cfg.direct or cfg.hidden) and local)
+        or (local and cached is None)
+    )
+    segment = LineString((a, b)) if need_line and distance else None
     inside = local and (
         not distance
-        or (prev.travel_guard.covers(segment) and n.travel_guard.covers(segment))
+        or (
+            cached
+            if cached is not None
+            else (
+                prev.travel_guard.covers(segment)
+                and (
+                    prev.travel_guard is n.travel_guard
+                    or n.travel_guard.covers(segment)
+                )
+            )
+        )
     )
+    if shared and cached is None and len(n.visibility) < 8192:
+        n.visibility[key] = inside
     kind = "jump" if distance else "stationary"
-    if inside and distance and prev.layer == n.layer and legal(n, a, b):
+    if (
+        (cfg.direct or (cfg.hidden and n.role == "UNDERLAY"))
+        and inside
+        and distance
+        and prev.layer == n.layer
+        and legal(n, a, b)
+    ):
         if cfg.hidden and n.role == "UNDERLAY" and n.future.covers(segment):
             kind = "hidden"
         elif cfg.direct:
@@ -390,6 +452,31 @@ def oriented(node, orientation):
             raise PlanError("illegal closed path entry")
         return node.points[i:-1] + node.points[: i + 1]
     return node.points[::-1] if orientation else node.points
+
+
+def rank_entries(choices, prev, nodes, pos, cfg):
+    """Exact branch and bound using the same stable tie break as exhaustive scoring."""
+    if len(choices) == 1:
+        return choices[0][:5]
+    best = None
+    for floor, index, i, key, rev, entry in sorted(choices):
+        if best and (floor, index, i) >= best[:3]:
+            break
+        t = transition(prev, nodes[key], pos, entry, cfg, scoring=True)
+        weight = (
+            cfg.stitched_weight
+            if t["kind"] in ("hidden", "connector")
+            else cfg.travel_weight
+        )
+        cost = (
+            t["distance"] * weight
+            + t["trim"] * cfg.trim_weight
+            + t["color_change"] * cfg.color_weight
+        )
+        candidate = (cost, index, i, key, rev)
+        if not best or candidate < best:
+            best = candidate
+    return best
 
 
 def route(nodes, edges, cfg, optimize, groups):
@@ -441,19 +528,17 @@ def route(nodes, edges, cfg, optimize, groups):
                     if isinstance(rev, str)
                     else n.points[-1 if rev else 0]
                 )
-                t = transition(prev, n, pos, entry, cfg, scoring=True)
-                cost = (
-                    t["distance"]
-                    * (
-                        cfg.stitched_weight
-                        if t["kind"] in ("hidden", "connector")
-                        else cfg.travel_weight
-                    )
-                    + t["trim"] * cfg.trim_weight
-                    + t["color_change"] * cfg.color_weight
+                # Nonnegative costs. Even an ideal connector cannot beat this.
+                change = prev is not None and prev.color != n.color
+                distance = math.dist(pos, entry)
+                forced_trim = prev is not None and (change or n.id in cfg.trim_before)
+                floor = (
+                    distance * min(cfg.travel_weight, cfg.stitched_weight)
+                    + forced_trim * cfg.trim_weight
+                    + change * cfg.color_weight
                 )
-                choices.append((cost, index, orientation_index, key, rev))
-        _, _, _, key, rev = min(choices)
+                choices.append((floor, index, orientation_index, key, rev, entry))
+        _, _, _, key, rev = rank_entries(choices, prev, nodes, pos, cfg)
         for item in candidates:
             if item[1] != key:
                 heappush(ready, item)
@@ -629,13 +714,19 @@ def optimize_entries(nodes, order, cfg):
                         if t["kind"] in ("jump", "stationary")
                         else cfg.stitched_weight
                     )
-                    + (1000000 if cfg.search == "contour-2" else cfg.trim_weight)
+                    + (
+                        1000000
+                        if cfg.search
+                        in ("contour-2", "contour-3", "contour-4", "contour-5")
+                        else cfg.trim_weight
+                    )
                     * t["trim"]
                     + cfg.color_weight * t["color_change"]
                 )
 
-            best = min(states, key=score)
-            frontier.append((score(best), best[1] + ((key, rev),), n, pts[-1]))
+            # Preserve first-wins ties and reuse the exact scored state.
+            weight, _, best = min((score(st), i, st) for i, st in enumerate(states))
+            frontier.append((weight, best[1] + ((key, rev),), n, pts[-1]))
         states = frontier
     return list(min(states, key=lambda item: item[0])[1])
 
@@ -729,16 +820,27 @@ def sequence(plans, cfg=SequencingConfig(), constraints=None):
             )
         groups = (constraints or {}).get("groups", [])
 
+        # Local only. No geometry, settings, thread or dependency changes can
+        # occur inside a search. Each distinct order receives independent replay.
+        evaluated = {}
+
         def evaluate(order):
+            signature = tuple(order)
+            if signature in evaluated:
+                return evaluated[signature]
             stream, decisions, warnings = emit(nodes, order, cfg)
             report = replay(nodes, edges, stream, order, cfg, groups)
-            return dict(
+            result = dict(
                 order=order,
                 commands=stream,
                 decisions=decisions,
                 validation=report,
                 warnings=warnings,
             )
+
+            if len(evaluated) < 12 and len(stream) <= 4000:
+                evaluated[signature] = result
+            return result
 
         variants = [evaluate(route(nodes, edges, cfg, False, groups))]
         if cfg.optimized:
@@ -747,7 +849,15 @@ def sequence(plans, cfg=SequencingConfig(), constraints=None):
                 variants.append(evaluate(order))
                 # A bounded adjacent-swap pass on small jobs uses the actual replay objective.
                 if (
-                    cfg.search in ("bounded", "orientation-1", "contour-2")
+                    cfg.search
+                    in (
+                        "bounded",
+                        "orientation-1",
+                        "contour-2",
+                        "contour-3",
+                        "contour-4",
+                        "contour-5",
+                    )
                     and len(order) <= 8
                     and len(variants[-1]["commands"]) <= 1000
                     and not groups
@@ -766,19 +876,37 @@ def sequence(plans, cfg=SequencingConfig(), constraints=None):
                             variants[-1] = candidate
                             order = trial
                 if (
-                    cfg.search in ("orientation-1", "contour-2")
-                    and 1 < len(nodes) <= (180 if cfg.search == "contour-2" else 128)
+                    cfg.search
+                    in ("orientation-1", "contour-2", "contour-3", "contour-4")
+                    and 1
+                    < len(nodes)
+                    <= (
+                        180
+                        if cfg.search
+                        in ("contour-2", "contour-3", "contour-4", "contour-5")
+                        else 128
+                    )
                     and len(variants[0]["commands"]) <= 4000
                     and not groups
                 ):
                     trials = [variants[0]["order"], order]
                     if not edges:
                         trials.extend(around_counter(nodes))
-                        if cfg.search == "contour-2":
+                        if cfg.search in (
+                            "contour-2",
+                            "contour-3",
+                            "contour-4",
+                            "contour-5",
+                        ):
                             trials.extend(contour_orders(nodes))
                     tried = set()
                     for trial in trials:
-                        if cfg.search == "contour-2":
+                        if cfg.search in (
+                            "contour-2",
+                            "contour-3",
+                            "contour-4",
+                            "contour-5",
+                        ):
                             if tuple(trial) in tried:
                                 continue
                             tried.add(tuple(trial))
@@ -802,8 +930,85 @@ def sequence(plans, cfg=SequencingConfig(), constraints=None):
         valid = [v for v in variants if not v["validation"]["errors"]]
         if not valid or baseline not in valid:
             raise PlanError("baseline replay: " + str(baseline["validation"]["errors"]))
-        if cfg.search == "contour-2" and cfg.optimized:
+        if (
+            cfg.search in ("contour-2", "contour-3", "contour-4", "contour-5")
+            and cfg.optimized
+        ):
             clean = [v for v in valid if not v["warnings"]]
+            if (
+                cfg.search in ("contour-3", "contour-4", "contour-5")
+                and clean
+                and min(v["validation"]["command_counts"]["TRIM"] for v in clean)
+            ):
+                from .bridges import bridge_order
+
+                if (
+                    cfg.search in ("contour-4", "contour-5")
+                    and not edges
+                    and not groups
+                    and len(baseline["commands"]) <= 3000
+                ):
+                    from .chain_search import alternatives
+
+                    for trial in alternatives(nodes, clean, cfg):
+                        if any(v["order"] == trial for v in clean):
+                            continue
+                        try:
+                            candidate = evaluate(trial)
+                        except PlanError as exc:
+                            if str(exc) == "command limit":
+                                continue
+                            raise
+                        if (
+                            not candidate["validation"]["errors"]
+                            and not candidate["warnings"]
+                        ):
+                            clean.append(candidate)
+                seen = set()
+                for v in sorted(
+                    clean,
+                    key=lambda v: (
+                        v["validation"]["command_counts"]["TRIM"],
+                        v["validation"]["objective"],
+                    ),
+                ):
+                    signature = tuple(v["order"])
+                    if signature in seen:
+                        continue
+                    if len(seen) >= 4:
+                        break
+                    seen.add(signature)
+                    stream = bridge_order(nodes, v["commands"], cfg)
+                    if not stream:
+                        continue
+                    report = replay(nodes, edges, stream, v["order"], cfg, groups)
+                    if report["errors"]:
+                        continue
+                    via = defaultdict(list)
+                    for c in stream:
+                        if c["tag"] == "connector":
+                            via[c["path"]].append(c["point"])
+                    decisions = []
+                    terminal = (0.0, 0.0)
+                    for d in v["decisions"]:
+                        points = via[d["path"]]
+                        if points:
+                            d = dict(
+                                d,
+                                kind="connector",
+                                trim=False,
+                                potential_exposure=False,
+                                crosses_protected_hole=False,
+                                via=points[:-1],
+                                distance=LineString([terminal, *points]).length,
+                            )
+                        decisions.append(d)
+                        terminal = oriented(nodes[d["path"]], d["reversed"])[-1]
+                    clean.append(
+                        dict(v, commands=stream, decisions=decisions, validation=report)
+                    )
+                    if not report["command_counts"]["TRIM"]:
+                        break
             best = min(
                 clean or valid,
                 key=lambda v: (

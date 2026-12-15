@@ -58,12 +58,19 @@ def test_single_pigment_does_not_erase_topology(name):
     )
     assert r["diagnostics"]["preprocessing"].startswith("Single")
     assert all(x["simplification"]["raster_iou"] == 1 for x in r["regions"])
-    assert "design.dst" not in f and r["machine"] == "REJECTED"
+    if name == "Mountain":
+        rebuilt = verify(parse(f["design.stai"]))
+        assert (
+            r["machine"] == "EXPORTED" and rebuilt["settings"]["search"] == "contour-4"
+        )
+        assert compile_planned(rebuilt, Profile())[0] == f["design.dst"]
+    else:
+        assert "design.dst" not in f and r["machine"] == "REJECTED"
     if name == "Bike":
         assert r["quality"] == "UNSUPPORTED"
     else:
         assert r["quality"] == "SUPPORTED"
-        assert r["diagnostics"]["trims"]
+        assert bool(r["diagnostics"]["trims"]) == (name != "Mountain")
         assert any(q["features"]["holes"] for q in r["regions"])
         assert all(q["coverage"] >= 0.95 for q in r["regions"])
         assert verify(parse(f["design.stai"]))["status"] == "supported"
@@ -80,7 +87,7 @@ def test_new_plan_and_decoded_overlay(name):
     r, f = process(artwork(name), cfg, Settings())
     assert r["machine"] == "EXPORTED"
     doc = verify(parse(f["design.stai"]))
-    assert doc["engine_version"] == "0.7.0"
+    assert doc["engine_version"] == "0.8.0"
     assert compile_planned(doc, Profile())[0] == f["design.dst"]
     if name == "arc":
         assert any(

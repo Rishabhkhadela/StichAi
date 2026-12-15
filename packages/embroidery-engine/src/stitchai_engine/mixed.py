@@ -38,6 +38,12 @@ def mixed_paths(g, region, color, fill_cfg, satin_cfg):
             and cell["candidate"] == "satin"
             and min(w, h) <= satin_cfg.maximum_satin_width_mm
         ):
+            # Inset toward a representable point inside the exact owned slab.
+            # Keep the original cell and all its area in the coverage denominator.
+            import math
+
+            l, b = (max(x, math.ceil(x * 10 - 1e-8) / 10 - 0.048) for x in (l, b))
+            r, t = (min(x, math.floor(x * 10 + 1e-8) / 10 + 0.048) for x in (r, t))
             a, d = (
                 ([(l, b), (r, b)], [(l, t), (r, t)])
                 if w >= h

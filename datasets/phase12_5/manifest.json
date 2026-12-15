@@ -1,0 +1,158 @@
+[
+  {
+    "id": "upper-Q",
+    "path": "upper-Q.png",
+    "category": "curved glyph / upper-Q",
+    "source": "Liberation Sans Bold U+0051",
+    "license": "LICENSE.txt",
+    "font_sha256": "1b5f2da6f4cadce4c05b9ecebe3a6fcd374eb95ae443605e799f4c3287978939",
+    "sha256": "20f745cae7bc247310790c4a431ec792e48a08cdba69ef4090c492281a3642d7",
+    "config": {
+      "width_mm": 22,
+      "size": 192
+    }
+  },
+  {
+    "id": "upper-G",
+    "path": "upper-G.png",
+    "category": "curved glyph / upper-G",
+    "source": "Liberation Sans Bold U+0047",
+    "license": "LICENSE.txt",
+    "font_sha256": "1b5f2da6f4cadce4c05b9ecebe3a6fcd374eb95ae443605e799f4c3287978939",
+    "sha256": "58253c0f67b137aedceb4dcf7b0d031127e5192bb99f2865fee01bae4925dd52",
+    "config": {
+      "width_mm": 22,
+      "size": 192
+    }
+  },
+  {
+    "id": "upper-U",
+    "path": "upper-U.png",
+    "category": "curved glyph / upper-U",
+    "source": "Liberation Sans Bold U+0055",
+    "license": "LICENSE.txt",
+    "font_sha256": "1b5f2da6f4cadce4c05b9ecebe3a6fcd374eb95ae443605e799f4c3287978939",
+    "sha256": "b8150deb3af075e6d9c3590f4326bf8faec508f3cdc185ceefb92a920ba66485",
+    "config": {
+      "width_mm": 22,
+      "size": 192
+    }
+  },
+  {
+    "id": "upper-J",
+    "path": "upper-J.png",
+    "category": "curved glyph / upper-J",
+    "source": "Liberation Sans Bold U+004A",
+    "license": "LICENSE.txt",
+    "font_sha256": "1b5f2da6f4cadce4c05b9ecebe3a6fcd374eb95ae443605e799f4c3287978939",
+    "sha256": "1076a3cedfdb178c4db62132096d20449dcbdf0f81a1f68f74895fbaaacec9c1",
+    "config": {
+      "width_mm": 22,
+      "size": 192
+    }
+  },
+  {
+    "id": "lower-a",
+    "path": "lower-a.png",
+    "category": "curved glyph / lower-a",
+    "source": "Liberation Sans Bold U+0061",
+    "license": "LICENSE.txt",
+    "font_sha256": "1b5f2da6f4cadce4c05b9ecebe3a6fcd374eb95ae443605e799f4c3287978939",
+    "sha256": "a5ad606fc5ea48abc9db41d1f13ce9919948daf377eda44ec31a0933263aab49",
+    "config": {
+      "width_mm": 22,
+      "size": 192
+    }
+  },
+  {
+    "id": "lower-g",
+    "path": "lower-g.png",
+    "category": "curved glyph / lower-g",
+    "source": "Liberation Sans Bold U+0067",
+    "license": "LICENSE.txt",
+    "font_sha256": "1b5f2da6f4cadce4c05b9ecebe3a6fcd374eb95ae443605e799f4c3287978939",
+    "sha256": "33f0c5bb7bc4952620dd809567104031cbca33ff82477966c5ce07cd725034d3",
+    "config": {
+      "width_mm": 22,
+      "size": 192
+    }
+  },
+  {
+    "id": "lower-e",
+    "path": "lower-e.png",
+    "category": "curved glyph / lower-e",
+    "source": "Liberation Sans Bold U+0065",
+    "license": "LICENSE.txt",
+    "font_sha256": "1b5f2da6f4cadce4c05b9ecebe3a6fcd374eb95ae443605e799f4c3287978939",
+    "sha256": "afae6ecc361cbc7421f9651c62a3b278b113bed3cd9565fbf7ae64e3ebb83221",
+    "config": {
+      "width_mm": 22,
+      "size": 192
+    }
+  },
+  {
+    "id": "lower-o",
+    "path": "lower-o.png",
+    "category": "curved glyph / lower-o",
+    "source": "Liberation Sans Bold U+006F",
+    "license": "LICENSE.txt",
+    "font_sha256": "1b5f2da6f4cadce4c05b9ecebe3a6fcd374eb95ae443605e799f4c3287978939",
+    "sha256": "8ecdcc796e141e6427c2107e9abb691087a16a21fba541b46d15b12388f3c79b",
+    "config": {
+      "width_mm": 22,
+      "size": 192
+    }
+  },
+  {
+    "id": "lower-s",
+    "path": "lower-s.png",
+    "category": "curved glyph / lower-s",
+    "source": "Liberation Sans Bold U+0073",
+    "license": "LICENSE.txt",
+    "font_sha256": "1b5f2da6f4cadce4c05b9ecebe3a6fcd374eb95ae443605e799f4c3287978939",
+    "sha256": "12f7cdec5e626aee4606fc601c21ce2ee3da197b7beb78036dd3e7959033e436",
+    "config": {
+      "width_mm": 22,
+      "size": 192
+    }
+  },
+  {
+    "id": "lower-d",
+    "path": "lower-d.png",
+    "category": "curved glyph / lower-d",
+    "source": "Liberation Sans Bold U+0064",
+    "license": "LICENSE.txt",
+    "font_sha256": "1b5f2da6f4cadce4c05b9ecebe3a6fcd374eb95ae443605e799f4c3287978939",
+    "sha256": "f1e3e8996c8eae52908d1b8597311cc06a67c8f739ceaa37b83a1772d4ef4af1",
+    "config": {
+      "width_mm": 22,
+      "size": 192
+    }
+  },
+  {
+    "id": "number6",
+    "path": "number6.png",
+    "category": "curved glyph / number6",
+    "source": "Liberation Sans Bold U+0036",
+    "license": "LICENSE.txt",
+    "font_sha256": "1b5f2da6f4cadce4c05b9ecebe3a6fcd374eb95ae443605e799f4c3287978939",
+    "sha256": "ce425322365532281040d0511ad970334d4a1d356b6631809df70fccb0be6fdc",
+    "config": {
+      "width_mm": 22,
+      "size": 192
+    }
+  },
+  {
+    "id": "number9",
+    "path": "number9.png",
+    "category": "curved glyph / number9",
+    "source": "Liberation Sans Bold U+0039",
+    "license": "LICENSE.txt",
+    "font_sha256": "1b5f2da6f4cadce4c05b9ecebe3a6fcd374eb95ae443605e799f4c3287978939",
+    "sha256": "4089969873595578c152898a2bc3603e1a8752d4f59b0cc410bfe34fab33ad02",
+    "config": {
+      "width_mm": 22,
+      "size": 192
+    }
+  }
+]

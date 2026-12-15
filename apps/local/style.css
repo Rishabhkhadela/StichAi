@@ -229,3 +229,166 @@ summary {
     padding: 16px;
   }
 }
+[hidden] {
+  display: none !important;
+}
+.settings {
+  background: white;
+  min-width: 0;
+}
+#inspector {
+  padding: 22px 20px 0;
+}
+#regionForm {
+  min-height: 0;
+  padding: 18px 0 1px;
+  border-block: 1px solid #dfe8e7;
+}
+#inspector h2 {
+  margin: 0;
+}
+#threads,
+#focus,
+#threadOrder {
+  color: #106557;
+  font-weight: 650;
+}
+#layers {
+  max-height: 190px;
+  overflow: auto;
+  margin: 14px 0 6px;
+}
+#layers .bar {
+  margin-bottom: 4px;
+}
+#layers input {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  margin: 0;
+  accent-color: #106557;
+}
+#layers button {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  text-align: left;
+  gap: 9px;
+  padding: 9px;
+}
+#layers button canvas {
+  width: 16px;
+  height: 16px;
+  border: 1px solid #cdd9da;
+  border-radius: 50%;
+  margin: 0;
+}
+#layers button span {
+  font-weight: 400;
+  font-size: 12px;
+  margin-left: auto;
+}
+#thread {
+  height: 40px;
+  padding: 3px;
+}
+#workbench {
+  margin-bottom: 24px;
+}
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.bar button {
+  padding: 7px 11px;
+}
+#views button {
+  border-color: transparent;
+}
+#views button[aria-pressed="true"] {
+  background: #183f40;
+  color: #fff;
+}
+#map {
+  width: 100%;
+  height: auto;
+  display: block;
+  touch-action: none;
+  cursor: crosshair;
+  border: 1px solid #cfdddd;
+  background:
+    radial-gradient(#dce5e3 1px, transparent 1px) 0 0/16px 16px,
+    #fff;
+  border-radius: 12px;
+  margin: 12px 0;
+}
+#facts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+  margin: 10px 0;
+  font-size: 12px;
+}
+#facts div {
+  background: #f0f6f5;
+  border-radius: 7px;
+  padding: 8px;
+  overflow-wrap: anywhere;
+}
+#facts b {
+  display: block;
+  font-size: 14px;
+}
+#comparison:not([hidden]) {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+#comparison figure {
+  margin: 0;
+  flex: 1;
+  border: 1px solid #dae5e3;
+  text-align: center;
+  border-radius: 8px;
+  background: white;
+  padding: 7px;
+}
+#comparison img {
+  height: 146px;
+}
+.version {
+  margin: 10px 0;
+}
+#help:empty {
+  display: none;
+}
+#help {
+  background: #fff3df;
+  padding: 10px;
+  color: #794603;
+  border-radius: 8px;
+}
+#draft {
+  color: #a34e1c;
+}
+#discard {
+  width: 100%;
+  margin-top: 6px;
+}
+#layers .hover {
+  border-color: #0abca6;
+}
+#layers .active {
+  box-shadow: inset 3px 0 #118272;
+}
+#inspector #layers .warning {
+  color: #b03749;
+}
+@media (max-width: 670px) {
+  .settings {
+    order: 1;
+  }
+}

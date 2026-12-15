@@ -261,7 +261,7 @@ def plan(
             if grid_rows:
                 from .row_planning import fitted_rows
 
-                t = fitted_rows(source, t)
+                t = fitted_rows(source, t, lattice=grid_rows == "lattice")
                 if t is None:
                     raise ValueError("No validated inward station plan")
             status = t.status
@@ -302,7 +302,12 @@ def plan(
         if grid_rows and strategy == "tatami":
             from .row_planning import split_banks
 
-            top_paths = split_banks(top_paths, region, color)
+            if grid_rows == "lattice":
+                from .row_planning import split_wide
+
+                top_paths = split_wide(top_paths, region, color)
+            else:
+                top_paths = split_banks(top_paths, region, color)
         if (
             junction
             and strategy == "tatami"

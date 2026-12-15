@@ -13,7 +13,7 @@ from pydantic import (
 )
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-ENGINE = "0.7.0"
+ENGINE = "0.10.0"
 
 
 class Settings(BaseSettings):

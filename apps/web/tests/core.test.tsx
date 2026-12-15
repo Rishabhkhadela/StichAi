@@ -221,3 +221,74 @@ it("drops disposed scene references without mutating the caller", () => {
   expect(scene.events).toHaveLength(count);
   expect(count).toBeGreaterThan(0);
 });
+
+it("releases every bitmap backing store when a large scene closes", () => {
+  const ctx = {
+    clearRect: vi.fn(), drawImage: vi.fn(), beginPath: vi.fn(),
+    moveTo: vi.fn(), lineTo: vi.fn(), stroke: vi.fn(),
+  };
+  const mock = vi.spyOn(HTMLCanvasElement.prototype, "getContext")
+    .mockImplementation(() => ctx as unknown as CanvasRenderingContext2D);
+  try {
+    const canvas = document.createElement("canvas");
+    const event = scene.events.find((e) => e.op === "STITCH")!;
+    const sim = new Playback(canvas, { ...scene, events: Array(5000).fill(event) }, opts);
+    sim.seek(5000);
+    const bitmaps = mock.mock.instances.filter((b): b is HTMLCanvasElement => b instanceof HTMLCanvasElement && b !== canvas);
+    expect(bitmaps.length).toBe(2);
+    sim.dispose();
+    for (const bitmap of bitmaps) {
+      expect(bitmap.width).toBe(0);
+      expect(bitmap.height).toBe(0);
+    }
+    expect(sim.hit(0, 0)).toBe(-1);
+  } finally {
+    mock.mockRestore();
+  }
+});
+
+it("restores the quarter checkpoint without replaying earlier stitches", () => {
+  const ctx = {
+    clearRect: vi.fn(), drawImage: vi.fn(), beginPath: vi.fn(),
+    moveTo: vi.fn(), lineTo: vi.fn(), stroke: vi.fn(),
+  };
+  const mock = vi.spyOn(HTMLCanvasElement.prototype, "getContext")
+    .mockImplementation(() => ctx as unknown as CanvasRenderingContext2D);
+  try {
+    const event = scene.events.find((e) => e.op === "STITCH")!;
+    const sim = new Playback(document.createElement("canvas"),
+      { ...scene, events: Array(20000).fill(event) }, opts);
+    sim.seek(20000);
+    ctx.stroke.mockClear();
+    ctx.drawImage.mockClear();
+    sim.seek(5000);
+    expect(ctx.drawImage).toHaveBeenCalledTimes(1);
+    expect(ctx.stroke).not.toHaveBeenCalled();
+    sim.dispose();
+  } finally {
+    mock.mockRestore();
+  }
+});
+
+it("releases every checkpoint after repeated forward and backward seeks", () => {
+  const ctx = {
+    clearRect: vi.fn(), drawImage: vi.fn(), beginPath: vi.fn(),
+    moveTo: vi.fn(), lineTo: vi.fn(), stroke: vi.fn(),
+  };
+  const mock = vi.spyOn(HTMLCanvasElement.prototype, "getContext")
+    .mockImplementation(() => ctx as unknown as CanvasRenderingContext2D);
+  try {
+    const event = scene.events.find((e) => e.op === "STITCH")!;
+    const canvas = document.createElement("canvas");
+    for (let cycle = 0; cycle < 3; cycle++) {
+      const sim = new Playback(canvas, { ...scene, events: Array(5000).fill(event) }, opts);
+      for (const n of [5000, 2500, 4800, 0, 5000]) sim.seek(n);
+      sim.dispose();
+      const buffers = mock.mock.instances.filter((b): b is HTMLCanvasElement => b instanceof HTMLCanvasElement && b !== canvas);
+      expect(buffers.length).toBeGreaterThan(0);
+      expect(buffers.every(b => b.width === 0 && b.height === 0)).toBe(true);
+    }
+  } finally {
+    mock.mockRestore();
+  }
+});

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useList, request, upload, useImage } from "./api";
 import { Badge, Modal, useAction, useSpace, dirty } from "./ui";
 import {
@@ -506,6 +506,9 @@ export function Config({
   );
 }
 export function useGenerate() {
+  // A refetch may expose the saved version before the navigation commits.
+  // Keep editor navigation locked until the destination takes over.
+  const [switching, navigate] = useTransition();
   const a = useAction(),
     pending = useRef<{ payload: string; vid: string; key: string } | null>(
       null,
@@ -542,10 +545,10 @@ export function useGenerate() {
       : null;
     dirty.current = false;
     await a.cache.invalidateQueries();
-    a.go(job ? "/jobs/" + job.id : "/studio/" + pid + "?v=" + vid);
+    navigate(() => a.go(job ? "/jobs/" + job.id : "/studio/" + pid + "?v=" + vid));
     pending.current = null;
   }
-  return { ...a, submit };
+  return { ...a, busy: a.busy || switching, submit };
 }
 export function Wizard({ project }: { project?: P }) {
   const { w, limits } = useSpace(),

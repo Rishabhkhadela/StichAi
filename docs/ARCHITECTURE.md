@@ -91,3 +91,8 @@ The local launcher hosts the lightweight shell and SQLite adapter on one loopbac
 ## Phase 12.4
 
 The shared pipeline owns segmentation recovery and candidate selection. Engine modules topology.py, mixed.py and row_planning.py do not depend on the service. Both application modes consume identical native plans through STAI replay. The contour-2 policy identifies 0.7.0 documents while historical policies retain their old replay semantics. See [topology](TOPOLOGY_AWARE_SEGMENTATION.md) and [mixed paths](MIXED_STITCH_STRATEGY.md).
+
+
+## Phase 12.5
+
+Contour-3 is versioned through the sequencing configuration. Both runtimes call the same validated pipeline. The feasibility module is read-only. Its diagnostic search can return aggregate costs across cuts but cannot encode a machine file. See [the audit](PHASE12_5_AUDIT.md).

@@ -2,7 +2,7 @@
 
 import csv
 import math
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from hashlib import sha256
 from io import BytesIO, StringIO
 from pathlib import Path
@@ -29,7 +29,13 @@ from stitchai_engine.segmentation import (
 from stitchai_engine.simulation import load_scene
 from stitchai_engine.simulation_cli import viewer
 from stitchai_engine.simulation_render import render
-from stitchai_engine.stai import canonical, make_document, parse, verify
+from stitchai_engine.stai import (
+    canonical,
+    make_document,
+    parse,
+    verify,
+    verification_scope,
+)
 from stitchai_engine.stitch_generation import StitchComplexityError
 from stitchai_engine.vectorization import vectorize_segmentation
 from stitchai_engine.vectorization_models import (
@@ -130,7 +136,8 @@ def machine(doc, c, s, files, *, planned=False):
 def process(data, c, s, stage=lambda *args: None, *, export=True):
     limit(c.size <= s.preview)
     try:
-        return _process(data, c, s, stage, export)
+        with verification_scope():
+            return _process(data, c, s, stage, export)
     except (
         SegmentationComplexityError,
         VectorizationComplexityError,
@@ -216,7 +223,37 @@ def _process(data, c, s, stage, export):
     shapes = []
     graphs = []
     choices = []
-    for r in v.regions:
+    base = c
+    overrides = getattr(base, "overrides", {})
+    if overrides.keys() - {r.source_region_id for r in v.regions}:
+        raise Problem("STALE_REGION_SELECTION")
+    regions = []
+    settings = []
+    source_colors = colors
+    colors = {}
+    for original in v.regions:
+        r = original
+        c = base
+        opt = overrides.get(r.source_region_id)
+        rgb = source_colors[r.color_id]
+        if opt:
+            c = base.model_copy(
+                update={
+                    **opt.model_dump(
+                        exclude_none=True, exclude={"thread", "foundation"}
+                    ),
+                    "underlays": [opt.foundation],
+                }
+            )
+            if opt.thread:
+                rgb = tuple(bytes.fromhex(opt.thread[1:]))
+                # Preserve ownership even if two independent assignments look alike.
+                r = replace(
+                    r, color_id="color-thread-" + digest(r.source_region_id.encode())[:16]
+                )
+        colors[r.color_id] = rgb
+        regions.append(r)
+        settings.append(c)
         parts = [
             Polygon(p.exterior_mm, p.interior_rings_mm) for p in r.geometry.components
         ]
@@ -302,7 +339,8 @@ def _process(data, c, s, stage, export):
         )
     tick("generating_stitches_underlay_compensation", canonical(choices))
     plans = []
-    for i, (r, g, choice) in enumerate(zip(v.regions, shapes, choices)):
+    for i, (r, g, choice) in enumerate(zip(regions, shapes, choices, strict=True)):
+        c = settings[i]
         satin = None
         kind = choice["strategy"]
         if kind == "satin":
@@ -423,6 +461,50 @@ def _process(data, c, s, stage, export):
             p["issues"].append(
                 dict(code="fragment", message="possible compression artifact")
             )
+        # A failed open skeleton may still have a complete areal fill.
+        # Never replace a user-selected stitch, taper, or compression warning.
+        facts = choice["features"]
+        if (
+            kind == "satin"
+            and p["status"] == "unsupported"
+            and c.strategy == "auto"
+            and len(shapes) == 1
+            and c.optimized
+            and c.underlays == ["NONE"]
+            and not c.compensation_mm
+            and not choice["tip"]
+            and not facts["branches"]
+            and facts["endpoints"] == 2
+            and not facts["holes"]
+            and facts["width_min_median_max_mm"]
+            and facts["width_min_median_max_mm"][0] >= 1
+            and r.quality_assessment.classification != "potential_compression_artifact"
+        ):
+            from stitchai_engine.layered import Settings as LayerSettings
+
+            trial = plan(
+                g,
+                "tatami",
+                cfg=LayerSettings(**p["profile"]),
+                region=p["region"],
+                color=p["color"],
+                neighbors=[],
+                underlays=["NONE"],
+            )
+            choice["areal_trial"] = dict(
+                status=trial["status"], issues=trial["issues"], prior=p["issues"]
+            )
+            if (
+                trial["status"] == "supported"
+                and not trial["issues"]
+                and trial["coverage"]["top"]["area_ratio"] >= 0.95
+            ):
+                kind = "tatami"
+                p = trial
+                choice.update(
+                    strategy=kind,
+                    reason="Open column declined. Validated complete source fill trial.",
+                )
         cov = p.get("coverage", {}).get("top") or {}
         choice["coverage"] = cov.get(
             "area_ratio", cov.get("geometric_area_coverage_ratio")
@@ -448,6 +530,7 @@ def _process(data, c, s, stage, export):
             )
             <= s.stitches
         )
+    c = base
     tick("sequencing", canonical(plans))
     doc = make_document(
         "logo",
@@ -456,14 +539,15 @@ def _process(data, c, s, stage, export):
             optimized=c.optimized,
             max_commands=s.events,
             routed=True,
-            search="contour-2",
-            hidden="NONE" not in c.underlays,
+            search="contour-3",
+            hidden=any("NONE" not in q.underlays for q in settings),
         ),
         threads=colors,
         artwork=dict(reference="source", sha256=digest(data)),
     )
     if (
         c.optimized
+        and not overrides
         and c.strategy == "auto"
         and len(plans) == 1
         and doc["status"] == "supported"
@@ -488,6 +572,7 @@ def _process(data, c, s, stage, export):
         )
     if (
         c.optimized
+        and not overrides
         and c.strategy == "auto"
         and len(plans) == 1
         and not c.compensation_mm
@@ -547,6 +632,100 @@ def _process(data, c, s, stage, export):
                     residual=cov["uncovered_area_mm2"],
                 )
                 choices[0]["partition"]["production_strategy"] = "mixed"
+    if (
+        c.optimized
+        and not overrides
+        and c.strategy == "auto"
+        and doc["status"] == "supported"
+        and cuts(doc)
+        and not c.compensation_mm
+        and c.underlays == ["NONE"]
+        and len(doc["commands"]) <= 3000
+        and c.tatami_angle == 0
+        and len(plans) <= 8
+    ):
+        from stitchai_engine.row_planning import retry_route
+
+        doc, trial = retry_route(
+            doc,
+            shapes,
+            Profile(width=c.hoop_width, height=c.hoop_height, records=s.records),
+            s.stitches,
+        )
+        plans = doc["plans"]
+        choices[0]["route_trial"] = trial
+        if trial["chosen"]:
+            for item, selected in zip(choices, plans, strict=True):
+                cov = selected["coverage"]["top"]
+                item.update(
+                    strategy=selected["strategy"],
+                    coverage=cov["area_ratio"],
+                    residual=cov["uncovered_area_mm2"],
+                )
+                if trial.get("refit"):
+                    item["reason"] = (
+                        "Replanned all regions with independently validated grid-aware fill. Cuts retained."
+                    )
+                    if item["partition"]:
+                        item["partition"]["production_strategy"] = selected["strategy"]
+    if (
+        len(plans) == 1
+        and not overrides
+        and c.strategy == "auto"
+        and c.optimized
+        and not c.compensation_mm
+        and c.underlays == ["NONE"]
+        and c.tatami_angle == 0
+        and len(doc["commands"]) <= 3000
+        and v.regions[0].quality_assessment.classification
+        != "potential_compression_artifact"
+    ):
+        item = choices[0]
+        facts = item["features"]
+        widths = facts["width_min_median_max_mm"]
+        fallback = (
+            doc["status"] == "unsupported"
+            and item["strategy"] == "unsupported"
+            and not item["tip"]
+            and facts["area_mm2"] >= 25
+            and facts["components"] <= 12
+            and widths
+            and widths[1] >= 1
+            and facts["vertices"] <= 512
+        )
+        if fallback or (
+            doc["status"] == "supported"
+            and cuts(doc)
+            and plans[0]["strategy"] == "tatami"
+        ):
+            from stitchai_engine.row_planning import replan_fill
+
+            study = item["fill_search"] = dict(
+                attempts=[], chosen=None, original_issues=item["issues"]
+            )
+            doc = replan_fill(
+                doc,
+                shapes[0],
+                Profile(width=c.hoop_width, height=c.hoop_height, records=s.records),
+                study,
+                fallback=bool(fallback),
+            )
+            if study["chosen"]:
+                plans = doc["plans"]
+                cov = plans[0]["coverage"]["top"]
+                item.update(
+                    status="supported",
+                    strategy="tatami",
+                    issues=[],
+                    coverage=cov["area_ratio"],
+                    residual=cov["uncovered_area_mm2"],
+                    reason="Validated alternate fill on every source component",
+                )
+                if item["partition"]:
+                    item["partition"]["production_strategy"] = "tatami"
+                    item["partition"]["path_split"] = len(
+                        plans[0]["layers"][-1]["paths"]
+                    ) > len(plans[0]["original_paths"])
     tick("validating_geometry", canonical(doc["commands"]))
     native = canonical(doc)
     limit(len(native) <= s.artifact_bytes)
@@ -625,7 +804,7 @@ def _process(data, c, s, stage, export):
             grid=grid,
             adjustments=sum(bool(x.get("adjusted")) for x in steps),
             profile="generic-dst-1",
-            algorithm="ink-2 / contour-2 / grid-rows",
+            algorithm="ink-2 / " + doc["settings"]["search"] + " / grid-rows",
             trims=cuts(doc),
             palette=colors,
         ),

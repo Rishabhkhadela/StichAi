@@ -112,7 +112,8 @@ class Workflow:
 @contextmanager
 def services():
     assert Settings().env == "test"
-    from stitchai_api.worker import app
+    from redis import Redis
+    from stitchai_api.worker import app, cfg, url
 
     worker = subprocess.Popen(
         [
@@ -132,12 +133,22 @@ def services():
     )
     dispatcher = subprocess.Popen([sys.executable, "-m", "stitchai_api.worker"])
     try:
-        for _ in range(20):
-            if app.control.ping(timeout=0.4):
-                break
-            time.sleep(0.1)
-        else:
-            raise RuntimeError("worker not responding")
+        # A Celery pong does not establish dispatcher readiness. Wait for the
+        # actual broker heartbeat checked by the API before exposing the pair.
+        with Redis.from_url(url, socket_timeout=1, socket_connect_timeout=1) as broker:
+            # Cold imports and process creation can take much longer than
+            # a broker round trip. Bound startup separately from job time.
+            deadline = time.monotonic() + 60
+            while time.monotonic() < deadline:
+                if worker.poll() is not None or dispatcher.poll() is not None:
+                    raise RuntimeError("test service exited during startup")
+                if app.control.ping(timeout=0.4) and broker.exists(
+                    "dispatcher:" + cfg.queue
+                ):
+                    break
+                time.sleep(0.1)
+            else:
+                raise RuntimeError("worker or dispatcher not responding")
         yield worker, dispatcher
     finally:
         for p in [dispatcher, worker]:

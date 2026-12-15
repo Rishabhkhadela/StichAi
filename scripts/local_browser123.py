@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import platform
 import shutil
 import sqlite3
 import subprocess
@@ -45,12 +46,14 @@ def run():
             "--root",
             str(path),
             "--no-browser",
+            "--pending",
+            "1",
         ]
 
     def launch(where):
         start = time.perf_counter()
         p = subprocess.Popen(command("start", where))
-        for _ in range(180):
+        for _ in range(650):
             if (where / "session.json").exists():
                 break
             if p.poll() is not None:
@@ -64,7 +67,8 @@ def run():
 
     def stop(p, where):
         subprocess.run(command("stop", where), check=True)
-        p.wait(15)
+        assert p.wait(25) == 0
+        assert not (where / "session.json").exists()
 
     def memory(p):
         total = 0
@@ -80,7 +84,8 @@ def run():
         startup_s=elapsed,
         idle_bytes=memory(p),
         cases={},
-        method="Linux, summed server and child RSS, 100 ms sampling. Shared pages may double count. Browser measured separately.",
+        method=platform.system()
+        + ", summed server and child RSS, 100 ms sampling. Shared pages may double count. Browser measured separately.",
     )
     where = root
     try:
@@ -94,6 +99,16 @@ def run():
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.goto(url)
             page.wait_for_timeout(450)
+            assert "#" not in page.url
+            collision = subprocess.run(
+                command("doctor", root.parent / "collision"),
+                capture_output=True,
+                text=True,
+            )
+            assert collision.returncode and "unavailable" in collision.stderr
+            stats["port_collision"] = True
+            assert page.request.get(page.url.rstrip("/") + "/api/jobs").status == 401
+            stats["unauthorized_denied"] = True
             for key, filename in [
                 ("lettering", "lettering.png"),
                 ("jpeg", "jpeg.jpg"),
@@ -101,9 +116,17 @@ def run():
                 ("fragmented", "fragmented.jpg"),
             ]:
                 page.locator("#new").click()
-                page.locator("#name").fill("Atelier · " + key)
+                page.locator("#name").fill("Atelier · ભરત " + key)
                 page.locator("#upload").set_input_files(
-                    "datasets/evaluation/development/" + filename
+                    {
+                        "name": "નમૂનો " + filename,
+                        "mimeType": "image/jpeg"
+                        if filename.endswith(".jpg")
+                        else "image/png",
+                        "buffer": (
+                            Path("datasets/evaluation/development") / filename
+                        ).read_bytes(),
+                    }
                 )
                 start = time.perf_counter()
                 page.locator("#submit").click()
@@ -162,6 +185,30 @@ def run():
                     binary, decoded, *_ = compile_planned(doc, Profile())
                     assert binary == data["design.dst"] and decode(binary) == decoded
                     row["decoded_records"] = len(decoded["rows"])
+            page.locator("#new").click()
+            page.locator("#name").fill("Retry · નમૂનો")
+            page.locator("#upload").set_input_files(
+                "datasets/evaluation/development/lettering.png"
+            )
+            page.locator("#submit").click()
+            page.get_by_role("button", name="Cancel", exact=True).click()
+            page.get_by_role("button", name="Retry", exact=True).wait_for()
+            page.screenshot(path=str(out / "cancelled.png"), full_page=True)
+            page.get_by_role("button", name="Retry", exact=True).click()
+            page.get_by_role("button", name="design.dst", exact=True).wait_for()
+            page.screenshot(path=str(out / "retry.png"), full_page=True)
+            with sqlite3.connect(root / "studio.sqlite3") as conn:
+                prior, last = conn.execute(
+                    "select id,project,status,retry_of,hash from jobs order by rowid"
+                ).fetchall()[-2:]
+                assert prior[2] == "cancelled" and last[2] == "done"
+                assert (
+                    prior[1] == last[1]
+                    and prior[0] != last[0]
+                    and prior[0] == last[3]
+                    and prior[4] == last[4]
+                )
+            stats.update(unicode_upload=True, immutable_retry=True)
             c = page.context.new_cdp_session(page)
             c.send("HeapProfiler.collectGarbage")
             stats["browser_heap"] = c.send("Runtime.getHeapUsage")
@@ -183,18 +230,21 @@ def run():
                 )
                 with sqlite3.connect(copy / "studio.sqlite3") as conn:
                     assert conn.execute("pragma integrity_check").fetchone() == ("ok",)
-                    assert conn.execute("select count(*) from jobs").fetchone() == (4,)
+                    assert conn.execute("select count(*) from jobs").fetchone() == (6,)
                 # Restore to a separate application root with its own runtime alias.
-                (copy / "runtime").symlink_to(
-                    root / "runtime", target_is_directory=True
-                )
+                if os.name == "nt":
+                    subprocess.run(command("setup", copy), check=True)
+                else:
+                    (copy / "runtime").symlink_to(
+                        root / "runtime", target_is_directory=True
+                    )
                 where = copy
                 p, url, _ = launch(where)
                 try:
                     page.goto("about:blank")
                     page.goto(url)
                     page.locator("#list button").first.wait_for()
-                    assert page.locator("#list button").count() == 4
+                    assert page.locator("#list button").count() == 6
                     page.locator("#list button").last.click()
                     page.locator("#images img").nth(4).wait_for()
                     with page.expect_download() as down:

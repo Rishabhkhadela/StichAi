@@ -6,6 +6,7 @@ import json
 import multiprocessing as mp
 import os
 import secrets
+import re
 import shutil
 import sqlite3
 import threading
@@ -15,20 +16,24 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException, Request, Response
-from pydantic import BaseModel, Field
+from typing import Literal
+from pydantic import BaseModel, Field, ConfigDict, model_validator
 from starlette.concurrency import run_in_threadpool
 from stitchai_api.config import ENGINE, Design, Problem, Settings
+from stitchai_engine.stai import canonical
 from stitchai_api.pipeline import digest, png, process, validate
 from stitchai_engine.palette_review import analyze
 
 STATIC = Path(__file__).resolve().parents[2] / "apps/local"
 ASSETS = {
     "index.html": "text/html",
+    "editor.js": "text/javascript",
     "studio.js": "text/javascript",
     "playback.js": "text/javascript",
     "style.css": "text/css",
 }
 PUBLIC = {
+    "editing.json",
     "technical.png",
     "realistic.png",
     "processed.png",
@@ -45,6 +50,117 @@ PUBLIC = {
 }
 
 
+class Options(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+    strategy: Literal["auto", "running", "tatami", "satin"]
+    thread: str | None = Field(None, pattern="^#[0-9A-Fa-f]{6}$")
+    tatami_angle: float | None = Field(None, ge=0, lt=180)
+    running_length: float | None = Field(None, ge=0.5, le=4)
+    satin_spacing: float | None = Field(None, ge=0.3, le=0.8)
+    foundation: Literal["NONE", "EDGE_WALK", "CENTER_WALK", "TATAMI", "ZIGZAG"] = "NONE"
+
+    @model_validator(mode="after")
+    def compatible(self):
+        for kind, key in (
+            ("satin", "satin_spacing"),
+            ("running", "running_length"),
+            ("tatami", "tatami_angle"),
+        ):
+            if self.strategy != kind and getattr(self, key) is not None:
+                raise ValueError("Choose a matching stitch type first")
+        if self.foundation != "NONE" and self.foundation not in {
+            "satin": ["CENTER_WALK", "EDGE_WALK", "ZIGZAG"],
+            "tatami": ["EDGE_WALK", "TATAMI"],
+        }.get(self.strategy, []):
+            raise ValueError("Incompatible foundation")
+        return self
+
+
+class Edit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    region: str = Field(min_length=1, max_length=160)
+    options: Options
+    expected: str = Field(pattern="^[a-f0-9]{64}$")
+
+
+class Revision(Design):
+    parent: str
+    change: dict
+    source_palette: dict[str, list[int]]
+    overrides: dict[str, Options]
+
+
+def settings_model(raw):
+    return (Revision if "overrides" in json.loads(raw) else Design).model_validate_json(
+        raw
+    )
+
+
+def editing_record(config, report, files):
+    """Build the inspector from published commands and source vectors only."""
+    from collections import Counter
+
+    doc = json.loads(files["design.stai"])
+    v = json.loads(files["vectors.json"])
+    counts = Counter((cmd["region"], cmd["op"]) for cmd in doc["commands"])
+    order = []
+    for cmd in doc["commands"]:
+        if cmd["op"] == "STITCH" and (not order or order[-1] != cmd["color"]):
+            order.append(cmd["color"])
+    rows = []
+    for plan, src, choice in zip(
+        doc["plans"], v["regions"], report["regions"], strict=True
+    ):
+        key = plan["region"]
+        if key != choice["region"] or key != src["source_region_id"]:
+            raise ValueError("Stale vector index")
+        override = getattr(config, "overrides", {}).get(key)
+        rows.append(
+            dict(
+                region=key,
+                source_color=src["color_id"],
+                source_rgb=getattr(config, "source_palette", doc["threads"])[
+                    src["color_id"]
+                ],
+                thread=plan["color"],
+                geometry=plan["original"],
+                stitches=counts[key, "STITCH"],
+                cuts=counts[key, "TRIM"],
+                options=override.model_dump() if override else None,
+                foundation=[
+                    layer["strategy"]
+                    for layer in plan["layers"]
+                    if layer["role"] == "UNDERLAY"
+                ],
+                angle=plan["profile"]["top_angle"],
+                length=plan["profile"]["length"],
+                pitch=(
+                    override.satin_spacing
+                    if override and override.satin_spacing
+                    else config.satin_spacing
+                ),
+            )
+        )
+    return dict(
+        parent=getattr(config, "parent", None),
+        change=getattr(config, "change", None),
+        planner=report["diagnostics"]["algorithm"],
+        engine=report["engine"],
+        source=report["source"],
+        settings=report["config_hash"],
+        native=digest(files["design.stai"]),
+        dst=digest(files["design.dst"]) if "design.dst" in files else None,
+        quality=report["quality"],
+        machine=report["machine"],
+        reason=report["reason"],
+        threads=doc["threads"],
+        order=order,
+        transform=v["coordinate_transform"],
+        regions=rows,
+        regeneration="full",
+    )
+
+
 def limits():
     # Do not inherit credentials, storage providers or settings from the SaaS host.
     return Settings.model_validate(
@@ -52,11 +168,29 @@ def limits():
     )
 
 
+def sharing_retry(operation, *args):
+    """Allow short scanner/indexer locks. Fail closed for permanent ACL errors."""
+    for delay in (0.025, 0.05, 0.1, 0.2, None):
+        try:
+            return operation(*args)
+        except OSError as exc:
+            if getattr(exc, "winerror", None) not in (32, 33) or delay is None:
+                raise
+            time.sleep(delay)
+
+
 def protect(root, name):
     p = root / name
     if (
         not name
         or name in {".", ".."}
+        or re.fullmatch(
+            r"CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³]",
+            name.partition(".")[0].rstrip(),
+            re.I,
+        )
+        or any(ord(c) < 32 or c in '<>"|?*' for c in name)
+        or getattr(p, "is_junction", lambda: False)()
         or any(c in name for c in (":", "/", "\\", "\0"))
         or name.endswith((" ", "."))
         or Path(name).name != name
@@ -67,7 +201,7 @@ def protect(root, name):
     return p
 
 
-def convert(root, key, settings, channel, cancel):
+def convert(root, key, settings, channel, cancel, expected):
     try:
         if os.name == "posix":
             import resource
@@ -83,9 +217,15 @@ def convert(root, key, settings, channel, cancel):
 
         start = time.monotonic()
         data = protect(root, key + ".src").read_bytes()
-        report, files = process(
-            data, Design.model_validate_json(settings), limits(), stage
-        )
+        if digest(data) != expected:
+            raise ValueError("Changed source in worker")
+        config = settings_model(settings)
+        report, files = process(data, config, limits(), stage)
+        files["editing.json"] = json.dumps(
+            editing_record(config, report, files), allow_nan=False
+        ).encode()
+        if len(files["editing.json"]) > limits().artifact_bytes:
+            raise Problem("RESOURCE_LIMIT_EXCEEDED")
         if (report["machine"] == "EXPORTED") != ("design.dst" in files):
             raise ValueError("machine status mismatch")
         tmp = protect(root, key + ".part")
@@ -118,8 +258,41 @@ def convert(root, key, settings, channel, cancel):
         channel.close()
 
 
+def finish_worker(worker, ready, cancel, stop, deadline):
+    """Allow a completed child to finalize. Preserve the watchdog and cancellation."""
+    until = min(deadline, time.monotonic() + (10 if ready else 1))
+    while worker.is_alive() and not (cancel.is_set() or stop.is_set()):
+        left = until - time.monotonic()
+        if left <= 0:
+            break
+        worker.join(min(left, 0.2))
+    if worker.is_alive():
+        worker.kill()
+    worker.join()
+    code = worker.exitcode
+    worker.close()
+    return code
+
+
+def verify_stage(folder, summary):
+    info = json.loads(summary)
+    manifest = info["files"]
+    if ("design.dst" in manifest) != (
+        info["machine"] == "EXPORTED"
+    ) or "design.stai" not in manifest:
+        raise ValueError("inconsistent publication")
+    if (
+        set(manifest) != {item.name for item in folder.iterdir()}
+        or not set(manifest) <= PUBLIC
+    ):
+        raise ValueError("unexpected publication files")
+    for name, h in manifest.items():
+        if digest(protect(folder, name).read_bytes()) != h:
+            raise ValueError("changed publication bytes")
+
+
 class Store:
-    def __init__(self, root, timeout=180, pending=2):
+    def __init__(self, root, timeout=180, pending=1):
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.root = root.resolve()
         self.db = protect(self.root, "studio.sqlite3")
@@ -149,6 +322,12 @@ class Store:
         return rows[0]
 
     def recover(self):
+        for job in self.sql(
+            "SELECT id FROM jobs WHERE status IN ('failed','cancelled')"
+        ):
+            part = protect(self.root, job["id"] + ".part")
+            if part.is_dir():
+                sharing_retry(shutil.rmtree, part)
         for row in self.sql(
             "SELECT * FROM jobs WHERE status IN ('running','cancelling','queued')"
         ):
@@ -158,7 +337,7 @@ class Store:
             for suffix in (".part", ".out"):
                 p = protect(self.root, k + suffix)
                 if p.exists():
-                    shutil.rmtree(p)
+                    sharing_retry(shutil.rmtree, p)
             self.sql(
                 "UPDATE jobs SET status='failed', stage='INTERRUPTED' WHERE id=?", (k,)
             )
@@ -199,6 +378,59 @@ class Store:
             )
             return self.get(key)
 
+    def edit(self, key, edit):
+        with self.lock:
+            row = self.get(key)
+            if row["engine"] != ENGINE or row["status"] != "done":
+                raise HTTPException(
+                    409, "Reconvert this version with the current engine"
+                )
+            record = json.loads(self.read(key, "editing.json"))
+            config = settings_model(row["config"])
+            if (
+                record["native"] != edit.expected
+                or digest(self.read(key, "design.stai")) != edit.expected
+                or record["source"] != row["hash"]
+                or self.read(key, "configuration.json")
+                != canonical(config.model_dump())
+            ):
+                raise HTTPException(
+                    409, "The parent or settings changed. Reopen this version."
+                )
+            previous = next(
+                (r for r in record["regions"] if r["region"] == edit.region), None
+            )
+            if not previous:
+                raise HTTPException(422, "Region unavailable in this source")
+            prior = previous["options"] or dict(
+                strategy=config.strategy,
+                thread=None,
+                foundation=config.underlays,
+                running_length=config.running_length,
+                satin_spacing=config.satin_spacing,
+                tatami_angle=config.tatami_angle,
+            )
+            settings = Revision(
+                **config.model_dump(include=set(Design.model_fields)),
+                parent=key,
+                source_palette={
+                    r["source_color"]: r["source_rgb"] for r in record["regions"]
+                },
+                change=dict(
+                    region=edit.region,
+                    previous=prior,
+                    new=edit.options.model_dump(),
+                    parent_native=edit.expected,
+                ),
+                overrides={
+                    **getattr(config, "overrides", {}),
+                    edit.region: edit.options,
+                },
+            )
+            return self.enqueue(
+                row["name"], self.read(key, "source"), settings, row["project"]
+            )
+
     def cancel(self, key):
         with self.lock:
             row = self.get(key)
@@ -235,7 +467,7 @@ class Store:
         cancel = ctx.Event()
         worker = ctx.Process(
             target=convert,
-            args=(self.root, key, job["config"], tx, cancel),
+            args=(self.root, key, job["config"], tx, cancel, job["hash"]),
             daemon=True,
         )
         try:
@@ -274,24 +506,36 @@ class Store:
                         reason = value
         finally:
             rx.close()
-            worker.join(1)
-            if worker.is_alive():
-                worker.kill()
-                worker.join()
-            exit_code = worker.exitcode
-            worker.close()
+            exit_code = finish_worker(
+                worker, result is not None, cancel, self.stop, deadline
+            )
         tmp = protect(self.root, key + ".part")
         with self.lock:
             cancelled = self.get(key)["status"] == "cancelling"
-            if result and exit_code == 0 and not cancelled and not cancel.is_set():
-                tmp.rename(protect(self.root, key + ".out"))
+            if (
+                result
+                and exit_code == 0
+                and not cancelled
+                and not cancel.is_set()
+                and not self.stop.is_set()
+                and time.monotonic() <= deadline
+            ):
+                try:
+                    verify_stage(tmp, result)
+                except (ValueError, KeyError, TypeError, OSError):
+                    sharing_retry(shutil.rmtree, tmp)
+                    raise
+                target = protect(self.root, key + ".out")
+                if target.exists():
+                    raise FileExistsError(target)
+                sharing_retry(tmp.rename, target)
                 self.sql(
                     "UPDATE jobs SET result=?,status='done',stage='complete' WHERE id=? AND status='running'",
                     (result, key),
                 )
             else:
                 if tmp.exists():
-                    shutil.rmtree(tmp)
+                    sharing_retry(shutil.rmtree, tmp)
                 self.sql(
                     "UPDATE jobs SET status=?,stage=? WHERE id=?",
                     (
@@ -375,6 +619,13 @@ def create_local(store, token, port, shutdown=lambda: None):
     def index():
         return Response((STATIC / "index.html").read_bytes(), media_type="text/html")
 
+    @app.get("/api/ready")
+    def ready():
+        if store.stop.is_set() or not store.thread.is_alive():
+            raise HTTPException(503, "Worker unavailable")
+        store.sql("SELECT 1")
+        return {"ready": True}
+
     @app.get("/api/jobs")
     def jobs():
         return store.sql("SELECT * FROM jobs ORDER BY rowid DESC")
@@ -404,6 +655,20 @@ def create_local(store, token, port, shutdown=lambda: None):
                 meta.project.hex if meta.project else None,
             )
 
+    @app.post("/api/jobs/{key}/edit")
+    async def edit(key: UUID, req: Request):
+        payload = bytearray()
+        async with asyncio.timeout(10):
+            async for part in req.stream():
+                if len(payload) + len(part) > 4096:
+                    raise HTTPException(413)
+                payload.extend(part)
+        try:
+            request = Edit.model_validate_json(bytes(payload))
+        except ValueError:
+            raise HTTPException(422, "Check strategy, physical ranges and foundation.")
+        return await run_in_threadpool(store.edit, key.hex, request)
+
     @app.post("/api/jobs/{key}/cancel")
     def cancel(key: UUID):
         return store.cancel(key.hex)
@@ -416,7 +681,7 @@ def create_local(store, token, port, shutdown=lambda: None):
         return store.enqueue(
             row["name"],
             store.read(key.hex, "source"),
-            Design.model_validate_json(row["config"]),
+            settings_model(row["config"]),
             row["project"],
             key.hex,
         )
@@ -425,7 +690,7 @@ def create_local(store, token, port, shutdown=lambda: None):
         row = store.get(key)
         if row["status"] not in ("failed", "done"):
             raise HTTPException(409)
-        config = Design.model_validate_json(row["config"])
+        config = settings_model(row["config"])
         src = validate(store.read(key, "source"), limits())
         try:
             choices = analyze(src.image, config.max_colors, config.merge_delta)

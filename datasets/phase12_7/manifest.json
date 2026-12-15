@@ -1,0 +1,386 @@
+[
+  {
+    "id": "B",
+    "path": "B.png",
+    "category": "lettering",
+    "source": "Open Sans ExtraBold B 0fcbdb5cbeea00ae532352c7c94a7d288ebc911ba85f4d595012032dcab64ba8",
+    "license": "Apache-2.0, see LICENSE.txt",
+    "dimensions_px": [
+      160,
+      128
+    ],
+    "sha256": "cded98bf43a393b6a6b7ecb37f1e597247aa1494f4715754fd0337a5274293b1",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    }
+  },
+  {
+    "id": "D",
+    "path": "D.png",
+    "category": "lettering",
+    "source": "Open Sans ExtraBold D 0fcbdb5cbeea00ae532352c7c94a7d288ebc911ba85f4d595012032dcab64ba8",
+    "license": "Apache-2.0, see LICENSE.txt",
+    "dimensions_px": [
+      160,
+      128
+    ],
+    "sha256": "fbe4b8281b9f35568b69586a8b8a366f6f838e8dc36735f43281f697111c19e6",
+    "config": {
+      "width_mm": 32,
+      "size": 192
+    }
+  },
+  {
+    "id": "q",
+    "path": "q.png",
+    "category": "lettering",
+    "source": "Open Sans ExtraBold q 0fcbdb5cbeea00ae532352c7c94a7d288ebc911ba85f4d595012032dcab64ba8",
+    "license": "Apache-2.0, see LICENSE.txt",
+    "dimensions_px": [
+      160,
+      128
+    ],
+    "sha256": "28b140733baf928de964149c6932fd73fee9caf5d3ff924b5d90ec92434a29f2",
+    "config": {
+      "width_mm": 17,
+      "size": 192
+    }
+  },
+  {
+    "id": "S",
+    "path": "S.png",
+    "category": "lettering",
+    "source": "Open Sans ExtraBold S 0fcbdb5cbeea00ae532352c7c94a7d288ebc911ba85f4d595012032dcab64ba8",
+    "license": "Apache-2.0, see LICENSE.txt",
+    "dimensions_px": [
+      160,
+      128
+    ],
+    "sha256": "0ad6fc216b2bea128eff428650a22796cda0e5701738be7af53f894279e3d640",
+    "config": {
+      "width_mm": 18,
+      "size": 192
+    }
+  },
+  {
+    "id": "two",
+    "path": "two.png",
+    "category": "lettering",
+    "source": "Open Sans ExtraBold 2 0fcbdb5cbeea00ae532352c7c94a7d288ebc911ba85f4d595012032dcab64ba8",
+    "license": "Apache-2.0, see LICENSE.txt",
+    "dimensions_px": [
+      160,
+      128
+    ],
+    "sha256": "dc1f24e265e11b383f9359fdb8f5443f21e43ac2a1749467527d6c1ae0107233",
+    "config": {
+      "width_mm": 16,
+      "size": 192
+    }
+  },
+  {
+    "id": "r",
+    "path": "r.png",
+    "category": "lettering",
+    "source": "Open Sans ExtraBold r 0fcbdb5cbeea00ae532352c7c94a7d288ebc911ba85f4d595012032dcab64ba8",
+    "license": "Apache-2.0, see LICENSE.txt",
+    "dimensions_px": [
+      160,
+      128
+    ],
+    "sha256": "98fe31d91d1d9e2b622bfd4ebd1dd526c2e5208681ad17d0e282c086bd43f5b6",
+    "config": {
+      "width_mm": 11,
+      "size": 192
+    }
+  },
+  {
+    "id": "GO",
+    "path": "GO.png",
+    "category": "lettering",
+    "source": "Open Sans ExtraBold GO 0fcbdb5cbeea00ae532352c7c94a7d288ebc911ba85f4d595012032dcab64ba8",
+    "license": "Apache-2.0, see LICENSE.txt",
+    "dimensions_px": [
+      160,
+      128
+    ],
+    "sha256": "de1e11497f269ce2a244ece6599251572c7ddb7c198e3869cf3888630431fb42",
+    "config": {
+      "width_mm": 45,
+      "size": 192
+    }
+  },
+  {
+    "id": "at",
+    "path": "at.png",
+    "category": "lettering",
+    "source": "Open Sans ExtraBold @ 0fcbdb5cbeea00ae532352c7c94a7d288ebc911ba85f4d595012032dcab64ba8",
+    "license": "Apache-2.0, see LICENSE.txt",
+    "dimensions_px": [
+      160,
+      128
+    ],
+    "sha256": "33d39bbfaedbf01df50940915cc8d7b623f09e34dcca8c6d4c49d883ad9341f9",
+    "config": {
+      "width_mm": 30,
+      "size": 192
+    }
+  },
+  {
+    "id": "tab",
+    "path": "tab.png",
+    "category": "logo",
+    "source": "StitchAI original synthetic artwork",
+    "license": "Original geometric test fixture, dedicated to the public domain under CC0-1.0",
+    "dimensions_px": [
+      160,
+      128
+    ],
+    "sha256": "debbbb36037406212c95b93bcb3b2e7bd8a0d5e87bcffed123b3bad3beb20c12",
+    "config": {
+      "width_mm": 38,
+      "size": 192
+    }
+  },
+  {
+    "id": "ticket",
+    "path": "ticket.png",
+    "category": "logo",
+    "source": "StitchAI original synthetic artwork",
+    "license": "Original geometric test fixture, dedicated to the public domain under CC0-1.0",
+    "dimensions_px": [
+      160,
+      128
+    ],
+    "sha256": "e7f2a7aa6ca6d4be231806a4ab5049008b92019380ac8ba5731cfd278a2f543f",
+    "config": {
+      "width_mm": 42,
+      "size": 192
+    }
+  },
+  {
+    "id": "bracket",
+    "path": "bracket.png",
+    "category": "symbol",
+    "source": "StitchAI original synthetic artwork",
+    "license": "Original geometric test fixture, dedicated to the public domain under CC0-1.0",
+    "dimensions_px": [
+      160,
+      128
+    ],
+    "sha256": "616ce5148a2b38a3178bf42bb281ca1eb930b6d2f6f7810522f4c9013991763d",
+    "config": {
+      "width_mm": 29,
+      "size": 192
+    }
+  },
+  {
+    "id": "zig",
+    "path": "zig.png",
+    "category": "symbol",
+    "source": "StitchAI original synthetic artwork",
+    "license": "Original geometric test fixture, dedicated to the public domain under CC0-1.0",
+    "dimensions_px": [
+      160,
+      128
+    ],
+    "sha256": "e056cf8e4751b782ad7618b464ed517ffe31365e85ce94cf95d67ad3e5d1372a",
+    "config": {
+      "width_mm": 30,
+      "size": 192
+    }
+  },
+  {
+    "id": "frame",
+    "path": "frame.png",
+    "category": "closed contour",
+    "source": "StitchAI original synthetic artwork",
+    "license": "Original geometric test fixture, dedicated to the public domain under CC0-1.0",
+    "dimensions_px": [
+      160,
+      128
+    ],
+    "sha256": "6de90ee972beb12d7edd1823b910b99df8077a246785495ec264f946ea9b2438",
+    "config": {
+      "width_mm": 33,
+      "size": 192
+    }
+  },
+  {
+    "id": "eclipse",
+    "path": "eclipse.png",
+    "category": "protected counter",
+    "source": "StitchAI original synthetic artwork",
+    "license": "Original geometric test fixture, dedicated to the public domain under CC0-1.0",
+    "dimensions_px": [
+      160,
+      128
+    ],
+    "sha256": "8707a3ef671ad41b493b54e562707a86ca1581630197f8ebf6364c35fa31d91d",
+    "config": {
+      "width_mm": 22,
+      "size": 192
+    }
+  },
+  {
+    "id": "target",
+    "path": "target.png",
+    "category": "multicolor",
+    "source": "StitchAI original synthetic artwork",
+    "license": "Original geometric test fixture, dedicated to the public domain under CC0-1.0",
+    "dimensions_px": [
+      160,
+      128
+    ],
+    "sha256": "4d41ce286b7a6f9276bdf6333f9c5a1f0ca27600b5f50138fa67be2e7532b89c",
+    "config": {
+      "width_mm": 42,
+      "size": 192
+    }
+  },
+  {
+    "id": "barrier",
+    "path": "barrier.png",
+    "category": "multicolor",
+    "source": "StitchAI original synthetic artwork",
+    "license": "Original geometric test fixture, dedicated to the public domain under CC0-1.0",
+    "dimensions_px": [
+      160,
+      128
+    ],
+    "sha256": "3020f259dbf6a8aa7a73af1ddf79d9c404f4d9cebb21dbec5790d67b14d77821",
+    "config": {
+      "width_mm": 38,
+      "size": 192
+    }
+  },
+  {
+    "id": "tree",
+    "path": "tree.png",
+    "category": "symbol",
+    "source": "StitchAI original synthetic artwork",
+    "license": "Original geometric test fixture, dedicated to the public domain under CC0-1.0",
+    "dimensions_px": [
+      160,
+      128
+    ],
+    "sha256": "29dd7dcd7fab4f5ceceb2d73d3bb40d48d026a29b841000dce83bf8f0a443ab3",
+    "config": {
+      "width_mm": 49,
+      "size": 192
+    }
+  },
+  {
+    "id": "bicycle",
+    "path": "bicycle.png",
+    "category": "illustration",
+    "source": "StitchAI original synthetic artwork",
+    "license": "Original geometric test fixture, dedicated to the public domain under CC0-1.0",
+    "dimensions_px": [
+      160,
+      128
+    ],
+    "sha256": "12e511ac2395b9efb700392ba9990dc9e9d1f5a0b3e8ab0dbefdba0e55914252",
+    "config": {
+      "width_mm": 65,
+      "size": 192
+    }
+  },
+  {
+    "id": "boat",
+    "path": "boat.png",
+    "category": "illustration",
+    "source": "StitchAI original synthetic artwork",
+    "license": "Original geometric test fixture, dedicated to the public domain under CC0-1.0",
+    "dimensions_px": [
+      160,
+      128
+    ],
+    "sha256": "274f4d3eb9fe9d231c6db0b5fd0ce776a8f801df0740cc0d2e7e13fe9c5049df",
+    "config": {
+      "width_mm": 50,
+      "size": 192
+    }
+  },
+  {
+    "id": "windows",
+    "path": "windows.png",
+    "category": "small details",
+    "source": "StitchAI original synthetic artwork",
+    "license": "Original geometric test fixture, dedicated to the public domain under CC0-1.0",
+    "dimensions_px": [
+      160,
+      128
+    ],
+    "sha256": "b63e6d0366be0ffb886d05b0901ab8e6256fc3ac083685d61b899aec5d3528df",
+    "config": {
+      "width_mm": 42,
+      "size": 192
+    }
+  },
+  {
+    "id": "stripe",
+    "path": "stripe.jpg",
+    "category": "JPEG / stripe",
+    "source": "StitchAI original synthetic artwork",
+    "license": "Original geometric test fixture, dedicated to the public domain under CC0-1.0",
+    "dimensions_px": [
+      160,
+      128
+    ],
+    "sha256": "be34f22193d12b6391285521c73f4972fbf9d6dce0c71b77653a646437f41f26",
+    "config": {
+      "width_mm": 31,
+      "size": 192
+    }
+  },
+  {
+    "id": "stair",
+    "path": "stair.jpg",
+    "category": "JPEG / stair",
+    "source": "StitchAI original synthetic artwork",
+    "license": "Original geometric test fixture, dedicated to the public domain under CC0-1.0",
+    "dimensions_px": [
+      160,
+      128
+    ],
+    "sha256": "1d8d1c9d0a2a9781581c64de40dca22bf8e4888a9950edc28b9a2e541249829a",
+    "config": {
+      "width_mm": 52,
+      "size": 192
+    }
+  },
+  {
+    "id": "garden",
+    "path": "garden.jpg",
+    "category": "JPEG / garden",
+    "source": "StitchAI original synthetic artwork",
+    "license": "Original geometric test fixture, dedicated to the public domain under CC0-1.0",
+    "dimensions_px": [
+      160,
+      128
+    ],
+    "sha256": "02939c09b3574a553676531370ab5e50edf396d1c6af439490688712b5542730",
+    "config": {
+      "width_mm": 62,
+      "size": 192
+    }
+  },
+  {
+    "id": "web",
+    "path": "web.jpg",
+    "category": "JPEG / web",
+    "source": "StitchAI original synthetic artwork",
+    "license": "Original geometric test fixture, dedicated to the public domain under CC0-1.0",
+    "dimensions_px": [
+      160,
+      128
+    ],
+    "sha256": "b137664637365501338f8e84539c48579a8ae5b0941e43f8806bf1a0eff71784",
+    "config": {
+      "width_mm": 45,
+      "size": 192
+    }
+  }
+]

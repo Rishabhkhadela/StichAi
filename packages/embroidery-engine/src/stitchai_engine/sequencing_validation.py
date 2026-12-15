@@ -15,6 +15,7 @@ def replay(nodes, edges, commands, order, cfg, groups=()):
 
 def _replay(nodes, edges, commands, order, cfg, groups):
     errors = []
+    originals = defaultdict(list)
     ids = [k for k, r in order]
     rank = {k: i for i, k in enumerate(ids)}
     if len(ids) != len(nodes) or set(ids) != set(nodes):
@@ -105,7 +106,30 @@ def _replay(nodes, edges, commands, order, cfg, groups):
                     or tuple(commands[cursor - 1]["point"] or ()) != start
                 ):
                     errors.append("unfinished hidden route")
-            if not jumped and not hidden and not take("STITCH", "connector", k):
+            if (
+                not jumped
+                and not hidden
+                and cfg.search in ("contour-3", "contour-4", "contour-5")
+                and not cfg.direct
+            ):
+                if (
+                    not last
+                    or trimmed
+                    or node.strategy != "tatami"
+                    or nodes[last].strategy != "tatami"
+                    or not cfg.routed
+                    or node.role != "TOP_STITCH"
+                ):
+                    errors.append("invalid bridge source")
+                for _ in range(4):
+                    if not take("STITCH", "connector", k):
+                        errors.append("incomplete bridge")
+                        break
+                    if tuple(commands[cursor - 1]["point"] or ()) == start:
+                        break
+                else:
+                    errors.append("unfinished bridge")
+            elif not jumped and not hidden and not take("STITCH", "connector", k):
                 errors.append("missing path positioning")
             if jumped and last and not trimmed:
                 guard = LineString((end, start))
@@ -165,7 +189,13 @@ def _replay(nodes, edges, commands, order, cfg, groups):
                 errors.append("invalid movement coordinates")
                 break
             d = math.dist(pos, b)
-            line = LineString((pos, b))
+            # Group only executed originals by the exact guard object. All
+            # jump, reinforcement and connector policy is checked individually.
+            original = op == "STITCH" and tag == "original"
+            if original:
+                originals[id(n.guard)].append((pos, b))
+            else:
+                line = LineString((pos, b))
             if not d:
                 errors.append("zero movement")
             lengths[tag] += d
@@ -184,7 +214,8 @@ def _replay(nodes, edges, commands, order, cfg, groups):
                     exposures.append(dict(path=k, length_mm=d))
             else:
                 if not (
-                    n.minimum - 1e-8 <= d <= n.maximum + 1e-8 and n.guard.covers(line)
+                    n.minimum - 1e-8 <= d <= n.maximum + 1e-8
+                    and (original or n.guard.covers(line))
                 ):
                     errors.append("stitch geometry")
                 penetrations.append(b)
@@ -205,6 +236,12 @@ def _replay(nodes, edges, commands, order, cfg, groups):
                         or (
                             b != expected[k][0]
                             and not (
+                                tag == "connector"
+                                and cfg.search
+                                in ("contour-3", "contour-4", "contour-5")
+                                and not cfg.direct
+                            )
+                            and not (
                                 tag == "hidden"
                                 and cfg.routed
                                 and i + 1 < len(commands)
@@ -223,7 +260,15 @@ def _replay(nodes, edges, commands, order, cfg, groups):
                     ):
                         errors.append("invalid hidden travel")
                     if tag == "connector" and not cfg.direct:
-                        errors.append("disabled connector")
+                        if (
+                            cfg.search not in ("contour-3", "contour-4", "contour-5")
+                            or not n.future.buffer(1e-8).covers(line)
+                            or (
+                                not n.holes.is_empty
+                                and line.relate_pattern(n.holes, "T********")
+                            )
+                        ):
+                            errors.append("disabled or uncovered connector")
                 elif tag in ("tie_in", "tie_off"):
                     if not cfg.reinforce:
                         errors.append("disabled reinforcement")
@@ -250,6 +295,13 @@ def _replay(nodes, edges, commands, order, cfg, groups):
                 end = True
             elif op != "STOP" or not cfg.stop:
                 errors.append("unexpected command")
+    import shapely
+
+    for guard_id, guard in {id(n.guard): n.guard for n in nodes.values()}.items():
+        segments = originals[guard_id]
+        if segments:
+            valid = shapely.covers(guard, shapely.linestrings(segments))
+            errors.extend(["stitch geometry"] * int((~valid).sum()))
     if not end or counts["END"] != 1:
         errors.append("missing terminal END")
     if [k for k, _ in groupby(path_runs)] != ids:
@@ -292,6 +344,7 @@ def _replay(nodes, edges, commands, order, cfg, groups):
     for n in nodes.values():
         ends[n.strategy].update((quantize(n.points[0]), quantize(n.points[-1])))
     hits = Counter(map(quantize, penetrations))
+    source_density = density(original_hits)
     endpoint_peaks = {
         s: max((hits[cell] for cell in cells), default=0) for s, cells in ends.items()
     }
@@ -315,8 +368,10 @@ def _replay(nodes, edges, commands, order, cfg, groups):
         stitched_travel_mm=added,
         reinforcement_stitches=reinforce,
         transition_distance_mm=lengths["jump"] + added,
-        original_density=density(original_hits),
-        combined_density=density(penetrations),
+        original_density=source_density,
+        combined_density=dict(source_density)
+        if original_hits == penetrations
+        else density(penetrations),
         exposed_spans=exposures,
         untrimmed_jump_count=len(attached_jumps),
         untrimmed_jump_mm=sum(attached_jumps),

@@ -1,4 +1,10 @@
 import { Playback } from "./playback.js";
+import { mount } from "./editor.js";
+let editor,
+  dirty = false,
+  historyRows = [],
+  generation = 0;
+const redo = new Map();
 const el = (id) => document.getElementById(id),
   canvas = el("canvas"),
   form = el("form"),
@@ -11,6 +17,7 @@ let current = null,
   sim,
   frame,
   urls = [],
+  paletteUrls = [],
   revision = 0,
   signature = "",
   busy = false;
@@ -59,6 +66,15 @@ function pause() {
   el("play").textContent = "Play";
 }
 function clear() {
+  editor?.dispose();
+  editor = null;
+  dirty = false;
+  el("downloads").hidden = false;
+  performance.clearResourceTimings();
+  el("form").inert = false;
+
+  for (const url of paletteUrls) URL.revokeObjectURL(url);
+  paletteUrls = [];
   ++revision;
   el("palettes").replaceChildren();
   el("placeholder").textContent = "Artwork preview";
@@ -76,6 +92,7 @@ function clear() {
 function paint(n) {
   if (!sim) return;
   sim.seek(n);
+  editor?.draw();
   seek.value = n;
   el("count").textContent = n + " / " + seek.max;
 }
@@ -106,9 +123,52 @@ function showConfig(j) {
   el("name").value = j.name;
   el("name").readOnly = true;
   el("upload").value = "";
-  el("submit").textContent = "Convert new version";
+  el("submit").textContent = cfg.overrides
+    ? "Reconvert with global settings only"
+    : "Convert new version";
 }
-async function openJob(j, select = true) {
+function lock(value) {
+  busy = value;
+  for (const id of [
+    "new",
+    "list",
+    "inspector",
+    "workbench",
+    "form",
+    "actions",
+    "downloads",
+  ])
+    el(id).inert = value || (id === "form" && dirty);
+}
+async function saveEdit(payload) {
+  if (busy || !dirty) return;
+  lock(true);
+  const key = current.id;
+  try {
+    const row = await (
+      await api("/" + key + "/edit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      })
+    ).json();
+    redo.set(key, row.id);
+    await openJob(row, true, true);
+    await poll();
+  } catch (e) {
+    say(e.message);
+  } finally {
+    lock(false);
+  }
+}
+async function openJob(j, select = true, internal = false) {
+  if (
+    !j ||
+    (busy && !internal) ||
+    (!internal && dirty && !confirm("Discard unsaved region changes?"))
+  )
+    return;
+
   clear();
   const seq = revision;
   current = j;
@@ -132,6 +192,8 @@ async function openJob(j, select = true) {
     button("actions", "Compare palettes", async () => {
       const palettes = await (await api(base + "palettes")).json();
       if (seq !== revision) return;
+      for (const url of paletteUrls) URL.revokeObjectURL(url);
+      paletteUrls = [];
       el("palettes").replaceChildren();
       add(
         "palettes",
@@ -147,7 +209,7 @@ async function openJob(j, select = true) {
             { type: "image/png" },
           ),
         );
-        urls.push(img.src);
+        paletteUrls.push(img.src);
         el("palettes").append(img);
         add(
           "palettes",
@@ -155,10 +217,15 @@ async function openJob(j, select = true) {
           item.colors +
             " colors · " +
             item.regions +
-            " regions · mean color difference ΔE " +
+            " regions · " +
+            item.encoding.index_bytes +
+            " index bytes · mean color difference ΔE " +
             item.mean_delta_e.toFixed(1) +
-            " · 95th percentile " + item.p95_delta_e.toFixed(1) +
-            (item.fidelity_gate ? " · Inspect details" : " · Color loss or complexity needs review"),
+            " · 95th percentile " +
+            item.p95_delta_e.toFixed(1) +
+            (item.fidelity_gate
+              ? " · Inspect details"
+              : " · Color loss or complexity needs review"),
         );
         button("palettes", "Set limit to " + item.max_colors, async () => {
           form.elements.namedItem("max_colors").value = item.max_colors;
@@ -182,6 +249,12 @@ async function openJob(j, select = true) {
       urls.push(im.src);
       el("images").append(im);
       el("placeholder").textContent = "No stitches were published";
+      if (j.stage.toUpperCase().includes("RESOURCE"))
+        add(
+          "details",
+          "p",
+          "Too many components or artwork details. Inspect palette alternatives for missing colors or counters before reconverting.",
+        );
     }
     return;
   }
@@ -230,12 +303,15 @@ async function openJob(j, select = true) {
     "design.dst",
     "thread_chart.csv",
     "validation.json",
+    "editing.json",
   ])
     if (result.files[name])
       button("downloads", name, async () => {
         const a = document.createElement("a");
         a.download = j.id.slice(0, 8) + "-" + name;
-        a.href = URL.createObjectURL(await (await api(base + name)).blob());
+        const blob = await (await api(base + name)).blob();
+        if (seq !== revision || dirty || busy) return;
+        a.href = URL.createObjectURL(blob);
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 3000);
       });
@@ -311,11 +387,63 @@ async function openJob(j, select = true) {
       },
     ),
   );
+  if (seq !== revision || !result.files["editing.json"]) return;
+  const data = await get("editing.json");
+  if (seq !== revision) return;
+  const images = Object.fromEntries(
+    [...el("images").querySelectorAll("img")].map((i) => [i.alt, i]),
+  );
+  await Promise.all(Object.values(images).map((i) => i.decode()));
+  let parentPreview;
+  if (data.parent) {
+    try {
+      const bytes = await (
+        await api("/" + data.parent + "/realistic.png")
+      ).arrayBuffer();
+      if (seq !== revision) return;
+      parentPreview = URL.createObjectURL(
+        new Blob([bytes], { type: "image/png" }),
+      );
+      urls.push(parentPreview);
+    } catch {
+      if (seq === revision)
+        add("details", "p", "Parent comparison unavailable.");
+    }
+  }
+  if (seq !== revision) return;
+  const child =
+    redo.get(j.id) ??
+    historyRows.find(
+      (row) => row.status === "done" && JSON.parse(row.config).parent === j.id,
+    )?.id;
+  editor = mount({
+    data,
+    job: j,
+    report: r,
+    sim,
+    images,
+    parentPreview,
+    child,
+    save: saveEdit,
+    navigate: (id, from) => {
+      if (busy) return;
+      if (from) redo.set(id, from);
+      const next = historyRows.find((row) => row.id === id);
+      if (next) openJob(next).catch((e) => say(e.message));
+    },
+    onDirty: (value) => {
+      dirty = value;
+      el("downloads").hidden = value;
+      el("form").inert = value || busy;
+    },
+  });
 }
 async function refresh() {
+  const request = ++generation;
   const rows = await (await api("")).json(),
     key = JSON.stringify(rows.map((j) => [j.id, j.status, j.stage]));
-  if (key === signature) return;
+  if (request !== generation || key === signature) return;
+  historyRows = rows;
   signature = key;
   el("empty").hidden = !!rows.length;
   el("list").replaceChildren();
@@ -334,9 +462,10 @@ async function refresh() {
     updated &&
     (updated.status !== current.status || updated.stage !== current.stage)
   )
-    await openJob(updated, false);
+    await openJob(updated, false, true);
 }
 el("new").onclick = () => {
+  if (busy || (dirty && !confirm("Discard unsaved region changes?"))) return;
   clear();
   current = null;
   form.reset();
@@ -347,8 +476,17 @@ el("new").onclick = () => {
 };
 form.onsubmit = async (e) => {
   e.preventDefault();
-  if (busy) return;
-  busy = el("submit").disabled = true;
+  if (busy || dirty) return;
+  if (
+    current &&
+    JSON.parse(current.config).overrides &&
+    !confirm(
+      "This creates a global version without region overrides. Your saved region edits remain in history. Continue?",
+    )
+  )
+    return;
+  lock(true);
+  el("submit").disabled = true;
   try {
     const j = current;
     let file = el("upload").files[0];
@@ -379,12 +517,13 @@ form.onsubmit = async (e) => {
         headers: { "X-Design": meta },
       })
     ).json();
-    await openJob(row);
+    await openJob(row, true, true);
     await poll();
   } catch (e) {
     say(e.message);
   } finally {
-    busy = el("submit").disabled = false;
+    lock(false);
+    el("submit").disabled = false;
   }
 };
 let timer;

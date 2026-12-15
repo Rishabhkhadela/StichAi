@@ -136,3 +136,20 @@ Completed local conversion, persisted versions, parity tests, branch fill, close
 ## Phase 12.4
 
 Implemented bounded pigment recovery, topology diagnostics, mixed slabs, contour ordering, row fitting, launcher checks and browser profiling. See PHASE12_4_AUDIT.md. Open work includes higher strict conversion on counter-heavy art, Windows verification, cold redraw improvement, memory attribution, protected hosted staging and physical testing.
+
+
+## Phase 12.5
+
+Completed the paired 144-case evaluation, strict grid and connector work, packet preparation and Linux verification. Pending native Windows, redraw optimization, physical review and customer evaluation. See [the audit](PHASE12_5_AUDIT.md).
+
+## Phase 12.7
+
+- [x] Reproduce 144 fixed designs, retain all 67 prior byte streams and evaluate the independent cohorts separately.
+- [x] Add bounded row and transfer search, strengthen process and artifact checks, review-only indexing, decoded movement audits and strict operator packets.
+- [x] Exercise the isolated standalone build on Linux with Unicode and space-containing paths.
+- [ ] Native Windows standard-user drill and representative machine approval.
+- [ ] Further reduce unresolved cuts, grid failures and topology limits. Verify performance under controlled laptop conditions. Keep Phase 13 on hold.
+
+## Phase 12.8
+
+Digital gates passed for bounded routing, immutable local region editing, the standalone installation, hosted regression and independent decoding. Fixed strict results reached 78/144 and paired median sequencing improved 26.68%. Remaining work includes the Windows drill, physical trials, authorized customer data, difficult contour and grid failures, and a larger independent evaluation. See PHASE12_8_AUDIT.md.

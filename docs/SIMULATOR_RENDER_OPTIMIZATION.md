@@ -1,0 +1,5 @@
+# Cold-redraw experiment
+
+Four alternating AB and BA trials measured GPU-disabled Chromium at 1440 × 1080 with fresh canvases and forced readback. Median milliseconds were 58.8 → 46.8 at 1k, 128.7 → 115.6 at 10k, 340.6 → 350.8 at 50k and 659.3 → 701.1 at 100k. The 100k experiment was 6.35% slower. The 30% target remains unmet. The release keeps the original renderer.
+
+The rejected patch skipped a highlight only when a following opaque capsule covered its support before the next checkpoint. All 105 prefix, hit and pixel comparisons matched. That is insufficient evidence for all devices. The instrumented baseline spent 420.5 ms inside highlight calls and 263.4 ms compositing, including deferred drawing. Proxy timings are not standalone raster costs. Submission and readback are measured separately in simulator_profile.json. Batching adjacent movements can change alpha and chronological order. Offscreen and worker rendering need a separate synchronization design. No speedup is claimed. See render/tested_candidate.patch and simulator_before_after.json.

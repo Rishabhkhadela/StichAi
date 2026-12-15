@@ -3,6 +3,8 @@
 import argparse
 import json
 import os
+import platform
+import struct
 import secrets
 import re
 import sqlite3
@@ -34,6 +36,63 @@ for k in list(os.environ):
 os.environ["OPENBLAS_NUM_THREADS"] = "1"
 
 
+class WorkspaceBusy(SystemExit):
+    """Raised only for a held or unavailable application lock."""
+
+
+class LocalOnly(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        raise OSError("Unexpected redirect from Studio")
+
+
+def require_owner(root):
+    # Never send the saved token to a recycled port after a crash.
+    try:
+        with exclusive(root):
+            raise SystemExit("Stale Studio session. Start Studio again.")
+    except WorkspaceBusy:
+        return
+
+
+def preflight():
+    # Redirected Windows terminals may use a legacy code page. Preserve paths
+    # internally and escape only characters unavailable in that stream.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="backslashreplace")
+    if sys.version_info[:2] != (3, 12) or struct.calcsize("P") != 8:
+        raise SystemExit("Use 64-bit Python 3.12. Check py -3.12 -V and py -0p.")
+    print(
+        platform.system(),
+        platform.machine(),
+        "Python",
+        platform.python_version(),
+        sys.executable,
+    )
+
+
+def runtime_check():
+    from importlib.metadata import PackageNotFoundError, version
+
+    missing = []
+    for line in (REPO / "services/local/runtime.lock").read_text().splitlines():
+        pin, _, condition = line.partition(";")
+        if not pin.strip() or (condition and os.name != "nt"):
+            continue
+        package, required = pin.strip().split("==")
+        try:
+            if version(package) != required:
+                missing.append(package)
+        except PackageNotFoundError:
+            missing.append(package)
+    if missing:
+        raise SystemExit(
+            "Incomplete Studio runtime ("
+            + ", ".join(missing)
+            + "). Run setup with this data folder."
+        )
+
+
 @contextmanager
 def exclusive(root):
     with (root / "studio.lock").open("a+b") as lock:
@@ -48,7 +107,7 @@ def exclusive(root):
 
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as e:
-            raise SystemExit("This workspace is already open") from e
+            raise WorkspaceBusy("This workspace is already open or locked") from e
         yield
 
 
@@ -76,7 +135,7 @@ def request(port, path, token):
         headers={"Authorization": "Bearer " + token},
         method="POST" if path == "stop" else "GET",
     )
-    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(
+    with urllib.request.build_opener(urllib.request.ProxyHandler({}), LocalOnly()).open(
         req, timeout=2
     ) as r:
         return r.status
@@ -84,7 +143,7 @@ def request(port, path, token):
 
 def serve(root, port, pending, auto):
     import uvicorn
-    from standalone import Store, create_local
+    from standalone import Store, create_local, sharing_retry
 
     token = secrets.token_urlsafe(32)
     store = Store(root, pending=pending)
@@ -102,26 +161,32 @@ def serve(root, port, pending, auto):
         )
     )
     session = root / "session.json"
-    session.unlink(missing_ok=True)
+    announced = threading.Event()
+
+    def remove(file):
+        sharing_retry(lambda: file.unlink(missing_ok=True))
+
+    remove(session)
+    remove(root / "session.pending")
 
     def ready():
-        for _ in range(150):
+        for _ in range(450):
             time.sleep(0.1)
             if server.should_exit:
                 return
             if server.started:
                 try:
-                    if request(port, "jobs", token) != 200:
+                    if request(port, "ready", token) != 200:
                         continue
                 except OSError:
                     continue
                 # Publish a complete private session record even on slow file systems.
                 pending_file = root / "session.pending"
-                pending_file.unlink(missing_ok=True)
                 try:
                     with pending_file.open("x") as f:
                         json.dump([port, token], f)
-                    os.replace(pending_file, session)
+                    sharing_retry(os.replace, pending_file, session)
+                    announced.set()
                 except OSError:
                     server.should_exit = True
                     return
@@ -140,8 +205,12 @@ def serve(root, port, pending, auto):
     finally:
         server.should_exit = True
         watcher.join(3)
-        session.unlink(missing_ok=True)
-        (root / "session.pending").unlink(missing_ok=True)
+        remove(session)
+        remove(root / "session.pending")
+    if not announced.is_set():
+        raise SystemExit(
+            "Studio could not confirm worker readiness or publish its local session. Check disk access, then restart."
+        )
 
 
 def main():
@@ -164,13 +233,12 @@ def main():
         "--port", type=int, default=os.getenv("STITCHAI_LOCAL_PORT", "8765")
     )
     parser.add_argument("--host", choices=["127.0.0.1"], default="127.0.0.1")
-    parser.add_argument("--pending", type=int, choices=[1, 2], default=2)
+    parser.add_argument("--pending", type=int, choices=[1, 2], default=1)
     parser.add_argument("--no-browser", action="store_true")
     a = parser.parse_args()
     if not 1024 <= a.port <= 65535:
         parser.error("Invalid port")
-    if sys.version_info[:2] != (3, 12):
-        parser.error("Install Python 3.12")
+    preflight()
     root = a.root.expanduser().resolve()
     if root.is_relative_to(REPO):
         parser.error("Select an application directory outside the repository")
@@ -185,9 +253,18 @@ def main():
         if not state.exists():
             raise SystemExit("No active Studio session")
         port, token = session_state(root)
+        require_owner(root)
         if a.action == "stop":
             request(port, "stop", token)
-        elif request(port, "jobs", token) == 200:
+            for _ in range(200):
+                if not state.exists():
+                    print("Studio stopped")
+                    return
+                time.sleep(0.1)
+            raise SystemExit(
+                "Shutdown still pending. Wait for Studio to exit before backing up."
+            )
+        elif request(port, "ready", token) == 200:
             webbrowser.open(f"http://127.0.0.1:{port}/#{token}")
         return
     if (
@@ -197,7 +274,9 @@ def main():
         if not py.exists():
             raise SystemExit("Run setup first")
         raise SystemExit(
-            subprocess.call([str(py), str(Path(__file__).resolve()), *sys.argv[1:]])
+            subprocess.call(
+                [str(py), "-I", str(Path(__file__).resolve()), *sys.argv[1:]]
+            )
         )
     with exclusive(root):
         if a.action in ("doctor", "setup", "start"):
@@ -262,6 +341,7 @@ def main():
 
             Store(root)
         else:
+            runtime_check()
             if not (REPO / "apps/local/playback.js").exists():
                 raise SystemExit("Run setup first")
             serve(root, a.port, a.pending, not a.no_browser)
@@ -270,6 +350,14 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except subprocess.CalledProcessError as error:
+        raise SystemExit(
+            f"Setup or dependency check failed ({error.returncode}). Check Python, Node, npm and package network access."
+        ) from None
+    except ImportError:
+        raise SystemExit(
+            "Runtime packages unavailable. Run setup with this private data directory."
+        ) from None
     except sqlite3.DatabaseError:
         raise SystemExit(
             "Workspace database is unavailable or corrupt. Stop Studio and restore a verified backup."

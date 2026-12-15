@@ -1,0 +1,5 @@
+# Complex contours and protected voids
+
+The existing bank, cap and counter orders feed a bounded transfer graph. Vertical entry bends give adjacent scan banks a way around stepped corners. The fill itself retains every original interval. Candidate stitches never authorize a path through a counter. Newly reachable Cloud has 206 stitches, 98.00% modeled coverage and ten connector stitches. TreePine has 324 stitches, 96.70% coverage and eleven connectors. Two development hole fixtures moved from eight and eleven cuts to zero. Mountain still needs four and Camera sixteen. Thin or unsupported details are retained for review. Branched artwork is not universally convertible.
+
+Mixed satin and tatami still require a verified partition of disjoint rectangular cells. Rails may move inward toward the first representable owned grid location using a 0.048 mm bias. The original cell is retained for coverage. Native and quantized movements must stay in the owner's guard. Two prior mixed selections, plus and block I, now have eligible single-fill alternatives. No mixed plan won the fixed comparison. Underlay and running retain their earlier eligibility rules.

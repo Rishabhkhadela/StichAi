@@ -1,0 +1,738 @@
+[
+  {
+    "id": "bolt",
+    "path": "bolt.png",
+    "category": "emblems",
+    "source": "original hand specified polygon mark bolt",
+    "license": "Original synthetic project fixture",
+    "family": "bolt",
+    "vertices": 6,
+    "dimensions_px": [
+      150,
+      150
+    ],
+    "colors": 2,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "machine": "generic-dst-1",
+    "operator": null,
+    "physical": null,
+    "reference": null,
+    "sha256": "38b956b421b4d8c98594263cb1fd33db432f0413a88f2ac1ae4e30e8f4346da2"
+  },
+  {
+    "id": "crown",
+    "path": "crown.png",
+    "category": "emblems",
+    "source": "original hand specified polygon mark crown",
+    "license": "Original synthetic project fixture",
+    "family": "crown",
+    "vertices": 7,
+    "dimensions_px": [
+      150,
+      150
+    ],
+    "colors": 2,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "machine": "generic-dst-1",
+    "operator": null,
+    "physical": null,
+    "reference": null,
+    "sha256": "17092aba7b781c8a950d927b52aae68e992af5f952a921a6fec5d9040e6c5916"
+  },
+  {
+    "id": "house",
+    "path": "house.png",
+    "category": "emblems",
+    "source": "original hand specified polygon mark house",
+    "license": "Original synthetic project fixture",
+    "family": "house",
+    "vertices": 11,
+    "dimensions_px": [
+      150,
+      150
+    ],
+    "colors": 2,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "machine": "generic-dst-1",
+    "operator": null,
+    "physical": null,
+    "reference": null,
+    "sha256": "dd1e4a867d528cdaa5f5c3ca934f74cdef4af8a3d4948248bf8e2d53139c2a2c"
+  },
+  {
+    "id": "pennant",
+    "path": "pennant.png",
+    "category": "emblems",
+    "source": "original hand specified polygon mark pennant",
+    "license": "Original synthetic project fixture",
+    "family": "pennant",
+    "vertices": 7,
+    "dimensions_px": [
+      150,
+      150
+    ],
+    "colors": 2,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "machine": "generic-dst-1",
+    "operator": null,
+    "physical": null,
+    "reference": null,
+    "sha256": "313b7ce418e8a368be021e2586158758fcc14bcc069703c529915eb2f84655cb"
+  },
+  {
+    "id": "anvil",
+    "path": "anvil.png",
+    "category": "emblems",
+    "source": "original hand specified polygon mark anvil",
+    "license": "Original synthetic project fixture",
+    "family": "anvil",
+    "vertices": 12,
+    "dimensions_px": [
+      150,
+      150
+    ],
+    "colors": 2,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "machine": "generic-dst-1",
+    "operator": null,
+    "physical": null,
+    "reference": null,
+    "sha256": "cb189d26e6470051fc295ec14ca4087b628e70781d4e35d22aabd4a943133022"
+  },
+  {
+    "id": "bookmark",
+    "path": "bookmark.png",
+    "category": "emblems",
+    "source": "original hand specified polygon mark bookmark",
+    "license": "Original synthetic project fixture",
+    "family": "bookmark",
+    "vertices": 5,
+    "dimensions_px": [
+      150,
+      150
+    ],
+    "colors": 2,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "machine": "generic-dst-1",
+    "operator": null,
+    "physical": null,
+    "reference": null,
+    "sha256": "508aee4ae6bc437f65218e0cc67c3d12b28a1889e58d0b3e9b4bab525909fee4"
+  },
+  {
+    "id": "trophy",
+    "path": "trophy.png",
+    "category": "emblems",
+    "source": "original hand specified polygon mark trophy",
+    "license": "Original synthetic project fixture",
+    "family": "trophy",
+    "vertices": 12,
+    "dimensions_px": [
+      150,
+      150
+    ],
+    "colors": 2,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "machine": "generic-dst-1",
+    "operator": null,
+    "physical": null,
+    "reference": null,
+    "sha256": "cd06820710880cbe343c801fab61de4711c8f814cc32308cab3d91c2a4a75639"
+  },
+  {
+    "id": "axe",
+    "path": "axe.png",
+    "category": "emblems",
+    "source": "original hand specified polygon mark axe",
+    "license": "Original synthetic project fixture",
+    "family": "axe",
+    "vertices": 10,
+    "dimensions_px": [
+      150,
+      150
+    ],
+    "colors": 2,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "machine": "generic-dst-1",
+    "operator": null,
+    "physical": null,
+    "reference": null,
+    "sha256": "b116760e660c157495b20a39b4245f72a8874c62e502b92adc5e4edbd62a4063"
+  },
+  {
+    "id": "ticket",
+    "path": "ticket.png",
+    "category": "emblems",
+    "source": "original hand specified polygon mark ticket",
+    "license": "Original synthetic project fixture",
+    "family": "ticket",
+    "vertices": 10,
+    "dimensions_px": [
+      150,
+      150
+    ],
+    "colors": 2,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "machine": "generic-dst-1",
+    "operator": null,
+    "physical": null,
+    "reference": null,
+    "sha256": "310b05a9db1a61383c4501e4f3da4990000360f27ebaf6bb03e20195bd56d185"
+  },
+  {
+    "id": "fort",
+    "path": "fort.png",
+    "category": "emblems",
+    "source": "original hand specified polygon mark fort",
+    "license": "Original synthetic project fixture",
+    "family": "fort",
+    "vertices": 12,
+    "dimensions_px": [
+      150,
+      150
+    ],
+    "colors": 2,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "machine": "generic-dst-1",
+    "operator": null,
+    "physical": null,
+    "reference": null,
+    "sha256": "bcd698abe97d4e0b8f5fe4e0c77c79483b51adce32043479e426c59c628735f8"
+  },
+  {
+    "id": "sail",
+    "path": "sail.png",
+    "category": "emblems",
+    "source": "original hand specified polygon mark sail",
+    "license": "Original synthetic project fixture",
+    "family": "sail",
+    "vertices": 9,
+    "dimensions_px": [
+      150,
+      150
+    ],
+    "colors": 3,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "machine": "generic-dst-1",
+    "operator": null,
+    "physical": null,
+    "reference": null,
+    "sha256": "3daa54291b465382d46079f658cba718a9d54d7a9db32608bd6d67635961d755"
+  },
+  {
+    "id": "fir",
+    "path": "fir.png",
+    "category": "emblems",
+    "source": "original hand specified polygon mark fir",
+    "license": "Original synthetic project fixture",
+    "family": "fir",
+    "vertices": 11,
+    "dimensions_px": [
+      150,
+      150
+    ],
+    "colors": 2,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "machine": "generic-dst-1",
+    "operator": null,
+    "physical": null,
+    "reference": null,
+    "sha256": "434072d8850a03166afbbddc56b58244d9a44c962cddc900f4826f8608d464a6"
+  },
+  {
+    "id": "fin",
+    "path": "fin.png",
+    "category": "emblems",
+    "source": "original hand specified polygon mark fin",
+    "license": "Original synthetic project fixture",
+    "family": "fin",
+    "vertices": 8,
+    "dimensions_px": [
+      150,
+      150
+    ],
+    "colors": 2,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "machine": "generic-dst-1",
+    "operator": null,
+    "physical": null,
+    "reference": null,
+    "sha256": "5d0e721503a2b360558b34ba7bfd31ae7a8ae1143dea5718a6f4238822c2b3f8"
+  },
+  {
+    "id": "wing",
+    "path": "wing.png",
+    "category": "emblems",
+    "source": "original hand specified polygon mark wing",
+    "license": "Original synthetic project fixture",
+    "family": "wing",
+    "vertices": 9,
+    "dimensions_px": [
+      150,
+      150
+    ],
+    "colors": 2,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "machine": "generic-dst-1",
+    "operator": null,
+    "physical": null,
+    "reference": null,
+    "sha256": "84494c0410147c48b1e6bc42abf57685827acd6e9f212d5924ee077f2c160ede"
+  },
+  {
+    "id": "bottle",
+    "path": "bottle.png",
+    "category": "emblems",
+    "source": "original hand specified polygon mark bottle",
+    "license": "Original synthetic project fixture",
+    "family": "bottle",
+    "vertices": 8,
+    "dimensions_px": [
+      150,
+      150
+    ],
+    "colors": 2,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "machine": "generic-dst-1",
+    "operator": null,
+    "physical": null,
+    "reference": null,
+    "sha256": "2971fc092dc77cfcebc6c95270fddef2fe629ddf66cab5071289ba53c53b096c"
+  },
+  {
+    "id": "jersey",
+    "path": "jersey.png",
+    "category": "emblems",
+    "source": "original hand specified polygon mark jersey",
+    "license": "Original synthetic project fixture",
+    "family": "jersey",
+    "vertices": 12,
+    "dimensions_px": [
+      150,
+      150
+    ],
+    "colors": 2,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "machine": "generic-dst-1",
+    "operator": null,
+    "physical": null,
+    "reference": null,
+    "sha256": "d92b6254885833a8436febc847fbe18475ebe493c18892cac4d4457b956de02b"
+  },
+  {
+    "id": "mountain",
+    "path": "mountain.png",
+    "category": "emblems",
+    "source": "original hand specified polygon mark mountain",
+    "license": "Original synthetic project fixture",
+    "family": "mountain",
+    "vertices": 10,
+    "dimensions_px": [
+      150,
+      150
+    ],
+    "colors": 3,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "machine": "generic-dst-1",
+    "operator": null,
+    "physical": null,
+    "reference": null,
+    "sha256": "0cce86444093ed64c8ffbc670ad5547d4ebea7571225577caed63262ef764d69"
+  },
+  {
+    "id": "bowtie",
+    "path": "bowtie.png",
+    "category": "emblems",
+    "source": "original hand specified polygon mark bowtie",
+    "license": "Original synthetic project fixture",
+    "family": "bowtie",
+    "vertices": 10,
+    "dimensions_px": [
+      150,
+      150
+    ],
+    "colors": 3,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "machine": "generic-dst-1",
+    "operator": null,
+    "physical": null,
+    "reference": null,
+    "sha256": "cd6f2e560207267313b719e6f021ecfe1a543b2361c05222ece2946a1661cbfd"
+  },
+  {
+    "id": "chevrons",
+    "path": "chevrons.png",
+    "category": "emblems",
+    "source": "original hand specified polygon mark chevrons",
+    "license": "Original synthetic project fixture",
+    "family": "chevrons",
+    "vertices": 12,
+    "dimensions_px": [
+      150,
+      150
+    ],
+    "colors": 3,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "machine": "generic-dst-1",
+    "operator": null,
+    "physical": null,
+    "reference": null,
+    "sha256": "dd1114493bcba9c968a61b7893875d90dce70fcf6d0ea5cfe5dc72b87a2e7817"
+  },
+  {
+    "id": "kite",
+    "path": "kite.png",
+    "category": "emblems",
+    "source": "original hand specified polygon mark kite",
+    "license": "Original synthetic project fixture",
+    "family": "kite",
+    "vertices": 7,
+    "dimensions_px": [
+      150,
+      150
+    ],
+    "colors": 3,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "machine": "generic-dst-1",
+    "operator": null,
+    "physical": null,
+    "reference": null,
+    "sha256": "e226fe45b682199ff0a4591337fe508a590f8beb3d8f73667ea6b83b263b580d"
+  },
+  {
+    "id": "podium",
+    "path": "podium.png",
+    "category": "emblems",
+    "source": "original hand specified polygon mark podium",
+    "license": "Original synthetic project fixture",
+    "family": "podium",
+    "vertices": 12,
+    "dimensions_px": [
+      150,
+      150
+    ],
+    "colors": 3,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "machine": "generic-dst-1",
+    "operator": null,
+    "physical": null,
+    "reference": null,
+    "sha256": "5f69260905f5e4f8ef4f92d79ffbe0ce9d45d036de9326511e606b21c00fba11"
+  },
+  {
+    "id": "ribbon",
+    "path": "ribbon.png",
+    "category": "emblems",
+    "source": "original hand specified polygon mark ribbon",
+    "license": "Original synthetic project fixture",
+    "family": "ribbon",
+    "vertices": 10,
+    "dimensions_px": [
+      150,
+      150
+    ],
+    "colors": 3,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "machine": "generic-dst-1",
+    "operator": null,
+    "physical": null,
+    "reference": null,
+    "sha256": "768022ea9d539cf3d839a93bd59a22a5171d29841d3e0c1242dd1fc94995e658"
+  },
+  {
+    "id": "openbook",
+    "path": "openbook.png",
+    "category": "emblems",
+    "source": "original hand specified polygon mark openbook",
+    "license": "Original synthetic project fixture",
+    "family": "openbook",
+    "vertices": 10,
+    "dimensions_px": [
+      150,
+      150
+    ],
+    "colors": 3,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "machine": "generic-dst-1",
+    "operator": null,
+    "physical": null,
+    "reference": null,
+    "sha256": "dc49449d3c9d3cbe557b8bc93092bd40b2c5733cd751ca5ea625e5b1384064d6"
+  },
+  {
+    "id": "envelope",
+    "path": "envelope.png",
+    "category": "emblems",
+    "source": "original hand specified polygon mark envelope",
+    "license": "Original synthetic project fixture",
+    "family": "envelope",
+    "vertices": 8,
+    "dimensions_px": [
+      150,
+      150
+    ],
+    "colors": 3,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "machine": "generic-dst-1",
+    "operator": null,
+    "physical": null,
+    "reference": null,
+    "sha256": "d8176167267564e1a3406d0f0bcf02a7b01888c365997df0520bb962d1d88bb4"
+  },
+  {
+    "id": "mug",
+    "path": "mug.png",
+    "category": "emblems",
+    "source": "original hand specified polygon mark mug",
+    "license": "Original synthetic project fixture",
+    "family": "mug",
+    "vertices": 10,
+    "dimensions_px": [
+      150,
+      150
+    ],
+    "colors": 2,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "machine": "generic-dst-1",
+    "operator": null,
+    "physical": null,
+    "reference": null,
+    "sha256": "6de18f943384e9bf97d3befe1a916c47fe3c104287d02d347b47c052b9a21bd9"
+  },
+  {
+    "id": "nut",
+    "path": "nut.png",
+    "category": "emblems",
+    "source": "original hand specified polygon mark nut",
+    "license": "Original synthetic project fixture",
+    "family": "nut",
+    "vertices": 12,
+    "dimensions_px": [
+      150,
+      150
+    ],
+    "colors": 2,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "machine": "generic-dst-1",
+    "operator": null,
+    "physical": null,
+    "reference": null,
+    "sha256": "22a3855986bbbcfb9fee91251c1b5f890b29cb5c513f2afb5f37cc8e61d02181"
+  },
+  {
+    "id": "key",
+    "path": "key.png",
+    "category": "emblems",
+    "source": "original hand specified polygon mark key",
+    "license": "Original synthetic project fixture",
+    "family": "key",
+    "vertices": 17,
+    "dimensions_px": [
+      150,
+      150
+    ],
+    "colors": 2,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "machine": "generic-dst-1",
+    "operator": null,
+    "physical": null,
+    "reference": null,
+    "sha256": "d87df7cd9f3fc00ad37dcf29eb3136b84063c70cd2fceb206ffed62357ec80a1"
+  },
+  {
+    "id": "pointer",
+    "path": "pointer.png",
+    "category": "emblems",
+    "source": "original hand specified polygon mark pointer",
+    "license": "Original synthetic project fixture",
+    "family": "pointer",
+    "vertices": 11,
+    "dimensions_px": [
+      150,
+      150
+    ],
+    "colors": 2,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "machine": "generic-dst-1",
+    "operator": null,
+    "physical": null,
+    "reference": null,
+    "sha256": "4bdcc2db829cae74ed8605c67e1c5d132e0aa3f27560e4cf64e424afbd5f913b"
+  },
+  {
+    "id": "bridge",
+    "path": "bridge.jpg",
+    "category": "low-res",
+    "source": "original hand specified polygon mark bridge",
+    "license": "Original synthetic project fixture",
+    "family": "bridge",
+    "vertices": 12,
+    "dimensions_px": [
+      64,
+      64
+    ],
+    "colors": 686,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "machine": "generic-dst-1",
+    "operator": null,
+    "physical": null,
+    "reference": null,
+    "sha256": "37102f777494dd066f8854b055a16eee5ec38550a67e14ab97aae20940902d94"
+  },
+  {
+    "id": "spade",
+    "path": "spade.jpg",
+    "category": "low-res",
+    "source": "original hand specified polygon mark spade",
+    "license": "Original synthetic project fixture",
+    "family": "spade",
+    "vertices": 7,
+    "dimensions_px": [
+      64,
+      64
+    ],
+    "colors": 921,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "machine": "generic-dst-1",
+    "operator": null,
+    "physical": null,
+    "reference": null,
+    "sha256": "b477d88d8e8d443f4e13eda2a19542d15ead6b806b22984c1971136a2dd04280"
+  },
+  {
+    "id": "tie",
+    "path": "tie.jpg",
+    "category": "low-res",
+    "source": "original hand specified polygon mark tie",
+    "license": "Original synthetic project fixture",
+    "family": "tie",
+    "vertices": 7,
+    "dimensions_px": [
+      64,
+      64
+    ],
+    "colors": 802,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "machine": "generic-dst-1",
+    "operator": null,
+    "physical": null,
+    "reference": null,
+    "sha256": "fc89b5b38a44d224979abb6941437d97c6b2cba2a4c45da7068b49e631e0b743"
+  },
+  {
+    "id": "diamondcut",
+    "path": "diamondcut.jpg",
+    "category": "low-res",
+    "source": "original hand specified polygon mark diamondcut",
+    "license": "Original synthetic project fixture",
+    "family": "diamondcut",
+    "vertices": 8,
+    "dimensions_px": [
+      64,
+      64
+    ],
+    "colors": 1260,
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    },
+    "machine": "generic-dst-1",
+    "operator": null,
+    "physical": null,
+    "reference": null,
+    "sha256": "1db4c2c9a03acfb87754d10b57f68d01daff80785fc7d56ef403c15ddd0d2d59"
+  }
+]

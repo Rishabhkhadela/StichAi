@@ -1,0 +1,266 @@
+[
+  {
+    "id": "I",
+    "path": "I.png",
+    "category": "lettering",
+    "source": "Noto Sans Bold I OFL LICENSE.txt e83493c945848ecd4a9ad0f6d19164541a0d3e23a9c952304a00a46e00272ac5",
+    "sha256": "e50d6e53205294bc4bba4486ce6b9893ab97ed85432de3d54d19d0bf504c696b",
+    "config": {
+      "width_mm": 12,
+      "size": 192
+    }
+  },
+  {
+    "id": "P",
+    "path": "P.png",
+    "category": "lettering",
+    "source": "Noto Sans Bold P OFL LICENSE.txt e83493c945848ecd4a9ad0f6d19164541a0d3e23a9c952304a00a46e00272ac5",
+    "sha256": "9a30e93e99f8ab2851d6cc8490ba665d464ca35412da481e87f7d9f337da3e03",
+    "config": {
+      "width_mm": 26,
+      "size": 192
+    }
+  },
+  {
+    "id": "g",
+    "path": "g.png",
+    "category": "lettering",
+    "source": "Noto Sans Bold g OFL LICENSE.txt e83493c945848ecd4a9ad0f6d19164541a0d3e23a9c952304a00a46e00272ac5",
+    "sha256": "988e4950cd56c4b9caae7754274e26eecdba569d76cbd50fda10cf8548d5c784",
+    "config": {
+      "width_mm": 18,
+      "size": 192
+    }
+  },
+  {
+    "id": "R",
+    "path": "R.png",
+    "category": "lettering",
+    "source": "Noto Sans Bold R OFL LICENSE.txt e83493c945848ecd4a9ad0f6d19164541a0d3e23a9c952304a00a46e00272ac5",
+    "sha256": "26d819abee255a980d0cb6f741c8983f5ebd1d67ed402ab044a160fa928879d2",
+    "config": {
+      "width_mm": 28,
+      "size": 192
+    }
+  },
+  {
+    "id": "w",
+    "path": "w.png",
+    "category": "lettering",
+    "source": "Noto Sans Bold w OFL LICENSE.txt e83493c945848ecd4a9ad0f6d19164541a0d3e23a9c952304a00a46e00272ac5",
+    "sha256": "9a4e66ee96cf836f24f04a68462c73140d8c94e829b09da1b9eb23a13793510e",
+    "config": {
+      "width_mm": 34,
+      "size": 192
+    }
+  },
+  {
+    "id": "ampersand",
+    "path": "ampersand.png",
+    "category": "lettering",
+    "source": "Noto Sans Bold & OFL LICENSE.txt e83493c945848ecd4a9ad0f6d19164541a0d3e23a9c952304a00a46e00272ac5",
+    "sha256": "e3efe7a08cce11bf24da6f639bcddddfa113b14907450d416f20cac146d8ad8f",
+    "config": {
+      "width_mm": 24,
+      "size": 192
+    }
+  },
+  {
+    "id": "JO",
+    "path": "JO.png",
+    "category": "lettering",
+    "source": "Noto Sans Bold JO OFL LICENSE.txt e83493c945848ecd4a9ad0f6d19164541a0d3e23a9c952304a00a46e00272ac5",
+    "sha256": "1e0f033d3eab1f2cc4fd2802af337ee4c21b4ef6fe82c521c5a8007b4f1b81c0",
+    "config": {
+      "width_mm": 44,
+      "size": 192
+    }
+  },
+  {
+    "id": "eight",
+    "path": "eight.png",
+    "category": "lettering",
+    "source": "Noto Sans Bold 8 OFL LICENSE.txt e83493c945848ecd4a9ad0f6d19164541a0d3e23a9c952304a00a46e00272ac5",
+    "sha256": "c9fd1358647cc98cc1b395204f060165a376a9d3461fe846fe2700eb8679ee29",
+    "config": {
+      "width_mm": 16,
+      "size": 192
+    }
+  },
+  {
+    "id": "crescent",
+    "path": "crescent.png",
+    "category": "logo",
+    "source": "StitchAI original geometric fixture",
+    "sha256": "742b92b76952594a21b494ae2dee4189cbbb9370fbe1ba248ff31ac19a63a33f",
+    "config": {
+      "width_mm": 35,
+      "size": 192
+    }
+  },
+  {
+    "id": "badge",
+    "path": "badge.png",
+    "category": "logo",
+    "source": "StitchAI original geometric fixture",
+    "sha256": "39fd9c70c3de144b601b441172551c624aa5e538f89cce97b89fa08766479f81",
+    "config": {
+      "width_mm": 40,
+      "size": 192
+    }
+  },
+  {
+    "id": "links",
+    "path": "links.png",
+    "category": "outline / protected hole",
+    "source": "StitchAI original geometric fixture",
+    "sha256": "b3d34c9bd7e402f7a5471d22c670fde57a2549e5ac3f5566febf3575e4a99db1",
+    "config": {
+      "width_mm": 52,
+      "size": 192
+    }
+  },
+  {
+    "id": "kite",
+    "path": "kite.png",
+    "category": "logo",
+    "source": "StitchAI original geometric fixture",
+    "sha256": "5177a6ba301922f4daa827bac71c9e901cfe78489eae2c093c506af87ce424c0",
+    "config": {
+      "width_mm": 36,
+      "size": 192
+    }
+  },
+  {
+    "id": "signal",
+    "path": "signal.png",
+    "category": "multicolor",
+    "source": "StitchAI original geometric fixture",
+    "sha256": "40962e96e80d79ef75661fa5d6367a43dd65fa34de4e1ac800f0bc7a62637b07",
+    "config": {
+      "width_mm": 36,
+      "size": 192
+    }
+  },
+  {
+    "id": "crown",
+    "path": "crown.png",
+    "category": "logo",
+    "source": "StitchAI original geometric fixture",
+    "sha256": "9b9832564a3d0d994df42cbca9d40419b4e873aeb0d6c020d5f93735c06ebe38",
+    "config": {
+      "width_mm": 50,
+      "size": 192
+    }
+  },
+  {
+    "id": "skyline",
+    "path": "skyline.png",
+    "category": "illustration",
+    "source": "StitchAI original geometric fixture",
+    "sha256": "4b95b1fbcfe398a5b01e1db1c28dc9c48d23a33794724f6a9243efca02cb97bc",
+    "config": {
+      "width_mm": 64,
+      "size": 192
+    }
+  },
+  {
+    "id": "petals",
+    "path": "petals.png",
+    "category": "multicolor",
+    "source": "StitchAI original geometric fixture",
+    "sha256": "f87386d9944e8077d6c683cf66430dca0d2a91fbb962d64dad2709aba96272cd",
+    "config": {
+      "width_mm": 44,
+      "size": 192
+    }
+  },
+  {
+    "id": "lattice",
+    "path": "lattice.png",
+    "category": "many regions",
+    "source": "StitchAI original geometric fixture",
+    "sha256": "4bf32c69e645bf6dcd77667cb25dd230884d34773ed2e44c11e70091748c9e0d",
+    "config": {
+      "width_mm": 60,
+      "size": 192
+    }
+  },
+  {
+    "id": "fish",
+    "path": "fish.png",
+    "category": "counter",
+    "source": "StitchAI original geometric fixture",
+    "sha256": "add3637a6072b9fbcb576585a2c686e42ffa0e3eeebaf8e85481136e0d67ffb0",
+    "config": {
+      "width_mm": 50,
+      "size": 192
+    }
+  },
+  {
+    "id": "planet",
+    "path": "planet.png",
+    "category": "narrow",
+    "source": "StitchAI original geometric fixture",
+    "sha256": "841db88f8e26bde04664da6dc22ae2a2f27482bdc162dc43bd639e7ca89d1ba3",
+    "config": {
+      "width_mm": 62,
+      "size": 192
+    }
+  },
+  {
+    "id": "flag",
+    "path": "flag.png",
+    "category": "logo",
+    "source": "StitchAI original geometric fixture",
+    "sha256": "c1cb6ee093fda8090b4d4f7527f93122f2370e51e9ee8a2a92d9a3a5b3079ab5",
+    "config": {
+      "width_mm": 38,
+      "size": 192
+    }
+  },
+  {
+    "id": "seal",
+    "path": "seal.jpg",
+    "category": "logo JPEG",
+    "source": "StitchAI original geometric fixture",
+    "sha256": "ae55997bae2159e05e4e5419350d3815d9075580fffa2acaef68d5dbd8cf0809",
+    "config": {
+      "width_mm": 60,
+      "size": 192
+    }
+  },
+  {
+    "id": "gears",
+    "path": "gears.jpg",
+    "category": "illustration JPEG",
+    "source": "StitchAI original geometric fixture",
+    "sha256": "788ce9066de77c9780554b8ae7f0a2d7bf86bc8e1e6cb4d031802879315ce580",
+    "config": {
+      "width_mm": 70,
+      "size": 192
+    }
+  },
+  {
+    "id": "tower",
+    "path": "tower.jpg",
+    "category": "logo JPEG",
+    "source": "StitchAI original geometric fixture",
+    "sha256": "553b476ea6e0668b4f91db6faf84717dcff18abf8881176de7653d2f83c89e15",
+    "config": {
+      "width_mm": 36,
+      "size": 192
+    }
+  },
+  {
+    "id": "river",
+    "path": "river.jpg",
+    "category": "logo JPEG",
+    "source": "StitchAI original geometric fixture",
+    "sha256": "ff2fab83803544d42a0c7a31e229572403d2dc3a56160ac9837ad49491cad759",
+    "config": {
+      "width_mm": 54,
+      "size": 192
+    }
+  }
+]

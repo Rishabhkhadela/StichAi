@@ -437,6 +437,7 @@ function Editor({
         <b>{p.name}</b>
         <select
           aria-label="Version"
+          disabled={a.busy}
           value={v.id}
           onChange={(e) => {
             if (leave())
@@ -451,6 +452,7 @@ function Editor({
         </select>
         <button
           title="Version history"
+          disabled={a.busy}
           onClick={() => a.go("/projects/" + p.id)}
         >
           <History />

@@ -4,15 +4,15 @@ import math
 from dataclasses import replace
 
 from shapely.geometry import LineString
-from .tatami import components, make_path, subdivide, feasible
+from .tatami import components, make_path, subdivide, feasible, rotate
 from .tatami_validation import assess
 
 
-def fitted_rows(g, t):
+def fitted_rows(g, t, *, lattice=False):
     """Preserve all previously validated scan stations. Move only exposed row ends inward."""
     if (
         t.status != "supported"
-        or t.angle != 0
+        or t.angle not in (0, 90)
         or g.geom_type != "Polygon"
         or not 1 <= len(t.intervals) <= 180
     ):
@@ -29,20 +29,26 @@ def fitted_rows(g, t):
         if (
             not s.filled
             or not feasible(high - low, cfg)
-            or not guard.covers(LineString(((low, y), (high, y))))
+            or not guard.covers(
+                LineString((rotate(low, y, t.angle), rotate(high, y, t.angle)))
+            )
         ):
             return
         # Native ends can lie between grid coordinates. Bias the closest point
         # toward the interior while keeping native station and source containment.
         left = max(s.lo, low - 0.048)
         right = min(s.hi, high + 0.048)
+        if lattice:
+            # Tight endpoint candidate. Keep every station and its original
+            # interval identity. Never collapse a short span or cross a hole.
+            left, right = low, high
         if not feasible(right - left, cfg):
             return
         clipped = replace(s, lo=left, hi=right)
         xs = subdivide(clipped, cfg, cfg.max_stitches)
         if s.row % 2:
             xs.reverse()
-        coords = [(x, s.y) for x in xs]
+        coords = [rotate(x, s.y, t.angle) if t.angle else (x, s.y) for x in xs]
         spans.append(clipped)
         paths.append(
             make_path(
@@ -61,7 +67,7 @@ def fitted_rows(g, t):
         )
     )
     coverage, validation, stats = assess(
-        components(g), paths, spans, cfg, 0, t.source_region_id, t.color_id
+        components(g), paths, spans, cfg, t.angle, t.source_region_id, t.color_id
     )
     if validation["errors"] or validation["warnings"]:
         return
@@ -150,3 +156,232 @@ def split_banks(paths, region, color):
         else:
             pieces.append(p)
     return tuple(pieces) if len(pieces) <= 180 else paths
+
+
+def retry_route(doc, shapes, profile, stitch_limit, *, lattice=False):
+    """Keep any eligible legacy stream. Retry only cut-bearing auto fills."""
+    from .grid_planning import constrained, compile_planned
+    from .layered import Settings, plan
+    from .stai import make_document
+    from .decomposition import cuts
+
+    old = doc["plans"]
+    report = dict(chosen=False, before=len(cuts(doc)))
+
+    def grid_ok(d):
+        try:
+            constrained(d, profile, diagnostic=True)
+            return True
+        except ValueError:
+            return False
+
+    def build(plans):
+        return make_document(
+            doc["name"],
+            plans,
+            settings=dict(
+                doc["settings"], search="contour-5" if lattice else "contour-4"
+            ),
+            constraints=doc["constraints"],
+            threads=doc["threads"],
+            artwork=doc["artwork"],
+        )
+
+    def check(new):
+        if new["status"] != "supported":
+            return False
+        num = len(cuts(new))
+        report.update(candidate_cuts=num)
+        if num > report["before"]:
+            return False
+        if not num:
+            try:
+                compile_planned(new, profile)
+                return True
+            except ValueError as e:
+                report["declined"] = str(e)
+                return False
+        return grid_ok(new) and (num < report["before"] or not grid_ok(doc))
+
+    if not lattice and len(old) == 1 and old[0]["strategy"] == "tatami":
+        candidate = build(old)
+        if check(candidate):
+            return candidate, dict(report, chosen=True)
+    if not lattice and grid_ok(doc):
+        return doc, report
+
+    # Independent second proposal on the identical region geometry, preserving
+    # neighbors, provenance and fill angle. Keep tapered and narrow satin intact.
+    plans = []
+    for i, (p, g) in enumerate(zip(old, shapes, strict=True)):
+        if p["strategy"] != "tatami" and not (
+            p["strategy"] == "satin"
+            and g.equals(g.envelope)
+            and min(g.bounds[2] - g.bounds[0], g.bounds[3] - g.bounds[1]) >= 2
+        ):
+            return doc, report
+        q = plan(
+            g,
+            "tatami",
+            cfg=Settings(**p["profile"]),
+            region=p["region"],
+            color=p["color"],
+            neighbors=shapes[:i] + shapes[i + 1 :],
+            underlays=["NONE"],
+            grid_rows="lattice" if lattice else True,
+        )
+        if (
+            q["status"] != "supported"
+            or q["issues"]
+            or q["coverage"]["top"]["area_ratio"] < 0.95
+        ):
+            return doc, report
+        plans.append(q)
+    if (
+        sum(
+            len(path["commands"])
+            for p in plans
+            for layer in p["layers"]
+            for path in layer["paths"]
+        )
+        > stitch_limit
+    ):
+        return doc, report
+    candidate = build(plans)
+    if check(candidate):
+        return candidate, dict(report, chosen=True, refit=True, lattice=lattice)
+    if not lattice and len(old) > 1:
+        return retry_route(doc, shapes, profile, stitch_limit, lattice=True)
+    return doc, report
+
+
+def split_wide(paths, region, color):
+    """Expose a central seam without creating a single extra needle location."""
+    parts = []
+    budget = max(0, 180 - len(paths))
+    for path in paths:
+        pts = path.source_polyline_mm
+        if not budget or len(pts) < 3 or abs(pts[-1][0] - pts[0][0]) < 5:
+            parts.append(path)
+            continue
+        mid = (pts[0][0] + pts[-1][0]) / 2
+        k = min(range(1, len(pts) - 1), key=lambda i: abs(pts[i][0] - mid))
+        for half in (pts[: k + 1], pts[k:]):
+            parts.append(make_path(half, [], 0, region, color).path)
+        budget -= 1
+    return tuple(parts)
+
+
+def replan_fill(doc, g, profile, study, *, fallback=False):
+    """Bounded alternate for one automatic unlayered source with unresolved cuts."""
+    from .grid_planning import compile_planned, constrained
+    from .layered import Settings, plan
+    from .stai import make_document
+    from .decomposition import cuts
+
+    p = doc["plans"][0]
+    count = len(cuts(doc))
+    if (not fallback and (not count or p["strategy"] != "tatami")) or len(
+        doc["plans"]
+    ) != 1:
+        return doc
+    if (
+        p["profile"]["left"]
+        or p["profile"]["right"]
+        or p["profile"]["top_angle"] != 0
+        or doc["constraints"]
+        or doc["settings"]["trim_before"]
+    ):
+        return doc
+    choices = (
+        ["standard", "grid", "lattice"]
+        if fallback
+        else ["reorder", "lattice", "orthogonal"]
+    )
+    best = doc
+    for kind in choices:
+        if g.geom_type != "Polygon" and kind in ("grid", "lattice"):
+            continue
+        # Test the other principal axis only after all existing candidates.
+        # Preserve pitch, layer constraints and every component of the source.
+        if kind == "orthogonal" and (
+            g.geom_type != "Polygon" or len(g.exterior.coords) > 512
+        ):
+            study["attempts"].append(
+                dict(candidate=kind, rejected="orthogonal polygon budget")
+            )
+            continue
+        record = dict(candidate=kind)
+        study["attempts"].append(record)
+        q = (
+            p
+            if kind == "reorder"
+            else plan(
+                g,
+                "tatami",
+                cfg=Settings(
+                    **dict(
+                        p["profile"],
+                        top_angle=90
+                        if kind == "orthogonal"
+                        else p["profile"]["top_angle"],
+                    )
+                ),
+                region=p["region"],
+                color=p["color"],
+                neighbors=[],
+                underlays=["NONE"],
+                grid_rows={
+                    "standard": False,
+                    "grid": True,
+                    "lattice": "lattice",
+                    "orthogonal": True,
+                }[kind],
+            )
+        )
+        if (
+            q["status"] != "supported"
+            or q["issues"]
+            or q["coverage"]["top"]["area_ratio"] < 0.95
+        ):
+            record["rejected"] = q["issues"] or q["status"]
+            if kind == "standard":
+                break
+            continue
+        if len(q["layers"][-1]["paths"]) > 180:
+            record["rejected"] = "path budget"
+            continue
+        record["coverage"] = q["coverage"]["top"]["area_ratio"]
+        candidate = make_document(
+            doc["name"],
+            [q],
+            dict(doc["settings"], search="contour-5"),
+            threads=doc["threads"],
+            artwork=doc["artwork"],
+        )
+        if candidate["status"] != "supported":
+            record["rejected"] = candidate["status"]
+            continue
+        n = len(cuts(candidate))
+        record["cuts"] = n
+        if n and (fallback or n >= count):
+            record["rejected"] = "unresolved transfer"
+            continue
+        try:
+            if n:
+                constrained(candidate, profile, diagnostic=True)
+            else:
+                compile_planned(candidate, profile)
+        except ValueError as exc:
+            record["rejected"] = str(exc)
+            continue
+        if study["chosen"]:
+            for earlier in study["attempts"][:-1]:
+                if earlier["candidate"] == study["chosen"]:
+                    earlier["superseded_by"] = kind
+        study["chosen"] = kind
+        best = candidate
+        count = n
+        if not n:
+            break
+    return best

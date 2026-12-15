@@ -86,3 +86,20 @@ See [the audit](PHASE12_3_AUDIT.md) for tests and frozen evaluation commands. Us
 ## Phase 12.4
 
 Use a disposable database and broker for the hosted integration suite. Keep local Studio data separate. Run python -m pytest -q with repository and scripts paths configured, then npm run check, npm run lint, npm test and npm run build in apps/web. Use scripts/fullstack12.sh only with a fresh absolute STITCHAI_EVIDENCE directory including the trailing slash. The specialized scripts and partitions are described in [the phase audit](PHASE12_4_AUDIT.md). Existing diagnostic scripts may default to earlier output paths. Use isolated checkouts and new evidence paths.
+
+## Phase 12.5 reproduction
+
+Use a fresh checkout and the test infrastructure above. Set PYTHONPATH to the engine and shared-schema src directories, services/api and scripts. Create a separate baseline checkout at b1d8e2b. Copy only the evaluation driver scripts/evaluate125.py into that checkout and use its --out option to direct the six observed splits to a fresh outputs/phase12.5/baseline folder in the candidate workspace. Keep each named output directory empty before assessment. Source images are hashed on read. Never regenerate locked inputs.
+
+~~~sh
+python scripts/evaluate125.py
+python scripts/evaluate125.py --split locked
+python scripts/report125.py baseline
+python scripts/report125.py
+python scripts/report125.py combine
+python scripts/palette125.py
+python scripts/counters125.py
+python scripts/samples125.py
+~~~
+
+The one-pass locked command is for a frozen release. Once observed it becomes regression data. The full archive already includes these results. Use another checkout for reproduction. Browser performance and pixel harnesses require isolated output locations and the appropriate Git reference. The experimental patch is in render/tested_candidate.patch in verification. Use e2e/heap124.mjs with an absolute, fresh STITCHAI_EVIDENCE folder ending in a slash for each session, seeded with scripts/scene121.py. Never run the hosted test broker against real users.

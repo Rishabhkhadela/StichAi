@@ -93,12 +93,12 @@ def test_counter_export_grid_and_order():
 def test_native_mixed_is_not_export_permission(name):
     raw = Path("datasets/phase12_3", name + ".png").read_bytes()
     r, f = process(raw, Design(width_mm=20, size=192), Settings())
-    assert r["regions"][0]["strategy"] == "mixed"
-    assert "design.dst" not in f
-    if name == "plus":
-        assert not r["diagnostics"]["trims"] and "quantized" in r["reason"]
-    else:
-        assert r["diagnostics"]["trims"] and "trim" in r["reason"]
+    assert r["regions"][0]["strategy"] == "tatami"
+    doc = verify(parse(f["design.stai"]))
+    assert doc["validation"]["travel_stitches"] > 0
+    assert not r["diagnostics"]["trims"]
+    assert compile_planned(doc, Profile())[0] == f["design.dst"]
+    assert decode(f["design.dst"])["rows"][-1][0] == "END"
 
 
 def test_fragmented_palette_fidelity():

@@ -296,7 +296,13 @@ def test_native_config_serialization_across_persistence():
     a, b = make(config), make(local)
     assert a["design.dst"] == b["design.dst"]
     left, right = [verify(parse(f["design.stai"])) for f in (a, b)]
-    assert left["engine_version"] == right["engine_version"] == ENGINE
+    # Legacy winners keep their exact regeneration algorithm. The runtime
+    # advertises the latest engine independently of the winning planner.
+    assert left["settings"]["search"] == right["settings"]["search"] == "contour-3"
+    assert left["engine_version"] == right["engine_version"] == "0.8.0"
+    for files in (a, b):
+        assert parse(files["simulation_scene.json"])["engine_version"] == ENGINE
+        assert parse(files["validation.json"])["engine"] == ENGINE
     assert left["commands"] == right["commands"] and left["plans"] == right["plans"]
 
 

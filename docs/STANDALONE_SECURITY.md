@@ -11,3 +11,8 @@ Run tests/test_local123.py for hostile-origin, header, upload, traversal, worker
 ## Phase 12.4 hardening
 
 State publication uses a temporary record and atomic replacement. The reader rejects symlinks, oversized records, malformed sessions, invalid ports and invalid token shapes. Project display names are separate from generated storage keys. Entry checks reject path separators, alternate data stream syntax, dot traversal and trailing dots or spaces. Startup runs SQLite quick_check and fails closed on corruption. Artifact reads check digests and return a conflict for missing or damaged files. Keep the user data directory private and outside the extracted checkout.
+
+
+## Phase 12.5
+
+Linux checks covered the existing session boundary, foreign hosts, unauthorized shutdown, unsafe roots, corrupt storage, process limits and stale jobs. No hosted authentication path was changed. [Windows ACLs and process behavior](WINDOWS_RUNTIME_VALIDATION.md) remain unverified.

@@ -11,7 +11,7 @@ from stitchai_engine.grid_planning import capability, compile_planned
 from stitchai_engine.dst_reader import decode
 
 
-def build(out):
+def build(out, *, strict_only=False):
     records = []
     for name in [
         "running",
@@ -22,6 +22,8 @@ def build(out):
         "protected-hole",
         "experimental-multicolor",
     ]:
+        if strict_only and name == "experimental-multicolor":
+            continue
         path = out / "sewout" / name
         path.mkdir(parents=True, exist_ok=True)
         profile = Profile()

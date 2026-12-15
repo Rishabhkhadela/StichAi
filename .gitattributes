@@ -2,3 +2,7 @@ datasets/phase12_2/*.json text eol=lf
 datasets/phase12_3/*.json text eol=lf
 scripts/local.sh text eol=lf
 datasets/phase12_4/*.json text eol=lf
+datasets/phase12_5/*.json text eol=lf
+datasets/phase12_6/*.json text eol=lf
+datasets/phase12_7/*.json text eol=lf
+datasets/phase12_8/*.json text eol=lf

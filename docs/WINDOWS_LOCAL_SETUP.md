@@ -1,6 +1,6 @@
 # Run StitchAI Studio on a Windows laptop
 
-Use the complete Phase 12.3 archive. Extract it to a **new** folder, for example E:\StichAi-12.3. Keep the earlier project intact. The project root contains scripts, apps, services and packages. Avoid running inside a ZIP, a shared folder or a synchronized profile.
+Use the complete Phase 12.5 archive. Extract it to a **new** folder, for example E:\StichAi-12.5\StichAi. Keep the earlier project intact. The project root contains scripts, apps, services and packages. Avoid running inside a ZIP, a shared folder or a synchronized profile.
 
 ## First setup
 
@@ -9,7 +9,7 @@ Use 64-bit Python 3.12 and Node.js 24 or 22 with npm. Allow at least 1 GiB free 
 Open PowerShell in the project root and run each line separately. Stop on any error.
 
 ~~~powershell
-Set-Location 'E:\StichAi-12.3'
+Set-Location 'E:\StichAi-12.5\StichAi'
 py -3.12 --version
 node --version
 npm.cmd --version
