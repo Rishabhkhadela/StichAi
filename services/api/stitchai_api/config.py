@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     max_side: PositiveInt = 4096
     max_pixels: PositiveInt = 16000000
     regions: PositiveInt = 64
+    compact_regions: bool = False
     edges: PositiveInt = 50000
     vertices: PositiveInt = 20000
     stitches: int = Field(100000, ge=10, le=100000)

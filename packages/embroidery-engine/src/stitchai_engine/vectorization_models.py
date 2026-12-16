@@ -38,6 +38,7 @@ class VectorizationConfig:
     artifact_max_compactness: float = 0.18
     artifact_min_boundary_adjacency: float = 0.20
     artifact_near_larger_region_mm: float = 1.5
+    compact_collinear: bool = False
 
     def __post_init__(self):
         for name in ("max_pixels", "max_regions", "max_boundary_edges", "max_vertices",
@@ -68,6 +69,8 @@ class VectorizationConfig:
             raise ValueError("artifact_min_boundary_adjacency must be in 0..1")
         if self.artifact_near_larger_region_mm < 0:
             raise ValueError("artifact distance cannot be negative")
+        if type(self.compact_collinear) is not bool or (self.compact_collinear and self.simplify_tolerance_px):
+            raise ValueError('exact compaction requires zero simplification tolerance')
         if not isinstance(self.repair_invalid_geometry, bool):
             raise ValueError("repair_invalid_geometry must be boolean")
         for name in ("target_width_mm", "target_height_mm"):

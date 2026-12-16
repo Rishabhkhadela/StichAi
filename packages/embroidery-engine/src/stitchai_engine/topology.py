@@ -5,6 +5,8 @@ from hashlib import sha256
 
 import numpy as np
 from PIL import Image
+
+from .compact import MAX_COMPONENTS
 from .segmentation import _label_runs, rgb_to_lab
 
 
@@ -30,12 +32,12 @@ def restore_ink(pre, meta):
     core = solid & (rgb == ref).all(axis=2)
     groups = _label_runs(active, 8, 8192)
     if len(groups) > 64 or any(
-        not any(core[y, l:r].any() for y, l, r in runs) for runs in groups.values()
+        not any(core[y, lo:hi].any() for y, lo, hi in runs) for runs in groups.values()
     ):
         return
     alternatives = solid & ~core
     patches = _label_runs(alternatives, 8, 8192)
-    if any(sum(r - l for y, l, r in runs) > 32 for runs in patches.values()):
+    if any(sum(hi - lo for y, lo, hi in runs) > 32 for runs in patches.values()):
         return
     changed = active & (rgb != ref).any(axis=2)
     err = (
@@ -63,8 +65,9 @@ def restore_ink(pre, meta):
 
 def adjacency(seg):
     w, h = seg.statistics.image_width, seg.statistics.image_height
-    if w * h > 2_000_000 or seg.statistics.region_count > 64:
+    if w * h > 2_000_000 or seg.statistics.region_count > MAX_COMPONENTS:
         return dict(measured=False, reason="diagnostic budget")
+    radix = seg.statistics.region_count + 1
     labels = np.zeros((h, w), dtype=np.int16)
     nodes = []
     for m in seg.color_masks:
@@ -85,7 +88,7 @@ def adjacency(seg):
     edges = {}
     for a, b in ((labels[1:], labels[:-1]), (labels[:, 1:], labels[:, :-1])):
         diff = (a != b) & (a > 0) & (b > 0)
-        pairs = np.minimum(a[diff], b[diff]) * 65 + np.maximum(a[diff], b[diff])
+        pairs = np.minimum(a[diff], b[diff]) * radix + np.maximum(a[diff], b[diff])
         keys, counts = np.unique(pairs, return_counts=True)
         for k, c in zip(keys, counts):
             edges[int(k)] = edges.get(int(k), 0) + int(c)
@@ -93,7 +96,7 @@ def adjacency(seg):
         measured=True,
         nodes=nodes,
         shared_edges=[
-            (nodes[k // 65 - 1]["source"], nodes[k % 65 - 1]["source"], edges[k])
+            (nodes[k // radix - 1]["source"], nodes[k % radix - 1]["source"], edges[k])
             for k in sorted(edges)
         ],
         label_sha256=sha256(labels.astype("<i2").tobytes()).hexdigest(),

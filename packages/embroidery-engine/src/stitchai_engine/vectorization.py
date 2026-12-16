@@ -299,6 +299,14 @@ def vectorize_segmentation(segmentation: SegmentationResult,
         simplification_iou = 1.0
         area_deviation = 0.0
         boundary_deviation = repair_boundary_deviation
+        if config.compact_collinear:
+            # Raw contours and edge charges stay intact. Only remove redundant
+            # stations when both polygon sets and their boundaries coincide.
+            candidate = simplify(raw_geometry, 0, preserve_topology=True)
+            if (candidate.is_valid and candidate.equals(raw_geometry)
+                    and candidate.boundary.equals(raw_geometry.boundary)
+                    and len(polygon_parts(candidate)) == len(polygon_parts(raw_geometry))):
+                output_geometry = candidate
         if config.simplify_tolerance_px > 0:
             candidate_geometry = simplify(
                 raw_geometry, config.simplify_tolerance_px, preserve_topology=True

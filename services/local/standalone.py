@@ -176,6 +176,7 @@ def limits():
     # Do not inherit credentials, storage providers or settings from the SaaS host.
     return Settings.model_validate(
         {k: f.get_default() for k, f in Settings.model_fields.items()}
+        | dict(compact_regions=True)
     )
 
 

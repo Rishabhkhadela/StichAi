@@ -11,6 +11,7 @@ from time import perf_counter
 
 from PIL import Image
 from shapely.geometry import MultiPolygon, Polygon
+from stitchai_engine.compact import compact_pass, local_skeleton
 from stitchai_engine.decomposition import column, cuts, partition, taper
 from stitchai_engine.grid_planning import capability, compile_planned
 from stitchai_engine.image import load_image
@@ -18,7 +19,7 @@ from stitchai_engine.layered import plan, profile
 from stitchai_engine.machine_export import Profile, compile_export
 from stitchai_engine.models import PreprocessConfig
 from stitchai_engine.reliability import features, preprocess, select_satin, simplify
-from stitchai_engine.satin_cli import _raster_skeleton, _source_region
+from stitchai_engine.satin_cli import _source_region
 from stitchai_engine.satin_generation import generate_satin_for_region
 from stitchai_engine.satin_models import SatinStitchConfig
 from stitchai_engine.segmentation import (
@@ -176,19 +177,27 @@ def _process(data, c, s, stage, export):
         max_regions=s.regions,
         max_pixels=s.max_pixels,
     )
+    admitted = s.regions
     try:
         seg = segment_image(pre, segmentation_cfg)
     except SegmentationComplexityError as err:
         if err.warning.code != "region_complexity_exceeded":
             raise
         recovered = restore_ink(pre, transform)
-        if not recovered:
+        if recovered:
+            pre, transform = recovered
+            files["processed.png"] = png(pre.image)
+            files["preprocessing.json"] = canonical(transform)
+            marks["preprocessing"] = digest(files["processed.png"])
+            seg = segment_image(pre, segmentation_cfg)
+        elif s.compact_regions:
+            extra = compact_pass(pre, segmentation_cfg, s.edges)
+            if not extra:
+                raise
+            seg, transform["admission"] = extra
+            admitted = seg.statistics.region_count
+        else:
             raise
-        pre, transform = recovered
-        files["processed.png"] = png(pre.image)
-        files["preprocessing.json"] = canonical(transform)
-        marks["preprocessing"] = digest(files["processed.png"])
-        seg = segment_image(pre, segmentation_cfg)
     if not seg.supported or seg.excluded_mask.any() or not seg.color_masks:
         raise Problem("UNSUPPORTED_GEOMETRY")
     transform["topology"] = adjacency(seg)
@@ -207,7 +216,8 @@ def _process(data, c, s, stage, export):
             target_width_mm=c.width_mm,
             bounds_mode=c.bounds,
             max_pixels=s.max_pixels,
-            max_regions=s.regions,
+            max_regions=admitted,
+            compact_collinear=admitted > s.regions,
             max_boundary_edges=s.edges,
             max_vertices=s.vertices,
         ),
@@ -269,7 +279,7 @@ def _process(data, c, s, stage, export):
             pre.image.width * pre.image.height * len(v.regions) <= 500000
             and source.pixel_count <= 100000
         ):
-            graph, widths, _ = _raster_skeleton(source, v.coordinate_transform)
+            graph, widths = local_skeleton(source, v.coordinate_transform)
         graphs.append((graph, widths))
         f = features(g, graph, widths)
         reference = kind
