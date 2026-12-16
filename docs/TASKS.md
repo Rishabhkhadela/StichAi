@@ -1,6 +1,6 @@
 # Tasks
 
-Updated 2026-12-05.
+Updated 2026-12-16.
 
 ## Phase 1: foundation and preprocessing
 
@@ -168,3 +168,11 @@ Digital gates passed for bounded routing, immutable local region editing, the st
 - [x] Record both owner approvals and preserve both digital rejections without altering safety gates.
 - [ ] Obtain the separate official DPM-Solver++ smoke package and qualify supported genuine conversions.
 - [ ] Exercise genuine reference changes, supported conversion and live generation. Keep independent evaluation frozen.
+
+## Phase 13.2.1 • Digitizing development
+
+- [x] Preserve the be64385 baseline and reproduce both approved failures. See [engine audit](PHASE13_2_1_ENGINE_AUDIT.md).
+- [x] Add budgeted local segmentation, exact compaction, cropped skeleton analysis and orthogonal fill recovery. Preserve protected holes, compulsory trims, overlays and strict decoded checks.
+- [x] Exercise 18 development attempts with 11 supported native and 7 strict outputs, including zero strict outputs for the two owner-approved revisions. Verify Windows worker, 550 Python passes with 31 skips and 61 frontend passes.
+- [ ] Reach the stated conversion targets. Resolve branched satin, narrow features, short intervals, travel and grid failures without losing artwork. Neither botanical job is eligible.
+- [ ] Obtain licensed professional comparison pairs, independent authorization, expert inspection and physical sew-outs. Keep staging blocked. Official GPU smoke remains pending separately.
