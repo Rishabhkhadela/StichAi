@@ -14,6 +14,11 @@ from fastapi.exceptions import RequestValidationError
 from PIL import Image, ImageOps
 from pydantic import BaseModel, ConfigDict, Field
 
+if __package__:
+    from .compat import OffloadedSDXL, precision_kwargs, scheduler_details
+else:
+    from compat import OffloadedSDXL, precision_kwargs, scheduler_details
+
 MODEL = "stabilityai/stable-diffusion-xl-base-1.0"
 REVISION = "462165984030d82259a11f4367a4eed129e94a7b"
 MAX_BYTES = 10 * 1024**2
@@ -56,6 +61,7 @@ def reference_image(encoded):
 
 class SDXL:
     def __init__(self):
+        import diffusers
         import torch
         from diffusers import (
             StableDiffusionXLImg2ImgPipeline,
@@ -72,17 +78,17 @@ class SDXL:
         self.text = StableDiffusionXLPipeline.from_pretrained(
             str(folder),
             variant="fp16",
-            torch_dtype=torch.float16,
+            **precision_kwargs(
+                StableDiffusionXLPipeline.from_pretrained,
+                diffusers.__version__,
+                torch.float16,
+            ),
             use_safetensors=True,
             local_files_only=True,
             add_watermarker=False,
-        ).to("cuda")
-        self.img = StableDiffusionXLImg2ImgPipeline(
-            **self.text.components, add_watermarker=False
         )
-        self.text.set_progress_bar_config(disable=True)
-        self.img.set_progress_bar_config(disable=True)
-        self.resource = torch.cuda.get_device_name()
+        self.pipes = OffloadedSDXL(self.text, StableDiffusionXLImg2ImgPipeline)
+        self.resource = torch.cuda.get_device_name(0)
         self.load = time.monotonic() - start
         self.cold = True
 
@@ -98,7 +104,8 @@ class SDXL:
                 raise InterruptedError
             return kwargs
 
-        pipeline = self.img if image is not None else self.text
+        pipeline = self.pipes.select(image is not None)
+        pipeline.set_progress_bar_config(disable=True)
         settings = dict(num_inference_steps=30, guidance_scale=6.0)
         if image is not None:
             settings["strength"] = q.strength
@@ -115,7 +122,7 @@ class SDXL:
             out = pipeline(
                 prompt=q.prompt,
                 negative_prompt=q.negative or None,
-                generator=torch.Generator(device="cuda").manual_seed(q.seed),
+                generator=torch.Generator(device="cuda:0").manual_seed(q.seed),
                 callback_on_step_end=check,
                 **settings,
                 **options,
@@ -132,6 +139,9 @@ class SDXL:
         settings.update(
             truncated=truncated,
             scheduler=type(pipeline.scheduler).__name__,
+            scheduler_config=scheduler_details(pipeline),
+            model_cpu_offload=True,
+            **self.pipes.settings,
             size=1024,
             padding="white" if image else None,
         )

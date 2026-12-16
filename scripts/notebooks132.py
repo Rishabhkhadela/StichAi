@@ -34,6 +34,8 @@ FILES = {
 
 def notebook(platform):
     source = (ROOT / "notebooks/runtime132.txt").read_text(encoding="utf8")
+    compat = (ROOT / "services/generation/compat.py").read_text(encoding="utf8")
+    source = source.replace("# COMPAT", compat)
     compiler = (ROOT / "services/local/sketch.py").read_text(encoding="utf8")
     compiler = compiler[
         compiler.index("PRESETS =") : compiler.index("class Endpoint")
@@ -61,11 +63,11 @@ def notebook(platform):
         f"""# StitchAI • SDXL smoke and revision lab | {platform.title()}
 Use a fresh private GPU session with internet enabled. No credentials, server or dataset attachment required. Review the [model license](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/blob/main/LICENSE.md) before running the download cell (6.94 GB before cache reuse). Keep the platform's existing CUDA stack.
 
-Run cells in order through the first image. Download the ZIP, SHA-256 file and JSONL before ending the session. Run the optional cells only after a successful smoke. Run All includes those cells. They use the actual smoke image as input. No independent evaluation prompts are included. The ZIP contains all successful images so far. Retain the attempt log even on failure. Do not publish notebook outputs.""",
+Run code cells 1 through 6, then 9. Leave SMOKE selected. The first result is a lotus with DPM-Solver++ and model CPU offload on GPU 0. Cells 7 and 8 are disabled unless explicitly enabled after review. DEVELOPMENT requires a validated smoke checkpoint. INDEPENDENT is locked. To resume set RESUME_ZIP to your original private checkpoint path alongside its .sha256 and .jsonl before cell 1. Save all three files before shutdown. Do not publish notebook outputs.""",
     )
-    for section in source.split("# %% ")[1:]:
+    for number, section in enumerate(source.split("# %% ")[1:], 1):
         heading, code = section.split("\n", 1)
-        add("markdown", "## " + heading)
+        add("markdown", f"## {number}. {heading}")
         add("code", code.strip() + "\n")
     return dict(
         cells=cells,

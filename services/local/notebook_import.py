@@ -38,7 +38,8 @@ class Environment(Strict):
     python: LABEL
     platform: Literal["kaggle", "colab"]
     versions: dict[LABEL, LABEL]
-    load_peak_bytes: BYTES
+    # With hooks installed directly on CPU there may be no CUDA allocations yet.
+    load_peak_bytes: int = Field(ge=0, le=2**44)
     load_s: SECONDS
     download_s: SECONDS
     snapshot_bytes: Literal[6941187536]
@@ -81,6 +82,27 @@ class Manifest(Strict):
     environment: Environment
     batch_s: SECONDS
     items: list[Result] = Field(min_length=1, max_length=6)
+
+
+class MeasuredSettings(Settings):
+    model_cpu_offload: Literal[True]
+    scheduler_config: dict[LABEL, str | bool | int | float | None] = Field(
+        max_length=24
+    )
+
+
+class MeasuredResult(Result):
+    operation: Literal["smoke", "concept", "reference", "refinement", "development"]
+    settings: MeasuredSettings
+    session: str = Field(pattern="^[a-f0-9]{32}$")
+    runtime: Environment
+    reserved_bytes: BYTES
+
+
+class MeasuredManifest(Manifest):
+    schema_version: Literal["stitchai.gpu.2"]
+    mode: Literal["SMOKE", "DEVELOPMENT"]
+    items: list[MeasuredResult] = Field(min_length=1, max_length=6)
 
 
 def check(condition):
@@ -137,9 +159,15 @@ def validate_package(raw):
         check(end == offset)
         body = z.read("manifest.json")
         check(z.read("manifest.sha256") == digest(body).encode())
-        report = Manifest.model_validate(
-            json.loads(body.decode("utf8"), object_pairs_hook=unique_pairs)
+        obj = json.loads(body.decode("utf8"), object_pairs_hook=unique_pairs)
+        check(isinstance(obj, dict))
+        cls = (
+            MeasuredManifest
+            if obj.get("schema_version") == "stitchai.gpu.2"
+            else Manifest
         )
+        report = cls.model_validate(obj)
+        dev = getattr(report, "mode", None) == "DEVELOPMENT"
         env = report.environment
         check(
             set(env.versions)
@@ -157,14 +185,36 @@ def validate_package(raw):
         )
         check(max(env.free_bytes, env.load_peak_bytes) <= env.total_bytes)
         check(len(report.items) + 2 == count)
-        check(report.items[0].operation == "smoke" and report.items[0].seed == 42)
+        if not dev:
+            check(report.items[0].operation == "smoke" and report.items[0].seed == 42)
         check(sum(i.reference_hash is None for i in report.items) <= 4)
         seen = set()
         seeds = set()
         images = []
         for index, item in enumerate(report.items):
             check(item.file == f"image-{index:02d}.png" and item.seed not in seeds)
-            check((item.operation == "smoke") == (index == 0))
+            check((item.operation == "development") == dev)
+            if dev:
+                check(
+                    1000 <= item.seed < 1028
+                    and item.seed == report.items[0].seed + index
+                    and report.items[0].seed % 4 == 0
+                )
+            else:
+                check((item.operation == "smoke") == (index == 0))
+            if isinstance(item, MeasuredResult):
+                config = item.settings.scheduler_config
+                check(
+                    config.get("solver_order") == 2
+                    and config.get("algorithm_type") == "dpmsolver++"
+                )
+                rt = item.runtime
+                check(
+                    set(rt.versions) == set(env.versions)
+                    and max(rt.free_bytes, rt.load_peak_bytes) <= rt.total_bytes
+                )
+                check(item.peak_bytes <= item.reserved_bytes <= rt.total_bytes)
+                check(item.session != report.run or rt == env)
             guided = item.operation in ("reference", "refinement")
             check(
                 guided
@@ -172,7 +222,10 @@ def validate_package(raw):
                 == (item.settings.strength is not None)
             )
             check(not guided or item.reference_hash in seen)
-            check(item.sha256 not in seen and item.peak_bytes <= env.total_bytes)
+            check(
+                item.sha256 not in seen
+                and item.peak_bytes <= getattr(item, "runtime", env).total_bytes
+            )
             data = z.read(item.file)
             check(digest(data) == item.sha256 and data.endswith(b"IEND\xaeB\x60\x82"))
             # Official writer emits only RGB, non-interlaced PNGs without metadata.

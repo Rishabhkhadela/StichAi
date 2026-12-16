@@ -68,6 +68,8 @@ def fixture(tmp_path):
         time=time,
         sha=digest,
         RUN="f" * 32,
+        MODE="SMOKE",
+        restored=None,
         BASE=tmp_path / "test",
         MODEL="stabilityai/stable-diffusion-xl-base-1.0",
         REVISION="462165984030d82259a11f4367a4eed129e94a7b",
@@ -81,7 +83,7 @@ def fixture(tmp_path):
         total_bytes=2,
         python="fixture",
         platform="kaggle",
-        load_peak_bytes=1,
+        load_peak_bytes=0,
         load_s=1,
         download_s=1,
         snapshot_bytes=6941187536,
@@ -111,6 +113,9 @@ def fixture(tmp_path):
         ns["images"][name] = data
         ns["items"].append(
             dict(
+                session=ns["RUN"],
+                runtime=ns["environment"],
+                reserved_bytes=2,
                 file=name,
                 sha256=digest(data),
                 seed=42 + index,
@@ -120,6 +125,11 @@ def fixture(tmp_path):
                 operation="refinement" if ref else "smoke",
                 reference_hash=ref,
                 settings=dict(
+                    model_cpu_offload=True,
+                    scheduler_config={
+                        "solver_order": 2,
+                        "algorithm_type": "dpmsolver++",
+                    },
                     width=768,
                     height=768,
                     steps=25,

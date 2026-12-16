@@ -164,5 +164,7 @@ Digital gates passed for bounded routing, immutable local region editing, the st
 ## Phase 13.2
 
 - [x] Prepare self-contained GPU notebooks, prompt modes and a bounded private ZIP handoff.
-- [ ] Collect and inspect the owner's actual preliminary and official SDXL evidence separately.
-- [ ] Exercise genuine reference changes, approval, conversion and live generation. Keep independent evaluation frozen.
+- [x] Verify the supplied preliminary Euler artifact and prepare unapproved botanical revisions.
+- [x] Record both owner approvals and preserve both digital rejections without altering safety gates.
+- [ ] Obtain the separate official DPM-Solver++ smoke package and qualify supported genuine conversions.
+- [ ] Exercise genuine reference changes, supported conversion and live generation. Keep independent evaluation frozen.

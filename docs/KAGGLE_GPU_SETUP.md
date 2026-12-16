@@ -1,12 +1,29 @@
-# Private Kaggle smoke run
+# Official Phase 13.2 GPU smoke
 
-The owner's preliminary experiment is separate. Keep its original PNG, actual prompt, settings and measurements under the preliminary label. Do not invent missing fields or convert it to an official result by renaming it.
+Use the updated notebooks/stitchai_phase13_2_kaggle.ipynb. Keep the notebook private. Select a Tesla T4 accelerator and enable Internet for uncached files. A dual T4 allocation uses only GPU 0. Keep the existing working Kaggle environment. Release any old pipeline first by restarting the kernel after saving earlier work. There is no need to rerun the botanical experiment.
 
-1. Download notebooks/stitchai_phase13_2_kaggle.ipynb. Import that file into a **private** Kaggle notebook. Enable Internet and select a T4 accelerator. Two T4s are fine. Use a clean kernel after saving any previous results so a second SDXL copy does not occupy GPU 0.
-2. Run the first two code cells. The first checks CUDA with actual FP16 matrix multiplication. The second preserves installed packages and installs only missing libraries with their dependencies. If the existing stack fails an import, inspect the named dependency and restart a clean runtime. Do not replace the platform's PyTorch build automatically.
-3. Review MODEL_LICENSES.md. Run the download cell to fetch the pinned files, up to 6,941,187,536 bytes before cache reuse. Allow extra disk space for the cache. A network or model access failure stops the run. The cell checks sizes and four weight hashes. It never uses a token or loads remote code.
-4. Run the load and compiler cells, then the first milestone cell. The lotus uses GPU 0, FP16, 768 by 768 pixels, 25 steps, guidance 7.0, DPM-Solver++ order 2 and seed 42. Review the first PNG. Stop on failure. Keep the attempt JSONL even if no ZIP was written. Run All also starts the optional cells after successful smoke.
-5. From /kaggle/working download the three matching stitchai-<run> files ending in .zip, .sha256 and .jsonl. The ZIP already contains the PNG. Save a copy before the optional cells. Kaggle file links are also displayed by the final cell.
-6. Optionally run the two serial alternatives, then the image guidance and refinement cell. Each success updates the cumulative ZIP for this run, retaining previous PNGs. The final download cell lists current files. To repeat with a fresh run ID start a new kernel. Never publish the notebook or results.
+## First run
 
-Return the ZIP, sidecar checksum and JSONL privately. The preliminary and official runs are engineering trials. No development or independent dataset is attached or executed. See GENERATION_RESULT_IMPORT.md for review in Studio.
+Count code cells using the numbered headings. Change nothing. MODE stays SMOKE, RESUME_ZIP stays empty and both optional switches remain False.
+
+1. Run 1 and 2 for GPU 0 FP16 verification and dependency reporting. Only missing libraries trigger installation. No PyTorch replacement.
+2. Run 3 after reviewing MODEL_LICENSES.md. Hugging Face snapshot download reuses its cache and checks the pinned sizes and four FP16 weight hashes. The selected files total 6,941,187,536 bytes. Allow approximately 10 GB free disk for a fresh cache and temporary files, plus under 16 MiB for each result ZIP. The earlier 7.11 GB observation was a separate download.
+3. Run 4 for CPU load and GPU 0 offload hooks, then 5 to define the compiler, writer and runner. Do not add a CUDA transfer. Run 6 once for the official lotus. The run uses 768 × 768, FP16, 25 steps, guidance 7, seed 42 and DPM-Solver++ order two. Budget roughly 1–5 minutes after download for loading and one image as a planning estimate. Actual DPM latency and quality remain unknown.
+4. **Skip 7 and 8.** Run 9 for file links. In /kaggle/working download the original matching stitchai-<run>.zip, .sha256 and .jsonl. The ZIP includes RGB PNGs, manifest.json and manifest.sha256. Return all three files privately. Do not rename or repack them. The updated local importer supports this version.
+5. Keep DEVELOPMENT and INDEPENDENT closed. No external service or account token is required by the code.
+
+## Recovery and later steps
+
+If only a download fails, repeat 9 or download the three files from the Files pane. If cell 3 fails, fix connectivity or disk space and repeat 3. Keep the JSONL and redacted exception, cell number, package versions and GPU memory report after a failure. Never send credentials. No automatic quality reduction occurs. If the first inference fails without a ZIP, retain that log and start a fresh run after diagnosing the cause.
+
+To continue after a successful checkpoint in a new kernel, place the three original files together in private notebook storage. Set RESUME_ZIP in cell 1 to the full ZIP path. Use the same mode and batch. Run 1–6 and 9. The notebook checks the ZIP, hashes and completion history, skips already saved seeds and writes to a new run ID. It retains earlier images and per-image runtime details. Model files are reused when still cached. A recycled VM may require a new download.
+
+After successful official review only, in the same live kernel run EXTRA_CONCEPTS = True in a separate cell, then 7 for two serial alternatives. Set IMAGE_EDITS = True before 8 for image guidance and refinement using actual saved PNGs. Run 9 after each milestone. Save the earlier trio separately before adding images. Do not reset cell 5 in a running batch.
+
+For later development only, supply the unchanged development.json and official smoke trio. Set MODE to DEVELOPMENT, DEVELOPMENT_FILE to the JSON path, SMOKE_RECEIPT to the official smoke ZIP path and BATCH_START to 0, 4, 8, 12, 16, 20 or 24. Use 1–6 and 9 for one four-image batch. Preserve failure logs. Independent mode raises before any prompts are loaded. No independent file is included.
+
+## Compatibility
+
+Both notebooks prefer VAE component methods and check legacy fallbacks. Optional methods are recorded only if invoked. Explicit loader parameter names take priority. For generic keyword loaders the owner-tested Diffusers 0.42 line uses dtype and the older pinned 0.35.2 environment uses torch_dtype. Hooks attach while weights are on CPU. Shared components switch hooks when changing pipelines. GPU execution still requires a real run. See [Diffusers memory guidance](https://huggingface.co/docs/diffusers/en/optimization/memory).
+
+[AutoencoderKL](https://huggingface.co/docs/diffusers/en/api/models/autoencoderkl) documents force_upcast for SDXL precision. Float32 casts may be intentional. The exact warning path is unverified without the full log. Temporary FP16 CPU placement is a staging step. Keep warnings visible and report device mismatches, black frames, nonfinite outputs or memory errors. No VAE precision override is applied.

@@ -20,6 +20,13 @@ from pathlib import Path
 PLATFORM = "kaggle"
 OUT = Path("/kaggle/working" if PLATFORM == "kaggle" else "/content")
 OUT.mkdir(exist_ok=True)
+MODE = "SMOKE"  # SMOKE, DEVELOPMENT or locked INDEPENDENT
+RESUME_ZIP = ""
+SMOKE_RECEIPT = ""
+DEVELOPMENT_FILE = ""
+BATCH_START = 0
+EXTRA_CONCEPTS = False
+IMAGE_EDITS = False
 RUN = uuid.uuid4().hex
 BASE = OUT / ("stitchai-" + RUN)
 DEVICE = "cuda:0"
@@ -36,10 +43,85 @@ def sha(data):
 
 
 def log(stage, **detail):
-    events.append(dict(stage=stage, timestamp=time.time(), **detail))
+    events.append(dict(stage=stage, timestamp=time.time(), run_id=RUN, **detail))
     with BASE.with_suffix(".jsonl").open("a", encoding="utf8") as f:
         f.write(json.dumps(events[-1], allow_nan=False) + "\n")
 
+
+def checkpoint(filename,mode):
+    """Read only original local notebook output. No file is extracted."""
+    import struct
+    from PIL import Image
+    path=Path(filename)
+    if not 22 <= path.stat().st_size <= 16*1024**2:
+        raise ValueError("Checkpoint size")
+    raw=path.read_bytes()
+    sums=path.with_suffix(".sha256")
+    journal=path.with_suffix(".jsonl")
+    if sums.stat().st_size>256 or sums.read_text().split()!=[sha(raw),path.name]:
+        raise ValueError("Checkpoint SHA-256 mismatch")
+    if journal.stat().st_size>4*1024**2:
+        raise ValueError("Oversized history")
+    history=journal.read_bytes()
+    if not history.endswith(b"\n"):
+        raise ValueError("Incomplete history")
+    marker,disk,origin,a,b,size,offset,comment=struct.unpack("<4s4H2IH",raw[-22:])
+    if marker!=b"PK\x05\x06" or disk or origin or comment or not 3<=a==b<=8 or size>4096 or offset+size!=len(raw)-22:
+        raise ValueError("Checkpoint directory")
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        expected=["manifest.json","manifest.sha256"]+[f"image-{i:02d}.png" for i in range(b-2)]
+        if z.namelist()!=expected or any(i.compress_type!=0 or i.compress_size!=i.file_size or
+                i.file_size>(2097152 if i.filename.endswith(".png") else 65536) for i in z.infolist()):
+            raise ValueError("Unexpected checkpoint contents")
+        body=z.read(expected[0])
+        if z.read(expected[1])!=sha(body).encode():
+            raise ValueError("Manifest checksum")
+        m=json.loads(body)
+        if (m["model"],m["revision"],m["schema_version"],m["mode"],path.stem)!=(MODEL,REVISION,"stitchai.gpu.2",mode,"stitchai-"+m["run"]):
+            raise ValueError("Different run, cohort or model")
+        loaded={}
+        hashes=set()
+        completed={(e["file"],e["sha256"],e["seed"]) for line in history.splitlines()
+                   if (e:=json.loads(line))["stage"]=="completed"}
+        for row,name in zip(m["items"],expected[2:],strict=True):
+            img=z.read(name)
+            key=sha(img)
+            cfg=row["settings"]
+            if (row["file"]!=name or key!=row["sha256"] or key in hashes or
+                (name,key,row["seed"]) not in completed or
+                (row["reference_hash"] is not None and row["reference_hash"] not in hashes) or
+                (cfg["steps"],cfg["guidance"],cfg["scheduler"],cfg["scheduler_config"].get("solver_order"),cfg["scheduler_config"].get("algorithm_type"))!=(25,7.0,"DPMSolverMultistepScheduler",2,"dpmsolver++")):
+                raise ValueError("Checkpoint provenance mismatch")
+            with Image.open(io.BytesIO(img),formats=["PNG"]) as im:
+                if im.size!=(768,768) or im.mode!="RGB":
+                    raise ValueError("Invalid PNG")
+                im.verify()
+            loaded[name]=img
+            hashes.add(key)
+        if mode=="SMOKE" and (m["items"][0]["operation"]!="smoke" or m["items"][0]["seed"]!=42):
+            raise ValueError("Smoke result absent")
+        return m["items"],loaded,history
+
+
+def select_batch(mode,source,start,receipt):
+    if mode=="SMOKE":
+        return []
+    if mode!="DEVELOPMENT":
+        raise ValueError("INDEPENDENT is locked. No prompts will be loaded.")
+    checkpoint(receipt,"SMOKE")
+    raw=Path(source).read_bytes()
+    if sha(raw)!="18cbfcd9e5cedc9407de1595e9bdb641954285df877fccd208874221ca2bba22" or start not in range(0,28,4):
+        raise ValueError("Use the unchanged development file and a valid batch offset")
+    return json.loads(raw)[start:start+4]
+
+
+batch=select_batch(MODE,DEVELOPMENT_FILE,BATCH_START,SMOKE_RECEIPT)
+restored=checkpoint(RESUME_ZIP,MODE) if RESUME_ZIP else None
+if restored:
+    if MODE=="DEVELOPMENT" and any(row["seed"] not in range(1000+BATCH_START,1004+BATCH_START) for row in restored[0]):
+        raise ValueError("Select the same development batch")
+    BASE.with_suffix(".jsonl").write_bytes(restored[2])
+    log("resume",parent_zip_sha256=sha(Path(RESUME_ZIP).read_bytes()))
 
 def check_gpu(torch):
     if not torch.cuda.is_available():
@@ -120,45 +202,47 @@ folder,download_s=download()
 log("snapshot",seconds=download_s,bytes_on_disk=sum(FILES.values()),model=MODEL,revision=REVISION)
 print("Snapshot verified, including cached files",sum(FILES.values()),download_s)
 
-# %% Load once on GPU 0. Share components between text and image pipelines
+# %% Load FP16 on CPU and attach GPU 0 model offload hooks
+# COMPAT
 def load_model():
     start=time.perf_counter()
     torch.cuda.reset_peak_memory_stats()
-    text_pipe=StableDiffusionXLPipeline.from_pretrained(str(folder),torch_dtype=torch.float16,
+    text_pipe=StableDiffusionXLPipeline.from_pretrained(str(folder),**precision_kwargs(StableDiffusionXLPipeline.from_pretrained,environment["versions"]["diffusers"],torch.float16),
         variant="fp16",use_safetensors=True,local_files_only=True,add_watermarker=False)
     text_pipe.scheduler=DPMSolverMultistepScheduler.from_config(text_pipe.scheduler.config,
         algorithm_type="dpmsolver++",solver_order=2)
-    text_pipe.to(DEVICE)
-    text_pipe.enable_vae_slicing()
-    text_pipe.enable_vae_tiling()
-    edit_pipe=StableDiffusionXLImg2ImgPipeline(**text_pipe.components,add_watermarker=False)
+    pipes=OffloadedSDXL(text_pipe,StableDiffusionXLImg2ImgPipeline)
+    gc.collect()
+    torch.cuda.empty_cache()
     torch.cuda.synchronize()
-    return text_pipe,edit_pipe,time.perf_counter()-start
+    return pipes,time.perf_counter()-start
 
 
 try:
-    text_pipe,edit_pipe,load_s=load_model()
+    pipes,load_s=load_model()
 except Exception as exc:
     log("load_failed",error=type(exc).__name__)
     raise RuntimeError("SDXL load failed. Free GPU 0 or restart with an empty GPU runtime. See the exception below.") from exc
 environment.update(load_peak_bytes=torch.cuda.max_memory_allocated(),
                    load_s=load_s,download_s=download_s,snapshot_bytes=sum(FILES.values()))
-log("loaded",**environment)
+log("loaded",**environment,**pipes.settings,offload=True,free_after_bytes=torch.cuda.mem_get_info(0)[0],
+    allocated_after_bytes=torch.cuda.memory_allocated(),reserved_after_bytes=torch.cuda.memory_reserved())
 print("Loaded in seconds",load_s)
 
 # %% Compile prompts and define the measured runner and portable result writer
 # COMPILER
 BRIEF=dict(preset="Floral design",direction="embroidery")
-items=[]
-images={}
+items,images=restored[:2] if restored else ([],{})
 attempted=set()
 batch_started=time.perf_counter()
+last_saved=0
 
 
 def package():
-    if not items:
+    global last_saved
+    if not items or (len(items)==last_saved and BASE.with_suffix(".zip").exists() and BASE.with_suffix(".sha256").exists()):
         return
-    manifest=dict(schema_version="stitchai.gpu.1",run=RUN,model=MODEL,revision=REVISION,
+    manifest=dict(schema_version="stitchai.gpu.2",mode=MODE,run=RUN,model=MODEL,revision=REVISION,
         environment=environment,batch_s=time.perf_counter()-batch_started,items=items)
     body=json.dumps(manifest,sort_keys=True,allow_nan=False,ensure_ascii=False).encode()
     target=BASE.with_suffix(".zip")
@@ -170,16 +254,23 @@ def package():
             z.writestr(name,data)
     os.replace(tmp,target)
     BASE.with_suffix(".sha256").write_text(sha(target.read_bytes())+"  "+target.name+"\n")
+    last_saved=len(items)
     print(target.name,len(items),"successful images",BASE.with_suffix(".sha256").read_text())
 
 
 def generate(original,seed,operation="concept",source=None,strength=None):
-    if seed in attempted or len(attempted)>=6:
+    for saved in items:
+        if saved["seed"]==seed:
+            if (saved["original"],saved["operation"],saved["expanded"],saved["negative"],saved["reference_hash"],saved["settings"]["strength"])!=(original,operation,expand(BRIEF,original),NEGATIVE,sha(images[source]) if source else None,strength):
+                raise ValueError("Resume inputs changed")
+            print("Reusing",saved["file"])
+            return saved["file"]
+    if seed in attempted or len(attempted)>=6 or len(items)>=6:
         raise ValueError("Use a fresh run for additional attempts.")
     attempted.add(seed)
     prompt=expand(BRIEF,original)
     ref=sha(images[source]) if source else None
-    pipeline=edit_pipe if source else text_pipe
+    pipeline=pipes.select(source is not None)
     options=dict(width=SIZE,height=SIZE)
     if source:
         with Image.open(io.BytesIO(images[source])) as im:
@@ -187,10 +278,10 @@ def generate(original,seed,operation="concept",source=None,strength=None):
     truncated=any(len(tokenizer(value,truncation=False,verbose=False).input_ids)>tokenizer.model_max_length
         for tokenizer in (pipeline.tokenizer,pipeline.tokenizer_2) for value in (prompt,NEGATIVE))
     config=dict(width=SIZE,height=SIZE,steps=STEPS,guidance=GUIDANCE,device=DEVICE,dtype="float16",
-                scheduler=type(pipeline.scheduler).__name__,strength=strength,vae_slicing=True,vae_tiling=True,
+                scheduler=type(pipeline.scheduler).__name__,strength=strength,**pipes.settings,model_cpu_offload=True,scheduler_config=scheduler_details(pipeline),
                 truncated=truncated)
     record=dict(operation=operation,original=original,expanded=prompt,negative=NEGATIVE,
-                seed=seed,settings=config,reference_hash=ref)
+                seed=seed,settings=config,reference_hash=ref,session=RUN,runtime=environment)
     log("submitted",**record)
     torch.cuda.synchronize()
     torch.cuda.reset_peak_memory_stats()
@@ -209,7 +300,7 @@ def generate(original,seed,operation="concept",source=None,strength=None):
             raise ValueError("Duplicate, blank or incorrectly sized result")
         filename=f"image-{len(items):02d}.png"
         record.update(file=filename,sha256=sha(data),duration_s=duration,
-            peak_bytes=torch.cuda.max_memory_allocated(),rss_bytes=psutil.Process().memory_info().rss)
+            reserved_bytes=torch.cuda.max_memory_reserved(),peak_bytes=torch.cuda.max_memory_allocated(),rss_bytes=psutil.Process().memory_info().rss)
         images[filename]=data
         items.append(record)
         log("completed",**record)
@@ -226,16 +317,23 @@ def generate(original,seed,operation="concept",source=None,strength=None):
 
 
 # %% First milestone. Stop here if smoke generation fails
-smoke=generate(SMOKE,42,"smoke")
-print("Review the smoke image and keep the checkpoint ZIP before optional trials.")
+smoke=None
+if MODE=="SMOKE":
+    smoke=generate(SMOKE,42,"smoke")
+    print("Review the smoke image and keep the checkpoint ZIP before optional trials.")
+elif MODE=="DEVELOPMENT":
+    for i,brief in enumerate(batch,BATCH_START):
+        BRIEF=brief
+        generate(brief["description"],1000+i,"development")
+package()
 
 # %% Optional serial alternatives for the same creative brief
-if smoke and items[0]["seed"]==42:
+if EXTRA_CONCEPTS and smoke and items[0]["seed"]==42:
     for next_seed in (43,44):
         generate(SMOKE,next_seed)
 
 # %% Optional image guidance and refinement using actual prior PNG bytes
-if smoke:
+if IMAGE_EDITS and smoke:
     guided=generate("A lotus in the same arrangement with indigo petals and jade leaves on white.",
                     45,"reference",smoke,0.48)
     generate("Keep the indigo lotus and jade leaves, simplify small details and thicken the outlines.",
@@ -244,6 +342,8 @@ if smoke:
 # %% Download private result files and attempt history
 package()
 for path in (BASE.with_suffix(".zip"),BASE.with_suffix(".sha256"),BASE.with_suffix(".jsonl")):
+    if not path.is_file():
+        continue
     print(path)
     if PLATFORM=="colab":
         from google.colab import files

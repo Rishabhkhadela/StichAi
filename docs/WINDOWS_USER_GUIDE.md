@@ -89,3 +89,38 @@ python -I scripts/local.py start --root $root
 ```
 
 See GENERATION_RESULT_IMPORT.md. No GPU, notebook account or hosted credentials are needed to open Studio. Use python -I scripts/local.py stop --root $root from a second shell with the same root. Do not share session files or workspace databases.
+
+## Updated Phase 13.2 trial and migration
+
+Keep the older E drive workspace and private data untouched. Close any running Studio cleanly before making a private backup. Extract the updated local setup into a new directory. Open PowerShell there. Use 64-bit Python 3.12 and Node 22 or 24. These commands create a separate data root and avoid the older installation.
+
+```powershell
+$root = Join-Path $env:LOCALAPPDATA 'StitchAI-132-Updated'
+if (Test-Path -LiteralPath $root) { throw 'Choose a fresh trial folder' }
+python -I scripts/local.py setup --root $root --port 8894
+if ($LASTEXITCODE -ne 0) { throw 'Setup failed' }
+python -I scripts/local.py start --root $root --port 8894
+```
+
+In another PowerShell window in the same extracted folder, with the original ZIP in Downloads, run the following to recreate the botanical review. Keep the exported files private. The output path must be new.
+
+```powershell
+$root = Join-Path $env:LOCALAPPDATA 'StitchAI-132-Updated'
+$archive = Join-Path $HOME 'Downloads\StitchAI-First-Genuine-Sketch.zip'
+$out = Join-Path $root 'botanical-review'
+& "$root\runtime\Scripts\python.exe" -I scripts/review132.py --root $root --archive $archive --out $out
+& "$root\runtime\Scripts\python.exe" -I scripts/measure132.py $out
+```
+
+Open My designs and choose Wildflower review. The script reads the active loopback session locally and creates an unapproved project. Version IDs differ per project. Compare the image hash and dimensions before deciding. The original unmodified preliminary ZIP also works through the existing notebook import button for an original-only review. The legacy exception recognizes only the supplied exact bytes. Official packages have their own schema.
+
+To stop, use `python -I scripts/local.py stop --root $root`. Preserve both installations and migrate by importing verified artwork into new projects. No database replacement, automatic approval transfer or in-place upgrade of the older workspace is implied. The earlier installation's worker status remains unknown.
+
+### Replay the four-color study
+
+Use the same active updated Studio and PowerShell variables from the botanical review. Run the following to prepare the separately reviewed four-color artwork. Recreated versions are unapproved. The earlier authorization applies only to the original studio revisions.
+
+```powershell
+$second = Join-Path $root 'botanical-four-color'
+& "$root\runtime\Scripts\python.exe" -I scripts/review132.py --root $root --archive $archive --out $second --four-color
+```

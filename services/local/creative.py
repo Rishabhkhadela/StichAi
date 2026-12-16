@@ -10,7 +10,7 @@ import threading
 import time
 from collections import Counter
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import uuid4
 
 import numpy as np
@@ -27,9 +27,10 @@ from stitchai_engine.segmentation import (
 )
 
 if __package__:
-    from . import notebook_import, sketch
+    from . import notebook_import, preliminary, sketch
 else:
     import notebook_import
+    import preliminary
     import sketch
 
 
@@ -68,11 +69,29 @@ class Brief(Input):
         return self
 
 
+Byte = Annotated[int, Field(ge=0, le=255)]
+Coord = Annotated[int, Field(ge=0, le=4095)]
+
+
 class Change(Input):
+    minimum_patch: int = Field(0, ge=0, le=512)
     operation: Literal[
-        "rotate", "crop", "scale", "palette", "clean", "outline", "threshold"
+        "rotate",
+        "crop",
+        "scale",
+        "palette",
+        "clean",
+        "outline",
+        "threshold",
+        "separate",
     ]
     value: int = Field(0, ge=0, le=100)
+    swatches: list[Annotated[list[Byte], Field(min_length=3, max_length=3)]] = Field(
+        default_factory=list, max_length=9
+    )
+    selection: list[Annotated[list[Coord], Field(min_length=2, max_length=2)]] = Field(
+        default_factory=list, max_length=96
+    )
 
 
 class Generator(Input):
@@ -283,6 +302,11 @@ def assessment(data, b, limits):
 
 def refine(im, q):
     n = q.value
+    if q.operation == "separate":
+        try:
+            return preliminary.separate(im, q.swatches, q.selection, n, q.minimum_patch)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
     if q.operation in ("threshold", "outline"):
         gray = Image.new("L", im.size, 255)
         gray.paste(im.convert("L"), mask=im.getchannel("A"))
@@ -569,6 +593,10 @@ def install(app, s, limits, upload):
                 if len(buf) + len(part) > notebook_import.LIMIT:
                     raise HTTPException(413, "Result ZIP exceeds 16 MiB.")
                 buf.extend(part)
+            if digest(buf) == preliminary.ARCHIVE:
+                data, meta = preliminary.unpack(bytes(buf))
+                item = await run_in_threadpool(save, s, p, data, meta, limits)
+                return {"ids": [item["id"]], "sha256": preliminary.ARCHIVE}
             return await run_in_threadpool(
                 notebook_import.import_batch, s, p, bytes(buf)
             )
@@ -624,7 +652,15 @@ def install(app, s, limits, upload):
             s,
             p,
             data,
-            dict(kind="edit", original=original["hash"], **q.model_dump()),
+            dict(
+                kind="edit",
+                original=original["hash"],
+                **q.model_dump(
+                    exclude={"swatches", "selection", "minimum_patch"}
+                    if q.operation != "separate"
+                    else set()
+                ),
+            ),
             limits,
             c,
         )

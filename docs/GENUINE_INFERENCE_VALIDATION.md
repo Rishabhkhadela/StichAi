@@ -12,3 +12,5 @@ Local verification from the repository with the test virtual environment install
 ```
 
 The generator reads notebooks/runtime132.txt and the Studio prompt compiler. Tests compile each code cell, exercise the no-GPU error and run the real ZIP writer with clearly labeled transport fixtures. These checks cannot certify actual GPU compatibility.
+
+The owner supplied a successful preliminary Euler run. The official DPM-Solver++ trial remains pending. Use the updated GPU guide and keep the two records separate.

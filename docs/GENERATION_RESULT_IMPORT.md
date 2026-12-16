@@ -16,3 +16,7 @@ In local Studio, save or open a creative brief, select this file under **Bring s
 Studio accepts one to six images from the pinned smoke workflow, including at most four text concepts. Only uncompressed ZIP entries written by the notebook are accepted. Do not unzip and repack. The limit is 16 MiB per ZIP and 2 MiB per 768-square RGB PNG. Names, counts, settings, runtime details, hashes and parent links are checked before one SQLite transaction. The import never extracts files. Unknown or malformed entries fail closed. A later cumulative ZIP also contains earlier images, so import the latest complete ZIP once.
 
 Checksums detect corruption. They cannot establish who ran the model. The label Notebook import identifies the transfer channel, and model metadata is self-reported. Preserve original evidence. A preliminary PNG alone may be uploaded as ordinary artwork but cannot validate live inference.
+
+## Updated notebook
+
+Use the updated Studio package for stitchai.gpu.2. It records mode, each original execution environment, session, CUDA reserved peak and the scheduler configuration. Original version 1 packages remain supported. Official SMOKE and DEVELOPMENT are distinct from the owner-supplied preliminary ZIP.

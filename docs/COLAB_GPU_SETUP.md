@@ -1,7 +1,3 @@
-# Private Colab smoke run
+# Private Colab smoke
 
-Open Colab, upload notebooks/stitchai_phase13_2_colab.ipynb and select a GPU runtime. Use a private, clean session. There is no need to mount a drive or share credentials. Free accelerator allocation is not guaranteed.
-
-Run the first two code cells to validate GPU 0 and imports. Missing packages alone are requested. Review MODEL_LICENSES.md before running the explicit 6.94 GB download cell. Run load, compiler and the seed 42 milestone in order. The model revision and FP16 settings match the Kaggle notebook. Stop if the milestone fails. Keep the JSONL from /content.
-
-After smoke, run the download cell directly to save the first checkpoint or use the Files pane. The optional alternatives and image-to-image cells add to the same ZIP before final download. Run All includes the optional cells. Permit multiple downloads if prompted. Keep all three files together and return them privately before the runtime is recycled. No notebook server, credentials, GPU subscription or independent cohort access is required. The notebook has not been run on Colab here.
+Upload notebooks/stitchai_phase13_2_colab.ipynb into a private GPU runtime. Select a T4 if available. Follow the numbered code cells in KAGGLE_GPU_SETUP.md with the same defaults. Use 1 through 6 and then 9. Skip 7 and 8 and both cohorts. Colab stores the matching ZIP, SHA-256 and JSONL under /content. Allow three browser downloads or use the Files pane. Save all before the runtime expires. For recovery upload the saved trio privately together and set RESUME_ZIP to its /content ZIP path. A new runtime may need to refill the cache. No drive mount, public endpoint or token is required. Colab GPU availability and execution are unverified.
