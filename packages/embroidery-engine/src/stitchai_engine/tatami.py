@@ -6,9 +6,10 @@ import time
 
 from shapely import affinity, get_num_coordinates
 from shapely.geometry import LineString
+
 from .path_geometry import stable_path_id
-from .stitch_models import StitchPoint, StitchCommand, StitchPath, StitchPathStatistics
-from .tatami_models import TatamiFillConfig, TatamiFillResult, RowInterval, FillPath
+from .stitch_models import StitchCommand, StitchPath, StitchPathStatistics, StitchPoint
+from .tatami_models import FillPath, RowInterval, TatamiFillConfig, TatamiFillResult
 
 
 class Limit(ValueError):
@@ -32,6 +33,10 @@ def lines(geometry):
 
 
 def rotate(x, y, angle):
+    if angle == 90:
+        return (-y, x)
+    if angle == -90:
+        return (y, -x)
     t = math.radians(angle)
     return (x * math.cos(t) - y * math.sin(t), x * math.sin(t) + y * math.cos(t))
 
@@ -187,7 +192,7 @@ def route(intervals, polys, angle, cfg, region, color):
     tags = []
     previous = None
     total = 0
-    guards = [p.buffer(1e-9) for p in polys]
+    # A connector is optional. Split the path if exact containment fails.
     for index, s in order:
         if not s.filled:
             continue
@@ -204,7 +209,7 @@ def route(intervals, polys, angle, cfg, region, color):
             leg = LineString((coords[-1], points[0]))
             connector = (
                 cfg.minimum_length - 1e-9 <= leg.length <= cfg.maximum_length + 1e-9
-                and guards[s.component].covers(leg)
+                and polys[s.component].covers(leg)
             )
         if coords and not connector:
             paths.append(make_path(coords, tags, previous.component, region, color))

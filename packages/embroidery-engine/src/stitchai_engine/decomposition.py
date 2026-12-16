@@ -111,7 +111,14 @@ def column(g, region, color, cfg):
         or get_num_coordinates(g) > 512
     ):
         return
+    source = g
     min_x, b, r, t = g.bounds
+    vertical = t - b > r - min_x
+    if vertical:
+        from shapely.affinity import rotate
+
+        g = rotate(g, -90, origin=(0, 0))
+        min_x, b, r, t = g.bounds
     if (
         r - min_x < 3 * (t - b)
         or t - b > cfg.maximum_satin_width_mm
@@ -158,8 +165,18 @@ def column(g, region, color, cfg):
     if any((q - p) / 10 < cfg.minimum_column_width_mm for p, q in ys):
         return
     left, right = [tuple((x / 10, y[k] / 10) for x, y in zip(xs, ys)) for k in [0, 1]]
+    if vertical:
+        left, right = [tuple((-y, x) for x, y in rail) for rail in (left, right)]
+    axis = int(vertical)
     sections = tuple(
-        SatinCrossSection(i, p[0] - left[0][0], p, q, dist(p, q), (0, 1))
+        SatinCrossSection(
+            i,
+            p[axis] - left[0][axis],
+            p,
+            q,
+            dist(p, q),
+            (-1, 0) if vertical else (0, 1),
+        )
         for i, (p, q) in enumerate(zip(left, right))
     )
     corr = RailCorrespondence(
@@ -171,7 +188,8 @@ def column(g, region, color, cfg):
         True,
         False,
     )
-    mid = tuple((x, (y + v) / 2) for (x, y), (_, v) in zip(left, right))
+    mid = tuple(((x + u) / 2, (y + v) / 2) for (x, y), (u, v) in zip(left, right))
+    g = source
     col = SatinColumn(
         stable_satin_id(region, color, left, right),
         region,

@@ -23,3 +23,5 @@ The API’s choose test takes the shorter side of the rotated rectangle. Automat
 |Short intervals|1|3|3|1|5|5|3|3|10|1|5|20|
 
 Of 1074 candidate paths, 3694 positions and 2620 within-path segments, one connector failed exact covers. Region 26, path 18, zero-based leg 8, crossed the boundary by 2.5121479338940403e-15 mm. Its Y change of 0.4 mm connects adjacent horizontal rows. The 1e-9 buffered connector test in tatami.route admitted it. There is no DST grid at this stage. The old tolerance-based validator did not flag it. This is distinct from the 60 short rows. All 36 plans were excluded, so no sequence, tie, jump, trim, machine preview or file can be inferred from these paths.
+
+A second pass counted the entry position on every path. The historical 3694 positions are destinations, so 2620 adjacent destination pairs exclude the first leg on each path. There are 4768 total needle positions including entries and 3694 actual within-path legs. Checking every leg found the same single exception. Subsequent full-path measurements include the entry.

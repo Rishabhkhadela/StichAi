@@ -18,6 +18,7 @@ from stitchai_engine.image import load_image
 from stitchai_engine.layered import plan, profile
 from stitchai_engine.machine_export import Profile, compile_export
 from stitchai_engine.models import PreprocessConfig
+from stitchai_engine.recovery import full_fill
 from stitchai_engine.reliability import features, preprocess, select_satin, simplify
 from stitchai_engine.satin_cli import _source_region
 from stitchai_engine.satin_generation import generate_satin_for_region
@@ -376,7 +377,10 @@ def _process(data, c, s, stage, export):
                 and c.underlays == ["NONE"]
                 and not choice["tip"]
                 and not choice["features"]["branches"]
-                and len(v.regions) == 1
+                and len(v.regions) <= 96
+                and not overrides
+                and r.quality_assessment.classification
+                != "potential_compression_artifact"
             ):
                 # Retain the continuous plan if strict rounding or normal DP works.
                 feasible = False
@@ -515,6 +519,39 @@ def _process(data, c, s, stage, export):
                 choice.update(
                     strategy=kind,
                     reason="Open column declined. Validated complete source fill trial.",
+                )
+        if (
+            c.optimized
+            and c.strategy == "auto"
+            and not overrides
+            and not c.compensation_mm
+            and c.underlays == ["NONE"]
+            and c.tatami_angle == 0
+            and not choice["tip"]
+            and r.quality_assessment.classification != "potential_compression_artifact"
+            and (
+                p["status"] == "unsupported"
+                and kind in ("satin", "unsupported")
+                or (
+                    kind == "tatami"
+                    and p["status"] == "review"
+                    and {issue["message"] for issue in p["issues"]}
+                    == {"unfillable short intervals retained"}
+                )
+            )
+        ):
+            from stitchai_engine.layered import Settings as LayerSettings
+
+            p, study = full_fill(
+                g, p, LayerSettings(**p["profile"]), shapes[:i] + shapes[i + 1 :], plan
+            )
+            choice["complete_fill"] = study
+            if study["chosen"] is not None:
+                kind = "tatami"
+                choice.update(
+                    strategy=kind,
+                    reason="Validated complete area fill at %d degrees after %s declined."
+                    % (study["chosen"], study["strategy"]),
                 )
         cov = p.get("coverage", {}).get("top") or {}
         choice["coverage"] = cov.get(

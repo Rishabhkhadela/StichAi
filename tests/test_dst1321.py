@@ -2,11 +2,19 @@ import math
 
 import pytest
 from PIL import Image
+from shapely.geometry import LineString, Point, box
 from stitchai_api.config import Design, Problem, Settings
 from stitchai_api.pipeline import png, process
 from stitchai_engine.compact import compact_pass
+from stitchai_engine.decomposition import column, partition
 from stitchai_engine.image import load_image
+from stitchai_engine.layered import Settings as Layer
+from stitchai_engine.layered import plan, walk
+from stitchai_engine.recovery import exact_segments, full_fill, shortlist
+from stitchai_engine.satin_models import SatinStitchConfig
 from stitchai_engine.segmentation import SegmentationComplexityError, SegmentationConfig
+from stitchai_engine.tatami import generate_tatami, rotate, route
+from stitchai_engine.tatami_models import RowInterval, TatamiFillConfig
 from stitchai_engine.topology import adjacency
 
 from services.local.standalone import limits
@@ -100,3 +108,104 @@ def test_exact_vector_and_cropped_graph():
                 local_skeleton(r, v.coordinate_transform)
                 == _raster_skeleton(r, v.coordinate_transform)[:2]
             )
+
+
+def test_perpendicular_full_fill_keeps_counter_and_rows():
+    g = box(0, 0, 12, 10).difference(box(3, 3, 7, 6))
+    p = plan(g, "tatami", region="region-a", color="color-b", neighbors=[])
+    trial, study = full_fill(g, p, Layer(), [], plan)
+    assert study["chosen"] == 90 and trial["coverage"]["top"]["area_ratio"] >= 0.95
+    assert exact_segments(g, trial) and trial["profile"]["top_angle"] == 90
+    assert rotate(0.3, 0.5, 90) == (-0.5, 0.3)
+    assert not shortlist(g, "tatami", Layer(top_angle=15))
+    assert not shortlist(g, "tatami", Layer(right=0.1))
+    assert not shortlist(box(0, 0, 0.3, 2), "unsupported", Layer())
+    assert (
+        shortlist(box(0, 0, 140, 12), "tatami", Layer())[0]["error"] == "scanline limit"
+    )
+
+
+def test_near_hole_connector_no_buffer_exception():
+    # Row ends flank a slot. Even a one-ULP intrusion forbids the optional leg.
+    end = math.nextafter(2, math.inf)
+    g = box(0, 0, 6, 6).difference(box(2, 2, 4, 4))
+    intervals = [
+        RowInterval(0, 0, 0, 1.9, 0, end, True),
+        RowInterval(0, 1, 0, 4.1, 0, end, True),
+    ]
+    line = LineString([(end, 1.9), (end, 4.1)])
+    assert not g.covers(line) and g.buffer(1e-9).covers(line)
+    assert len(route(intervals, [g], 0, TatamiFillConfig(), "region-a", "color-a")) == 2
+
+
+def test_vertical_variable_satin_and_hole():
+    g = box(0, 0, 3, 20).union(box(3, 4, 3.2, 18))
+    result = column(g, "region-a", "color-a", SatinStitchConfig())
+    assert result.status == "supported" and result.validation.passed
+    assert g.covers(
+        LineString([p.as_tuple() for p in result.stitch_paths[0].needle_positions])
+    )
+    assert (
+        column(
+            g.difference(box(1, 9, 2, 10)), "region-a", "color-a", SatinStitchConfig()
+        )
+        is None
+    )
+
+
+def test_running_curvature_retry_and_short_failure():
+    ring = Point(0, 0).buffer(1, quad_segs=32).exterior
+    p = walk([ring], Layer(), "region-a", "color-a", "running-top")[0]
+    assert (
+        p.needle_positions[0] == p.needle_positions[-1]
+        and p.statistics.maximum_geometry_deviation_mm <= 0.25
+    )
+    assert all(
+        0.5 <= math.dist(a.as_tuple(), b.as_tuple()) <= 7
+        for a, b in zip(p.needle_positions, p.needle_positions[1:])
+    )
+    with pytest.raises(ValueError):
+        walk(
+            [LineString([(0, 0), (0.1, 0)])],
+            Layer(),
+            "region-a",
+            "color-a",
+            "running-top",
+        )
+
+
+def test_pitch_constraints_and_branched_ownership():
+    g = box(0, 6, 14, 10).union(box(5, 0, 9, 6))
+    assert partition(g, "region-a", "color-a")["verified"]
+    p = plan(
+        g,
+        "tatami",
+        cfg=Layer(fill_pitch=0.5, fill_length=2),
+        region="region-a",
+        color="color-a",
+        neighbors=[],
+    )
+    assert p["status"] == "supported" and exact_segments(g, p)
+    with pytest.raises(ValueError):
+        Layer(fill_pitch=0.1)
+    for c in [Layer(left=0.2, right=0.2), Layer()]:
+        q = plan(
+            g,
+            "tatami",
+            cfg=c,
+            underlays=["EDGE_WALK"],
+            region="region-a",
+            color="color-a",
+            neighbors=[],
+        )
+        assert q["neighbor_check"] == "checked"
+        assert q["status"] != "supported" or not q["issues"]
+
+
+def test_infeasible_sliver_keeps_all_source():
+    g = box(0, 0, 8, 8).union(box(3, 8, 3.2, 13)).difference(box(3, 2, 6, 6))
+    trial = generate_tatami(
+        g, TatamiFillConfig(), source_region_id="region-a", color_id="color-a"
+    )
+    assert trial.status != "supported" and any(not s.filled for s in trial.intervals)
+    assert len({i.index for i in trial.intervals}) > 1

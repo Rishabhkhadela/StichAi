@@ -1,20 +1,21 @@
 """Local foundation layers and directional compensation, in design millimeters."""
 
-from dataclasses import dataclass, asdict, replace
-from collections import Counter
-import math, json
+import math
+from dataclasses import asdict, dataclass, replace
+
 from shapely import affinity, get_num_coordinates
-from shapely.geometry import Polygon, LineString, Point, mapping
+from shapely.geometry import LineString, Polygon, mapping
 from shapely.ops import unary_union
-from .tatami import components, generate_tatami
-from .tatami_validation import coverage_shapes
+
 from .satin_coverage import measure_coverage
-from .tatami_models import TatamiFillConfig
-from .stitch_generation import generate_running_stitches, StitchSourcePath
-from .stitch_models import RunningStitchConfig, StitchPath
-from .satin_models import SatinStitchConfig, stable_satin_id
 from .satin_generation import _result as regenerate_satin
 from .satin_generation import generate_satin_from_explicit_rails
+from .satin_models import SatinStitchConfig, stable_satin_id
+from .stitch_generation import StitchSourcePath, generate_running_stitches
+from .stitch_models import RunningStitchConfig, StitchPath
+from .tatami import components, generate_tatami
+from .tatami_models import TatamiFillConfig
+from .tatami_validation import coverage_shapes
 
 
 @dataclass(frozen=True)
@@ -43,6 +44,8 @@ class Settings:
     center_walk_width: float = 5.0
     tatami_min_area: float = 25.0
     coverage: float = 0.95
+    fill_pitch: float = 0.4
+    fill_length: float = 3.0
 
     def __post_init__(self):
         if (
@@ -57,7 +60,9 @@ class Settings:
             if type(v) not in (int, float) or not math.isfinite(v):
                 raise ValueError("invalid " + k)
         if (
-            not 0 < self.minimum <= self.length <= self.maximum
+            not 0.3 <= self.fill_pitch <= 0.6
+            or not 0.5 <= self.fill_length <= 4
+            or not 0 < self.minimum <= self.length <= self.maximum
             or min(
                 self.spacing,
                 self.zigzag_spacing,
@@ -70,8 +75,8 @@ class Settings:
             or not 0 <= self.coverage <= 1
         ):
             raise ValueError("invalid geometry settings")
-        if type(self.holes) != bool or any(
-            type(v) != int or v < 1
+        if type(self.holes) is not bool or any(
+            type(v) is not int or v < 1
             for v in (
                 self.max_paths,
                 self.max_stitches,
@@ -107,7 +112,7 @@ def walk(lines, cfg, region, color, name):
         StitchSourcePath(tuple(line.coords), line.is_ring, name, region, color)
         for line in lines
     ]
-    if sum(l.length for l in lines) / cfg.maximum > cfg.max_stitches:
+    if sum(line.length for line in lines) / cfg.maximum > cfg.max_stitches:
         raise ValueError("running complexity limit")
     r = generate_running_stitches(
         src,
@@ -121,6 +126,26 @@ def walk(lines, cfg, region, color, name):
             max_vertices=cfg.max_vertices,
         ),
     )
+    # Retry a deviation failure on the same source with denser arc stations.
+    # Corner anchors, length bounds and the independent validator still apply.
+    if not r.validation.passed and any(
+        p.statistics.maximum_geometry_deviation_mm
+        > r.config.path_deviation_tolerance_mm
+        for p in r.paths
+    ):
+        for scale in (0.75, 0.5, 0.375):
+            target = cfg.length * scale
+            if (
+                target < cfg.minimum
+                or sum(line.length for line in lines) / target > cfg.max_stitches
+            ):
+                break
+            trial = generate_running_stitches(
+                src, replace(r.config, target_length_mm=target)
+            )
+            if trial.validation.passed:
+                r = trial
+                break
     if not r.validation.passed:
         raise ValueError(str(r.validation.errors))
     return r.paths
@@ -216,6 +241,8 @@ def plan(
         if max(cfg.left, cfg.right) > cfg.max_compensation:
             raise ValueError("compensation exceeds maximum")
         tg = TatamiFillConfig(
+            row_spacing=cfg.fill_pitch,
+            target_length=cfg.fill_length,
             angle=cfg.top_angle,
             minimum_coverage=cfg.coverage,
             max_stitches=cfg.max_stitches,
@@ -537,7 +564,7 @@ def plan(
         compensated=mapping(geom),
         insets=insets,
         original_paths=[asdict(p) for p in original_paths],
-        layers=[asdict(l) for l in layers],
+        layers=[asdict(layer) for layer in layers],
         selection=selection,
         strategies=strategies,
         coverage=coverage,
