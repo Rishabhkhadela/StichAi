@@ -1,0 +1,178 @@
+[
+  {
+    "id": "panel",
+    "category": "simple",
+    "family": "large rectangular tatami",
+    "file": "datasets/dst1321/development/panel.png",
+    "sha256": "fb10e72a65e31ad7747a96ec3a18aef0a1c7b6d2b3053d754fd0ec05d539e7f5",
+    "config": {
+      "width_mm": 20,
+      "size": 256
+    }
+  },
+  {
+    "id": "rule",
+    "category": "simple",
+    "family": "running outline",
+    "file": "datasets/dst1321/development/rule.png",
+    "sha256": "5df8d0d562957407cba8620fa723f39a085a45506a17aba9a9707efe81304a0a",
+    "config": {
+      "width_mm": 20,
+      "size": 256
+    }
+  },
+  {
+    "id": "rib",
+    "category": "simple",
+    "family": "narrow satin",
+    "file": "datasets/dst1321/development/rib.png",
+    "sha256": "6bc911eb397d3281f3d80b492ebf39fcd193a9d814b0e831c8eb69b3df572ddc",
+    "config": {
+      "width_mm": 3,
+      "size": 256
+    }
+  },
+  {
+    "id": "disc",
+    "category": "simple",
+    "family": "round geometric fill",
+    "file": "datasets/dst1321/development/disc.png",
+    "sha256": "a5d81e88259d58c8206ad60a0a06e16f4a1aecaf256bf793d5ae4b95e44a1fbe",
+    "config": {
+      "width_mm": 18.4,
+      "size": 256
+    }
+  },
+  {
+    "id": "peak",
+    "category": "simple",
+    "family": "triangle logo",
+    "file": "datasets/dst1321/development/peak.png",
+    "sha256": "b0a9d6cabb3fc5d10e267c645345c2571b384426e48cedcdce691087a290f2f0",
+    "config": {
+      "width_mm": 21,
+      "size": 256
+    }
+  },
+  {
+    "id": "capital",
+    "category": "medium",
+    "family": "branched lettering",
+    "file": "datasets/dst1321/development/capital.png",
+    "sha256": "69706a56d692d4ce21163264cd64cb88c3a0fbe3cfab64d870816210e24b48b0",
+    "config": {
+      "width_mm": 20,
+      "size": 256
+    }
+  },
+  {
+    "id": "counter",
+    "category": "medium",
+    "family": "curved O lettering",
+    "file": "datasets/dst1321/development/counter.png",
+    "sha256": "7d4f81016428b459c51fb071cc56e1689d66fd244150cdc72124877c785fe8b8",
+    "config": {
+      "width_mm": 20,
+      "size": 256
+    }
+  },
+  {
+    "id": "monogram",
+    "category": "medium",
+    "family": "two-thread monogram",
+    "file": "datasets/dst1321/development/monogram.png",
+    "sha256": "eb6d34a7079e67091bb0f22af0e715a58cc7fd93b550d1ac269202b44fc2b47d",
+    "config": {
+      "width_mm": 24,
+      "size": 256
+    }
+  },
+  {
+    "id": "bracket",
+    "category": "medium",
+    "family": "concave logo",
+    "file": "datasets/dst1321/development/bracket.png",
+    "sha256": "24267c5d5cb4d7284213562ef1f69f2a76620318c793d5634d22af86be101167",
+    "config": {
+      "width_mm": 21.2,
+      "size": 256
+    }
+  },
+  {
+    "id": "leaf",
+    "category": "medium",
+    "family": "tapered leaf",
+    "file": "datasets/dst1321/development/leaf.png",
+    "sha256": "6f9fb3f1d124edf85e96fe15f623aab0e718d2ff672573a675f29f66f1dc001f",
+    "config": {
+      "width_mm": 22,
+      "size": 256
+    }
+  },
+  {
+    "id": "ribbon",
+    "category": "medium",
+    "family": "three-color border",
+    "file": "datasets/dst1321/development/ribbon.png",
+    "sha256": "53f03b22fc8e4b5decec222649ab11a97121bc89e75b4ae4e4e9eab69c98ad3c",
+    "config": {
+      "width_mm": 22,
+      "size": 256
+    }
+  },
+  {
+    "id": "vine",
+    "category": "complex",
+    "family": "leaves and vine",
+    "file": "datasets/dst1321/development/vine.png",
+    "sha256": "b3ed440d6886173ab18fbab2c577c8eb962168fe52b8b9bf900f7d9a912005cc",
+    "config": {
+      "width_mm": 28,
+      "size": 256
+    }
+  },
+  {
+    "id": "buta",
+    "category": "complex",
+    "family": "Indian paisley inspired ornament",
+    "file": "datasets/dst1321/development/buta.png",
+    "sha256": "f98efb894f91ea97c08a83f9c7538655e33ba5bdd7043286a18227fb5cfc3b96",
+    "config": {
+      "width_mm": 24,
+      "size": 256
+    }
+  },
+  {
+    "id": "blossom",
+    "category": "complex",
+    "family": "five-petal floral",
+    "file": "datasets/dst1321/development/blossom.png",
+    "sha256": "711bc2dbca939af004a7c340b9641e9a631a1a031270992fcec5005fce8062e7",
+    "config": {
+      "width_mm": 25,
+      "size": 256
+    }
+  },
+  {
+    "id": "fish",
+    "category": "complex",
+    "family": "multicolor animal",
+    "file": "datasets/dst1321/development/fish.png",
+    "sha256": "eb6561616c3ac55f11596948fe2f33e627019fe81be95d0013ca73b3f21022f7",
+    "config": {
+      "width_mm": 26,
+      "size": 256
+    }
+  },
+  {
+    "id": "toran",
+    "category": "complex",
+    "family": "Indian toran inspired decorative border",
+    "file": "datasets/dst1321/development/toran.png",
+    "sha256": "559a126f17da60952435b8476b3772754753960ad543139df1865fa381662d12",
+    "config": {
+      "width_mm": 32,
+      "size": 256
+    }
+  }
+]

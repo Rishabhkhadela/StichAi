@@ -1,0 +1,57 @@
+[
+  {
+    "id": "slant",
+    "category": "simple",
+    "family": "parallelogram",
+    "file": "datasets/dst1321/independent/slant.png",
+    "sha256": "f47de31d8d99944560a3dd194c082270e3b003d0df4867943edd632ae0925217",
+    "config": {
+      "width_mm": 18,
+      "size": 256
+    }
+  },
+  {
+    "id": "elbow",
+    "category": "medium",
+    "family": "lettering",
+    "file": "datasets/dst1321/independent/elbow.png",
+    "sha256": "2710561f237a3a9357bc034d9ba4fe05de460beb034eeb57c44575eb86706c7d",
+    "config": {
+      "width_mm": 23,
+      "size": 256
+    }
+  },
+  {
+    "id": "clasp",
+    "category": "medium",
+    "family": "accessory",
+    "file": "datasets/dst1321/independent/clasp.png",
+    "sha256": "fcd737fa9c3a67dc48eea87c675716dc178cb8aab08d237a532bbc5585fe0c97",
+    "config": {
+      "width_mm": 26,
+      "size": 256
+    }
+  },
+  {
+    "id": "range",
+    "category": "complex",
+    "family": "scenery",
+    "file": "datasets/dst1321/independent/range.png",
+    "sha256": "fa1cb59e4dd50c6b928f08d1b9e6031276b0d01eea9c103cd269a65f0430d6e1",
+    "config": {
+      "width_mm": 24,
+      "size": 256
+    }
+  },
+  {
+    "id": "lantern",
+    "category": "complex",
+    "family": "hanging ornament",
+    "file": "datasets/dst1321/independent/lantern.png",
+    "sha256": "6415c5a8bfa9318d78ef0be4bc1ec7c30d00f256db83f8eb9639be8944938ff4",
+    "config": {
+      "width_mm": 28,
+      "size": 256
+    }
+  }
+]

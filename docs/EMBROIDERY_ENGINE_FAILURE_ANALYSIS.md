@@ -1,0 +1,25 @@
+# Botanical failure analysis
+
+The evidence folder outputs/phase13.2.1 holds approved.json and baseline/{four-color,version6}. Index numbers refer to regions.png and regions.json, which contain exact IDs, color keys, pixel bounds, strategy features, candidate errors and issue lists. forensics.json maps the actual original geometry to short row coordinates and strict segment exceptions. Candidate coordinates are preserved in design.stai. Audit counters are derived from the layers including the entry position, excluding inter-path moves.
+
+|Input and SHA-256|Size mm|Seconds|Process peak bytes|Native / DST|
+|---|---|---:|---:|---|
+|Four-color c69616939ca2e4c2fcb3a5788654ca667b48ce2c1d7b6972571e4f84f7403409|90 × 74.3312|58.79828|150421504|Unsupported diagnostic / rejected|
+|Version 6 6eda24761c286551e6dc35245b339aa35f268de9a5aa80a4082566f8c979f36d|90 × 74.3644|2.19054|81010688|Neither stage reached|
+
+Both emitted zero stitches. For Version 6 segmentation.segment_image raised region_complexity_exceeded inside pipeline._process. The separate non-exporting segmentation counted 69 regions, five inks, 184080 pixels, 388946 bounding-mask cells and 24240 exposed edges. All 69 have the same upstream blocker. No strategy was assigned. Four-color took 1.239 s to segment, 6.480 s to vectorize, 18.189 s in selection, 4.519 s in generation, 0.180 s sequencing and 24.070 s rendering. Individual plan calls are timed separately. The owner’s prior Studio times used a different execution context.
+
+## Four-color trace
+
+The API’s choose test takes the shorter side of the rotated rectangle. Automatic running needs a simple thin, packed, elongated contour between 0.5 and 0.9 mm. Satin requires a simple polygon without holes and width 1 to 6 mm, then a certified column. Ordinary wide fill requires width over 6 mm, area at least 25 mm² and packing at least 40%. The extra partition search was capped at 16 regions and the single-region fill search did not apply.
+
+* 1, 3, 4, 8, 9, 17 and 31 failed with ambiguous branch points. 16, 19, 27, 28, 30 and 32 had narrow sections requiring explicit rail review. No eligible rail pair reached layered.plan. A branch requires proven subdivision or complete fill. Narrow tips cannot be trimmed off for convenience.
+* 2, 5, 6 and 7 have packing fractions 0.253, 0.198, 0.099 and 0.153. Widths are 8.30, 8.37, 49.42 and 18.70 mm. Number 6 has two polygon components. A clipped fill trial must keep every interval on every component. Running around the envelope would change the motif.
+* 10, 25, 29, 33, 34, 35 and 36 measure only 0.19 to 0.38 mm across. None can meet the current outline or column policy. Dividing them further cannot establish the missing width. They remain real source regions even if they look like noise.
+* The table lists every fill rejected by tatami.scan feasibility and propagated through layered.plan. The 0.5 mm minimum is binding. Numbers 14, 23 and 26 include counters.
+
+|Index|11|12|13|14|15|18|20|21|22|23|24|26|
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+|Short intervals|1|3|3|1|5|5|3|3|10|1|5|20|
+
+Of 1074 candidate paths, 3694 positions and 2620 within-path segments, one connector failed exact covers. Region 26, path 18, zero-based leg 8, crossed the boundary by 2.5121479338940403e-15 mm. Its Y change of 0.4 mm connects adjacent horizontal rows. The 1e-9 buffered connector test in tatami.route admitted it. There is no DST grid at this stage. The old tolerance-based validator did not flag it. This is distinct from the 60 short rows. All 36 plans were excluded, so no sequence, tie, jump, trim, machine preview or file can be inferred from these paths.
