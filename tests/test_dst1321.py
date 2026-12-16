@@ -209,3 +209,88 @@ def test_infeasible_sliver_keeps_all_source():
     )
     assert trial.status != "supported" and any(not s.filled for s in trial.intervals)
     assert len({i.index for i in trial.intervals}) > 1
+
+
+def test_guarded_counter_compiles_and_decodes_real_bytes():
+    import json
+    from pathlib import Path
+
+    from shapely.geometry import shape
+    from stitchai_engine.dst_reader import decode
+    from stitchai_engine.stai import parse, verify
+
+    raw = Path("datasets/dst1321/development/counter.png").read_bytes()
+    report, files = process(raw, Design(width_mm=20, size=256), limits())
+    assert (
+        report["machine"] == "EXPORTED"
+        and report["regions"][0]["guarded_grid"]["chosen"]
+    )
+    doc = verify(parse(files["design.stai"]))
+    g = shape(doc["plans"][0]["original"])
+    decoded = decode(files["design.dst"])
+    assert decoded["rows"][-1][0] == "END" and len(g.interiors) == 1
+    for c, s in zip(
+        doc["commands"], json.loads(files["quantization.json"]), strict=True
+    ):
+        i = s["first_record"]
+        assert list(decoded["points"][i + s["record_count"]]) == s["position_units"]
+        if c["op"] == "STITCH":
+            assert g.covers(
+                LineString([(x / 10, y / 10) for x, y in decoded["points"][i : i + 2]])
+            )
+    with pytest.raises(ValueError):
+        decode(files["design.dst"][:-3])
+
+
+def test_required_color_trim_still_rejected():
+    from pathlib import Path
+
+    raw = Path("datasets/dst1321/development/ribbon.png").read_bytes()
+    report, files = process(raw, Design(width_mm=22, size=256), limits())
+    assert (
+        report["quality"] == "SUPPORTED"
+        and "trim" in report["reason"]
+        and "design.dst" not in files
+    )
+
+
+@pytest.mark.parametrize(
+    "file,digest,n,accepted",
+    [
+        (
+            "alternative/four-color.png",
+            "c69616939ca2e4c2fcb3a5788654ca667b48ce2c1d7b6972571e4f84f7403409",
+            36,
+            5,
+        ),
+        (
+            "review-final/candidate.png",
+            "6eda24761c286551e6dc35245b339aa35f268de9a5aa80a4082566f8c979f36d",
+            69,
+            2,
+        ),
+    ],
+)
+def test_approved_botanical_bytes_stay_fail_closed(file, digest, n, accepted):
+    import hashlib
+    import os
+    from pathlib import Path
+
+    from stitchai_engine.stai import parse, verify
+
+    root = Path(os.getenv("STITCH1321_ART", "outputs/phase13.2/preliminary_gpu"))
+    if not (root / file).is_file():
+        pytest.skip("Private owner-approved PNG required")
+    raw = (root / file).read_bytes()
+    assert hashlib.sha256(raw).hexdigest() == digest
+    report, files = process(raw, Design(width_mm=90), limits())
+    doc = verify(parse(files["design.stai"]))
+    assert report["quality"] == "UNSUPPORTED" and report["machine"] == "REJECTED"
+    assert not doc["commands"] and "design.dst" not in files
+    assert len(doc["plans"]) == len(report["regions"]) == n
+    assert sum(p["status"] == "supported" for p in doc["plans"]) == accepted
+    from shapely.geometry import shape
+
+    for p in doc["plans"]:
+        if p["layers"]:
+            assert exact_segments(shape(p["original"]), p)

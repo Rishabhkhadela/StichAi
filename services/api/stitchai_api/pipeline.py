@@ -613,6 +613,20 @@ def _process(data, c, s, stage, export):
             Profile(width=c.hoop_width, height=c.hoop_height, records=s.records),
         )
         choices[0]["row_trial"] = trial
+        if (
+            export
+            and trial.get("after", trial["before"])[0]
+            and not cuts(doc)
+            and trial.get("before", [0])[0]
+        ):
+            from stitchai_engine.row_planning import recover_grid_sequence
+
+            doc, choices[0]["guarded_grid"] = recover_grid_sequence(
+                doc,
+                shapes[0],
+                Profile(width=c.hoop_width, height=c.hoop_height, records=s.records),
+                s.stitches,
+            )
         plans = doc["plans"]
         cov = plans[0]["coverage"]["top"]
         choices[0].update(

@@ -288,7 +288,12 @@ def plan(
             if grid_rows:
                 from .row_planning import fitted_rows
 
-                t = fitted_rows(source, t, lattice=grid_rows == "lattice")
+                t = fitted_rows(
+                    source,
+                    t,
+                    lattice=grid_rows == "lattice",
+                    guarded=grid_rows == "guarded",
+                )
                 if t is None:
                     raise ValueError("No validated inward station plan")
             status = t.status

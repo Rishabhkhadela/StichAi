@@ -4,11 +4,112 @@ import math
 from dataclasses import replace
 
 from shapely.geometry import LineString
-from .tatami import components, make_path, subdivide, feasible, rotate
+
+from .tatami import components, feasible, make_path, rotate, subdivide
 from .tatami_validation import assess
 
 
-def fitted_rows(g, t, *, lattice=False):
+def guarded_span(g, s, angle, cfg):
+    """Keep the same row and interval. Fit both native and rounded full chords."""
+    from .machine_export import grid
+
+    y = grid(s.y) / 10
+    lo = math.ceil(10 * s.lo)
+    hi = math.floor(10 * s.hi)
+    for loss in range(7):
+        for dl in range(max(0, loss - 3), min(3, loss) + 1):
+            a, b = (lo + dl) / 10, (hi - loss + dl) / 10
+            if not feasible(b - a, cfg) or max(a - s.lo, s.hi - b) > cfg.row_spacing:
+                continue
+            if all(
+                g.covers(LineString((rotate(a, v, angle), rotate(b, v, angle))))
+                for v in (s.y, y)
+            ):
+                return a, b
+
+
+def recover_grid_sequence(doc, g, profile, stitch_limit):
+    """Rebuild and replay one cut-free fill when ordinary grid planning failed."""
+    from .decomposition import cuts
+    from .grid_planning import compile_planned
+    from .layered import Settings, plan
+    from .recovery import exact_segments
+    from .stai import make_document
+
+    info = dict(chosen=False)
+    if (
+        doc["status"] != "supported"
+        or len(doc["plans"]) != 1
+        or cuts(doc)
+        or doc["constraints"]
+        or doc["settings"]["trim_before"]
+        or profile.trim != "reject"
+        or not 0 < len(doc["commands"]) <= 3000
+    ):
+        return doc, info
+    p = doc["plans"][0]
+    cfg = Settings(**p["profile"])
+    from shapely.geometry import shape
+
+    if (
+        not g.equals(shape(p["original"]))
+        or p["strategy"] != "tatami"
+        or len(p["layers"]) != 1
+        or cfg.left
+        or cfg.right
+        or cfg.top_angle not in (0, 90)
+    ):
+        return doc, info
+    try:
+        compile_planned(doc, profile)
+        return doc, info
+    except ValueError as err:
+        info["before"] = str(err)
+        if "quantized" not in str(err):
+            return doc, info
+    q = plan(
+        g,
+        "tatami",
+        cfg=cfg,
+        region=p["region"],
+        color=p["color"],
+        neighbors=[],
+        underlays=["NONE"],
+        grid_rows="guarded",
+    )
+    if (
+        q["status"] != "supported"
+        or q["issues"]
+        or q["coverage"]["top"]["area_ratio"] < 0.95
+        or not exact_segments(g, q)
+        or len(q["layers"][-1]["paths"]) > 180
+    ):
+        return doc, dict(
+            info, declined=q["issues"] or "coverage, containment or path budget"
+        )
+    candidate = make_document(
+        doc["name"],
+        [q],
+        doc["settings"],
+        threads=doc["threads"],
+        artwork=doc["artwork"],
+    )
+    if (
+        candidate["status"] != "supported"
+        or cuts(candidate)
+        or not 0 < len(candidate["commands"]) <= min(stitch_limit, 3000)
+    ):
+        return doc, dict(info, declined="sequence, trim or command budget")
+    try:
+        compile_planned(candidate, profile)
+    except ValueError as err:
+        return doc, dict(info, declined=str(err))
+    return candidate, dict(
+        info, chosen=True, coverage=q["coverage"]["top"]["area_ratio"]
+    )
+
+
+def fitted_rows(g, t, *, lattice=False, guarded=False):
     """Preserve all previously validated scan stations. Move only exposed row ends inward."""
     if (
         t.status != "supported"
@@ -29,7 +130,8 @@ def fitted_rows(g, t, *, lattice=False):
         if (
             not s.filled
             or not feasible(high - low, cfg)
-            or not guard.covers(
+            or not guarded
+            and not guard.covers(
                 LineString((rotate(low, y, t.angle), rotate(high, y, t.angle)))
             )
         ):
@@ -38,7 +140,12 @@ def fitted_rows(g, t, *, lattice=False):
         # toward the interior while keeping native station and source containment.
         left = max(s.lo, low - 0.048)
         right = min(s.hi, high + 0.048)
-        if lattice:
+        if guarded:
+            pair = guarded_span(g, s, t.angle, cfg)
+            if pair is None:
+                return
+            left, right = pair
+        elif lattice:
             # Tight endpoint candidate. Keep every station and its original
             # interval identity. Never collapse a short span or cross a hole.
             left, right = low, high
@@ -88,7 +195,7 @@ def fitted_rows(g, t, *, lattice=False):
 
 def alternative(doc, g, profile):
     from .grid_planning import compile_planned
-    from .layered import plan, Settings
+    from .layered import Settings, plan
     from .stai import make_document
 
     def rank(d):
@@ -160,10 +267,10 @@ def split_banks(paths, region, color):
 
 def retry_route(doc, shapes, profile, stitch_limit, *, lattice=False):
     """Keep any eligible legacy stream. Retry only cut-bearing auto fills."""
-    from .grid_planning import constrained, compile_planned
+    from .decomposition import cuts
+    from .grid_planning import compile_planned, constrained
     from .layered import Settings, plan
     from .stai import make_document
-    from .decomposition import cuts
 
     old = doc["plans"]
     report = dict(chosen=False, before=len(cuts(doc)))
@@ -274,10 +381,10 @@ def split_wide(paths, region, color):
 
 def replan_fill(doc, g, profile, study, *, fallback=False):
     """Bounded alternate for one automatic unlayered source with unresolved cuts."""
+    from .decomposition import cuts
     from .grid_planning import compile_planned, constrained
     from .layered import Settings, plan
     from .stai import make_document
-    from .decomposition import cuts
 
     p = doc["plans"][0]
     count = len(cuts(doc))

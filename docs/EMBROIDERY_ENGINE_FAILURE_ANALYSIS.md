@@ -25,3 +25,14 @@ The API’s choose test takes the shorter side of the rotated rectangle. Automat
 Of 1074 candidate paths, 3694 positions and 2620 within-path segments, one connector failed exact covers. Region 26, path 18, zero-based leg 8, crossed the boundary by 2.5121479338940403e-15 mm. Its Y change of 0.4 mm connects adjacent horizontal rows. The 1e-9 buffered connector test in tatami.route admitted it. There is no DST grid at this stage. The old tolerance-based validator did not flag it. This is distinct from the 60 short rows. All 36 plans were excluded, so no sequence, tie, jump, trim, machine preview or file can be inferred from these paths.
 
 A second pass counted the entry position on every path. The historical 3694 positions are destinations, so 2620 adjacent destination pairs exclude the first leg on each path. There are 4768 total needle positions including entries and 3694 actual within-path legs. Checking every leg found the same single exception. Subsequent full-path measurements include the entry.
+
+## After bounded recovery
+
+|Revision|Seconds|Peak bytes|Supported regions|Review|Unsupported|Whole design|
+|---|---:|---:|---:|---:|---:|---|
+|Four-color|24.74357|148279296|5|7|24|No commands or DST|
+|Version 6|34.88173|157237248|2|14|53|No commands or DST|
+
+Four-color 11, 12, 13, 15 and 18 passed whole-source fill at 90 degrees. The remaining seven still contain short intervals. No other column or tiny-region policy was waived. The first affected connector in 26 now ends a path. All 3585 full provisional legs on 977 paths pass unbuffered source containment. Version 6 regions 26 and 27 passed at 90 degrees, including a declined satin converted to a validated whole fill. The other 34 column attempts lacked valid rails, 18 had no suitable strategy, 14 fills had short intervals and the one running attempt contained four short movements. All 3370 legs on 1112 retained candidate paths pass exact containment. These are local checks, never an authorization to sew partial geometry.
+
+See improved/{four-color,version6}/regions.json for the complete candidate and rejected alternative record, forensics.json for the historical adjacent-destination test and candidate-measures.json for entry-inclusive results. Combined and per-layer PNGs are diagnostic. Outlines alone mean no candidate for that layer. The simulator has no playable final sequence. No additional simplification was made. The next problem is certified subdivision of tapered branching shapes while preserving every shared junction, followed by the subminimum details that cannot be sewn at this scale under current rules.
