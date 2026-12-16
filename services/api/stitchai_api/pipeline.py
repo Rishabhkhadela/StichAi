@@ -201,6 +201,13 @@ def _process(data, c, s, stage, export):
             raise
     if not seg.supported or seg.excluded_mask.any() or not seg.color_masks:
         raise Problem("UNSUPPORTED_GEOMETRY")
+    # A reconstructed or merged pigment is not evidence of intended thread
+    # ownership. Keep the existing decision path for these reviewed cases.
+    exact_source = (
+        transform.get("changed_pixels") == 0
+        and seg.statistics.algorithm == "exact"
+        and seg.statistics.source_unique_color_count == seg.statistics.color_count
+    )
     transform["topology"] = adjacency(seg)
     files["preprocessing.json"] = canonical(transform)
     colors = {m.candidate.color_id: m.candidate.rgb for m in seg.color_masks}
@@ -377,7 +384,7 @@ def _process(data, c, s, stage, export):
                 and c.underlays == ["NONE"]
                 and not choice["tip"]
                 and not choice["features"]["branches"]
-                and len(v.regions) <= 96
+                and (len(v.regions) == 1 or exact_source and len(v.regions) <= 96)
                 and not overrides
                 and r.quality_assessment.classification
                 != "potential_compression_artifact"
@@ -527,6 +534,7 @@ def _process(data, c, s, stage, export):
             and not c.compensation_mm
             and c.underlays == ["NONE"]
             and c.tatami_angle == 0
+            and exact_source
             and not choice["tip"]
             and r.quality_assessment.classification != "potential_compression_artifact"
             and (
@@ -615,6 +623,7 @@ def _process(data, c, s, stage, export):
         choices[0]["row_trial"] = trial
         if (
             export
+            and exact_source
             and trial.get("after", trial["before"])[0]
             and not cuts(doc)
             and trial.get("before", [0])[0]
