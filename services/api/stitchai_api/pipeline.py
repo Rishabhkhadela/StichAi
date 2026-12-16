@@ -820,6 +820,12 @@ def _process(data, c, s, stage, export, recovery):
             choices,
             Profile(width=c.hoop_width, height=c.hoop_height, records=s.records),
             s.stitches,
+            SatinStitchConfig(
+                maximum_satin_width_mm=c.satin_max_mm,
+                same_rail_spacing_mm=c.satin_spacing,
+                alternating_progression_mm=c.satin_spacing / 2,
+                max_stitches=s.stitches,
+            ),
         )
         plans = doc["plans"]
     tick("validating_geometry", canonical(doc["commands"]))

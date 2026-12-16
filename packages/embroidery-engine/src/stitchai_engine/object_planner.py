@@ -95,7 +95,7 @@ def assess_trial(g, q):
     )
 
 
-def recover(doc, shapes, choices, profile, limit):
+def recover(doc, shapes, choices, profile, limit, satin_config):
     if doc["constraints"] or doc["settings"]["trim_before"] or len(shapes) > 96:
         return doc
     single = len(shapes) == 1
@@ -149,7 +149,73 @@ def recover(doc, shapes, choices, profile, limit):
             len(path["commands"]) for layer in p["layers"] for path in layer["paths"]
         )
         best = None
-        for _, phase, entry in origins(g, p, cfg, record, budget):
+        if (
+            p["strategy"] in ("satin", "unsupported")
+            and g.geom_type == "Polygon"
+            and get_num_coordinates(g) <= 512
+            and budget[0] >= 2
+        ):
+            from .branches import rails, sections
+
+            for axis in (0, 1):
+                budget[0] -= 1
+                option = dict(axis=axis, method="branch")
+                record["trials"].append(option)
+                try:
+                    cells = sections(g, axis)
+                except ValueError as error:
+                    option["declined"] = str(error)
+                    continue
+                option["objects"] = len(cells)
+                if len(cells) == 1:
+                    col = rails(
+                        g, cells[0][1], axis, satin_config, p["region"], p["color"]
+                    )
+                    if not col:
+                        option["declined"] = "Unstable or subminimum rail pairing"
+                        continue
+                    mode = "satin"
+                else:
+                    mode = "mixed"
+                    col = satin_config
+                trial = plan(
+                    g,
+                    mode,
+                    cfg=cfg,
+                    region=p["region"],
+                    color=p["color"],
+                    neighbors=shapes[:i] + shapes[i + 1 :],
+                    underlays=["NONE"],
+                    satin=col,
+                    branch_axis=axis,
+                )
+                if (
+                    trial["status"] != "supported"
+                    or trial["issues"]
+                    or not exact_segments(g, trial)
+                ):
+                    option["declined"] = trial["issues"] or "invalid path"
+                    continue
+                cov = trial["coverage"]["top"]
+                option["coverage"] = cov.get(
+                    "area_ratio", cov.get("geometric_area_coverage_ratio")
+                )
+                count = sum(
+                    len(path["commands"]) for path in trial["layers"][-1]["paths"]
+                )
+                if option["coverage"] < 0.95 or total - old_count + count > limit:
+                    continue
+                if single:
+                    try:
+                        option["decoded_coverage"], option["decoded_travel"] = (
+                            compiled_score(build(doc, [trial]), profile, g)
+                        )
+                    except ValueError as error:
+                        option["declined"] = str(error)
+                        continue
+                best = (1 - option["coverage"], trial, count, option)
+                break
+        for _, phase, entry in [] if best else origins(g, p, cfg, record, budget):
             q = plan(
                 g,
                 "tatami",
@@ -205,15 +271,23 @@ def recover(doc, shapes, choices, profile, limit):
         ch = choices[i]
         ch["recovery"]["selected"] = entry
         cov = plans[i]["coverage"]["top"]
+        strategy = plans[i]["strategy"]
+        reason = (
+            "Verified cross-section ownership and rail coverage."
+            if "axis" in entry
+            else "Complete grid-aligned fill at %d degrees, origin %d tenths. All intervals preserved."
+            % (entry["angle"], entry["phase"])
+        )
         ch.update(
-            strategy="tatami",
+            strategy=strategy,
             status="supported",
             issues=[],
-            coverage=cov["area_ratio"],
-            residual=cov["uncovered_area_mm2"],
-            reason="Complete grid-aligned fill at %d degrees, origin %d tenths. All intervals preserved."
-            % (entry["angle"], entry["phase"]),
+            coverage=entry["coverage"],
+            residual=cov.get(
+                "uncovered_area_mm2", cov.get("uncovered_polygon_area_mm2")
+            ),
+            reason=reason,
         )
         if ch["partition"]:
-            ch["partition"]["production_strategy"] = "tatami"
+            ch["partition"]["production_strategy"] = strategy
     return candidate

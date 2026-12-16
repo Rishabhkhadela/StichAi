@@ -65,3 +65,60 @@ def test_grid_checks_every_interval_including_hole():
         stations(-1, 1, 4, cfg)
     with pytest.raises(ValueError):
         stations(-1, 1, 2, TatamiFillConfig(angle=35))
+
+
+def test_cross_sections_branch_and_ownership_replay():
+    from stitchai_engine.branches import sections
+    from stitchai_engine.layered import plan
+    from stitchai_engine.satin_models import SatinStitchConfig
+    from stitchai_engine.sequencing import SequencingConfig, read_inputs
+    from stitchai_engine.stai import make_document
+
+    g = box(0, 0, 12, 4).union(box(0, 4, 2, 18)).union(box(10, 4, 12, 18))
+    assert len(sections(g, 1)) == 3
+    q = plan(
+        g,
+        "mixed",
+        satin=SatinStitchConfig(),
+        branch_axis=1,
+        neighbors=[],
+        underlays=["NONE"],
+    )
+    assert q["status"] == "supported", q["issues"]
+    assert {o["strategy"] for o in q["coverage"]["top"]["ownership"]} == {
+        "satin",
+        "tatami",
+    }
+    d = make_document("junction", [q], settings=dict(search="contour-3", routed=True))
+    assert d["status"] == "supported" and d["commands"]
+    q["coverage"]["top"]["ownership"][0]["paths"] = []
+    with pytest.raises(ValueError):
+        read_inputs([q], SequencingConfig(search="contour-3"), {})
+
+
+def test_sections_preserve_counter_and_asymmetric_rails():
+    from shapely import union_all
+    from stitchai_engine.branches import rails, sections
+    from stitchai_engine.satin_models import SatinStitchConfig
+
+    g = box(0, 0, 22, 18).difference(box(5, 5, 16, 14))
+    cells = sections(g, 0)
+    assert len(cells) == 4 and union_all([p for p, _ in cells]).equals(g)
+    col = box(0, 0, 20, 3).union(box(4, 3, 16, 3.2))
+    result = rails(
+        col, sections(col, 0)[0][1], 0, SatinStitchConfig(), "region-test", "color-test"
+    )
+    assert result.status == "supported"
+    assert result.coverage_assessments[0].geometric_area_coverage_ratio >= 0.95
+    tiny = box(0, 0, 20, 0.5)
+    assert (
+        rails(
+            tiny,
+            sections(tiny, 0)[0][1],
+            0,
+            SatinStitchConfig(),
+            "region-test",
+            "color-test",
+        )
+        is None
+    )

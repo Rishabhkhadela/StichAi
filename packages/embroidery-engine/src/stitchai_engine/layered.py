@@ -204,6 +204,7 @@ def plan(
     junction=False,
     grid_rows=False,
     station_phase=None,
+    branch_axis=None,
 ):
     from .layered_validation import validate
 
@@ -282,9 +283,16 @@ def plan(
                 )
             from .mixed import mixed_paths
 
-            original_paths, footprint, coverage["original"] = mixed_paths(
-                source, region, color, tg, satin
-            )
+            if branch_axis is None:
+                original_paths, footprint, coverage["original"] = mixed_paths(
+                    source, region, color, tg, satin
+                )
+            else:
+                from .branches import branch_paths
+
+                original_paths, footprint, coverage["original"] = branch_paths(
+                    source, region, color, tg, satin, branch_axis
+                )
         elif strategy == "satin":
             if satin is None or satin.status != "supported" or len(satin.columns) != 1:
                 raise ValueError("validated single satin column required")

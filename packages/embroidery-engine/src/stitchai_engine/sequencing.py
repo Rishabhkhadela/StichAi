@@ -200,6 +200,10 @@ def read_inputs(plans, cfg, constraints):
 
                 prepare(guard)
             current = []
+            cells={}
+            if layer["strategy"].lower()=="mixed" and "partition_axis" in plan["coverage"]["top"]:
+                from .branches import validate_cells
+                cells=validate_cells(original,plan["coverage"]["top"],layer["paths"])
             visibility = {}
             for p in layer["paths"]:
                 key = p["path_id"]
@@ -233,6 +237,7 @@ def read_inputs(plans, cfg, constraints):
                         or owners[0]["parent"] != region
                         or owners[0]["color"] != color
                         or owners[0]["strategy"] != strategy
+                        or (cells and not cells[key].covers(LineString(pts)))
                         or not box(*owners[0]["bounds"])
                         .buffer(1e-8)
                         .covers(LineString(pts))
@@ -266,7 +271,10 @@ def read_inputs(plans, cfg, constraints):
                     "contour-4",
                     "contour-5",
                 ):
-                    n.guard = guard.intersection(box(*owners[0]["bounds"]).buffer(1e-8))
+                    if cells:
+                        n.guard = cells[key].intersection(comp)
+                    else:
+                        n.guard = guard.intersection(box(*owners[0]["bounds"]).buffer(1e-8))
                 n.density_limit = profile.get("density_limit", 16)
                 n.rotatable = (
                     strategy == "running"
