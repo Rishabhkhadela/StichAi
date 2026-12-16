@@ -47,7 +47,7 @@ def feasible(length, cfg):
     )
 
 
-def scan(polys, angle, cfg):
+def scan(polys, angle, cfg, *, phase=None):
     intervals = []
     rows = 0
     movements = 0
@@ -57,12 +57,18 @@ def scan(polys, angle, cfg):
         if (Y - y) / cfg.row_spacing > cfg.max_rows - rows + 1e-9:
             raise Limit("scanline limit")
         n = max(1, math.ceil((Y - y) / cfg.row_spacing - 1e-10))
+        first = (y + Y - (n - 1) * cfg.row_spacing) / 2
+        if phase is not None:
+            from .lanes import stations
+
+            first, n = stations(y, Y, phase, cfg)
         if rows + n > cfg.max_rows:
             raise Limit("scanline limit")
         rows += n
-        first = (y + Y - (n - 1) * cfg.row_spacing) / 2
         for row in range(n):
             level = first + row * cfg.row_spacing
+            if phase is not None:
+                level = round(level * 10) / 10
             cut = rotated.intersection(LineString(((x - 1, level), (X + 1, level))))
             spans = sorted((s.bounds[0], s.bounds[2]) for s in lines(cut))
             # GEOS may split one continuous interval at a collinear boundary vertex.
@@ -236,6 +242,7 @@ def generate_tatami(
     color_id="color-fill",
     fragmented=False,
     timings=None,
+    phase=None,
 ):
     from .tatami_validation import assess
 
@@ -341,7 +348,7 @@ def generate_tatami(
     best = None
     for angle in [cfg.angle % 180] if cfg.angle is not None else range(0, 180, 15):
         try:
-            spans, metrics = scan(polys, angle, cfg)
+            spans, metrics = scan(polys, angle, cfg, phase=phase)
         except Limit as exc:
             candidates.append(dict(angle=angle, reason=str(exc)))
             continue
@@ -355,15 +362,24 @@ def generate_tatami(
     start = time.perf_counter()
     _, angle, spans = best
     try:
-        paths = route(spans, polys, angle, cfg, source_region_id, color_id)
+        if phase is None:
+            paths = route(spans, polys, angle, cfg, source_region_id, color_id)
+        else:
+            from .lanes import fit, lines_for_grid
+
+            raw_spans = spans
+            spans = fit(raw_spans, polys, angle, cfg)
+            paths = lines_for_grid(spans, angle, cfg, source_region_id, color_id)
     except Limit as exc:
         return reject(str(exc))
     if timings is not None:
         timings["routing_seconds"] = time.perf_counter() - start
     start = time.perf_counter()
     coverage, validation, stats = assess(
-        polys, paths, spans, cfg, angle, source_region_id, color_id
+        polys, paths, spans, cfg, angle, source_region_id, color_id, phase=phase
     )
+    if phase is not None:
+        coverage.update(grid_phase=phase, unclipped=[(s.lo, s.hi) for s in raw_spans])
     if timings is not None:
         timings["validation_and_coverage_seconds"] = time.perf_counter() - start
     if necks:

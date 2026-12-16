@@ -3,10 +3,12 @@
 import math
 import statistics
 from collections import Counter, defaultdict
+
 from shapely.affinity import rotate as rotate_shape
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
-from .tatami import rotate, components
+
+from .tatami import components, rotate
 
 
 def coverage_shapes(polys, paths, spacing, *, merge_runs=True):
@@ -46,7 +48,7 @@ def coverage_shapes(polys, paths, spacing, *, merge_runs=True):
     )
 
 
-def assess(polys, paths, intervals, cfg, angle, region, color):
+def assess(polys, paths, intervals, cfg, angle, region, color, *, phase=None):
     errors = set()
     warnings = []
     counts = Counter()
@@ -66,9 +68,37 @@ def assess(polys, paths, intervals, cfg, angle, region, color):
     for polygon in polys:
         _, bottom, _, top = rotate_shape(polygon, -angle, origin=(0, 0)).bounds
         count = max(1, math.ceil((top - bottom) / cfg.row_spacing - 1e-10))
-        expected_levels.append(
-            ((bottom + top - (count - 1) * cfg.row_spacing) / 2, count)
-        )
+        first = (bottom + top - (count - 1) * cfg.row_spacing) / 2
+        if phase is not None:
+            from .lanes import stations
+
+            first, count = stations(bottom, top, phase, cfg)
+            if (
+                not bottom < first <= bottom + cfg.row_spacing + 1e-10
+                or not top - cfg.row_spacing - 1e-10
+                <= first + (count - 1) * cfg.row_spacing
+                < top + 1e-10
+            ):
+                errors.add("uncovered edge station")
+        expected_levels.append((first, count))
+    if phase is not None:
+        from .lanes import chord
+        from .tatami import scan
+
+        raw, _ = scan(polys, angle, cfg, phase=phase)
+        if len(raw) != len(intervals):
+            errors.add("incomplete lattice")
+        for source, actual in zip(raw, intervals):
+            if (
+                not source.filled
+                or not actual.filled
+                or (source.component, source.row, source.index, source.y)
+                != (actual.component, actual.row, actual.index, actual.y)
+                or not 0 <= actual.lo - source.lo <= cfg.row_spacing
+                or not 0 <= source.hi - actual.hi <= cfg.row_spacing
+                or not polys[source.component].covers(chord(actual, angle))
+            ):
+                errors.add("lost or displaced interval")
     for s in intervals:
         if not 0 <= s.component < len(polys):
             errors.add("unknown interval component")
@@ -148,10 +178,10 @@ def assess(polys, paths, intervals, cfg, angle, region, color):
                 right = fill.intervals[j + 1] if j + 1 < len(fill.intervals) else -1
                 lawful = 0 <= left < len(intervals) and 0 <= right < len(intervals)
                 if lawful:
-                    l, r = intervals[left], intervals[right]
+                    before, after = intervals[left], intervals[right]
                     lawful = (
-                        l.component == r.component == fill.component
-                        and abs(l.row - r.row) == 1
+                        before.component == after.component == fill.component
+                        and abs(before.row - after.row) == 1
                     )
                 counts["invalid_connectors"] += int(
                     not lawful

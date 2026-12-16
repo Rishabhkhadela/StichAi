@@ -136,7 +136,7 @@ def trace(raw, c, s, dest, result, files):
     result["statuses"] = collections.Counter(r["status"] for r in rows)
 
 
-def run(case, dest):
+def run(case, dest, *, recovery=False):
     dest.mkdir(parents=True, exist_ok=False)
     raw = Path(case["file"]).read_bytes()
     assert sha(raw) == case["sha256"]
@@ -180,7 +180,9 @@ def run(case, dest):
     start = time.perf_counter()
     files = {}
     try:
-        report, files = pl.process(raw, c, s, stage)
+        report, files = pl.process(
+            raw, c, s, stage, **({"recovery": True} if recovery else {})
+        )
         result.update(
             {k: report[k] for k in ["quality", "machine", "stitches", "reason"]}
         )
@@ -258,4 +260,4 @@ def run(case, dest):
 if __name__ == "__main__":
     cases = read(Path(sys.argv[1]))
     case = next(r for r in cases if r["id"] == sys.argv[2])
-    run(case, Path(sys.argv[3]) / case["id"])
+    run(case, Path(sys.argv[3]) / case["id"], recovery="--recovery" in sys.argv[4:])

@@ -232,7 +232,7 @@ def convert(root, key, settings, channel, cancel, expected, diagnostics=False):
         if digest(data) != expected:
             raise ValueError("Changed source in worker")
         config = settings_model(settings)
-        report, files = process(data, config, limits(), stage)
+        report, files = process(data, config, limits(), stage, recovery=True)
         files["editing.json"] = json.dumps(
             editing_record(config, report, files), allow_nan=False
         ).encode()

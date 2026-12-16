@@ -135,11 +135,11 @@ def machine(doc, c, s, files, *, planned=False):
     return "EXPORTED", None
 
 
-def process(data, c, s, stage=lambda *args: None, *, export=True):
+def process(data, c, s, stage=lambda *args: None, *, export=True, recovery=False):
     limit(c.size <= s.preview)
     try:
         with verification_scope():
-            return _process(data, c, s, stage, export)
+            return _process(data, c, s, stage, export, recovery)
     except (
         SegmentationComplexityError,
         VectorizationComplexityError,
@@ -148,7 +148,7 @@ def process(data, c, s, stage=lambda *args: None, *, export=True):
         raise Problem("RESOURCE_LIMIT_EXCEEDED", 413) from exc
 
 
-def _process(data, c, s, stage, export):
+def _process(data, c, s, stage, export, recovery):
     files = {}
     times = {}
     marks = {}
@@ -797,6 +797,31 @@ def _process(data, c, s, stage, export):
                     item["partition"]["path_split"] = len(
                         plans[0]["layers"][-1]["paths"]
                     ) > len(plans[0]["original_paths"])
+    if (
+        recovery
+        and export
+        and exact_source
+        and c.optimized
+        and c.strategy == "auto"
+        and not overrides
+        and c.underlays == ["NONE"]
+        and not c.compensation_mm
+        and c.tatami_angle == 0
+        and all(
+            r.quality_assessment.classification != "potential_compression_artifact"
+            for r in v.regions
+        )
+    ):
+        from stitchai_engine.object_planner import recover
+
+        doc = recover(
+            doc,
+            shapes,
+            choices,
+            Profile(width=c.hoop_width, height=c.hoop_height, records=s.records),
+            s.stitches,
+        )
+        plans = doc["plans"]
     tick("validating_geometry", canonical(doc["commands"]))
     native = canonical(doc)
     limit(len(native) <= s.artifact_bytes)

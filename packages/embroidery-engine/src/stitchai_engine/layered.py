@@ -203,6 +203,7 @@ def plan(
     outline_inset=0.0,
     junction=False,
     grid_rows=False,
+    station_phase=None,
 ):
     from .layered_validation import validate
 
@@ -240,6 +241,15 @@ def plan(
             raise ValueError("neighbor vertex limit")
         if max(cfg.left, cfg.right) > cfg.max_compensation:
             raise ValueError("compensation exceeds maximum")
+        if station_phase is not None and (
+            strategy != "tatami"
+            or grid_rows
+            or cfg.left
+            or cfg.right
+            or strategies != ["NONE"]
+            or fragmented
+        ):
+            raise ValueError("station grid requires a plain fill")
         tg = TatamiFillConfig(
             row_spacing=cfg.fill_pitch,
             target_length=cfg.fill_length,
@@ -251,7 +261,12 @@ def plan(
 
         def fill(g):
             return generate_tatami(
-                g, tg, source_region_id=region, color_id=color, fragmented=fragmented
+                g,
+                tg,
+                source_region_id=region,
+                color_id=color,
+                fragmented=fragmented,
+                phase=station_phase,
             )
 
         if strategy == "mixed":
