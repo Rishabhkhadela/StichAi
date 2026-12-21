@@ -67,7 +67,7 @@ def scan(polys, angle, cfg, *, phase=None):
         rows += n
         for row in range(n):
             level = first + row * cfg.row_spacing
-            if phase is not None:
+            if type(phase) is int:
                 level = round(level * 10) / 10
             cut = rotated.intersection(LineString(((x - 1, level), (X + 1, level))))
             spans = sorted((s.bounds[0], s.bounds[2]) for s in lines(cut))
@@ -368,7 +368,10 @@ def generate_tatami(
             from .lanes import fit, lines_for_grid
 
             raw_spans = spans
-            spans = fit(raw_spans, polys, angle, cfg)
+            if any(not s.filled for s in raw_spans):
+                raise Limit("short interval")
+            if type(phase) is int:
+                spans = fit(raw_spans, polys, angle, cfg)
             paths = lines_for_grid(spans, angle, cfg, source_region_id, color_id)
     except Limit as exc:
         return reject(str(exc))
@@ -379,7 +382,11 @@ def generate_tatami(
         polys, paths, spans, cfg, angle, source_region_id, color_id, phase=phase
     )
     if phase is not None:
-        coverage.update(grid_phase=phase, unclipped=[(s.lo, s.hi) for s in raw_spans])
+        coverage.update(
+            grid_phase=phase if type(phase) is int else None,
+            native_offset_mm=getattr(phase, "mm", None),
+            unclipped=[(s.lo, s.hi) for s in raw_spans],
+        )
     if timings is not None:
         timings["validation_and_coverage_seconds"] = time.perf_counter() - start
     if necks:

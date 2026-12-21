@@ -7,7 +7,7 @@ import math
 from shapely.geometry import LineString, shape, mapping
 from .dst_reader import decode
 from .machine_export import compile_export, Profile, grid
-from .stai import verify, read_json, canonical
+from .stai import verify, read_json, canonical, parse
 from .sequencing import read_inputs, SequencingConfig
 
 LIMIT = 200000
@@ -125,7 +125,7 @@ def load_scene(
         raise ValueError("input required")
     if not 1 <= limit <= LIMIT:
         raise ValueError("simulation command limit")
-    doc = verify(read_json(stai)) if stai else None
+    doc = verify(parse(stai) if isinstance(stai,bytes) else read_json(stai)) if stai else None
     threads = dict(doc["threads"]) if doc else {}
     profile = None
     if manifest:
@@ -277,7 +277,7 @@ def load_scene(
                 "endpoint_cell_peaks",
             )
         }
-    if stai and not validation and Path(stai).name == "design.stai":
+    if stai and not isinstance(stai,bytes) and not validation and Path(stai).name == "design.stai":
         candidate = Path(stai).with_name("export_validation.json")
         if candidate.is_file():
             validation = candidate

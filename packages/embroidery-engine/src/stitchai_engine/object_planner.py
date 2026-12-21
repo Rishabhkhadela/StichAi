@@ -106,6 +106,7 @@ def recover(doc, shapes, choices, profile, limit, satin_config):
         except ValueError:
             pass
     budget = [240]
+    native_budget = 48
     plans = doc["plans"].copy()
     changed = []
     total = sum(
@@ -255,6 +256,47 @@ def recover(doc, shapes, choices, profile, limit, satin_config):
                 penalty += 0.002 * entry["decoded_travel"]
             if best is None or penalty < best[0]:
                 best = (penalty, q, count, entry)
+        if not best and not single and native_budget and g.geom_type == "Polygon":
+            from .offsets import offsets
+
+            for angle in (0, 90):
+                for offset in offsets(g, angle):
+                    if not native_budget:
+                        break
+                    native_budget -= 1
+                    option = dict(
+                        method="edge events", angle=angle, origin_mm=offset.mm
+                    )
+                    record["trials"].append(option)
+                    q = plan(
+                        g,
+                        "tatami",
+                        cfg=replace(cfg, top_angle=angle),
+                        region=p["region"],
+                        color=p["color"],
+                        neighbors=shapes[:i] + shapes[i + 1 :],
+                        underlays=["NONE"],
+                        station_phase=offset,
+                    )
+                    numbers = assess_trial(g, q)
+                    if not numbers:
+                        option["declined"] = q["issues"] or "source containment"
+                        continue
+                    option.update(numbers)
+                    count = sum(
+                        len(path["commands"]) for path in q["layers"][-1]["paths"]
+                    )
+                    if total - old_count + count > limit:
+                        continue
+                    loss = (
+                        1
+                        - numbers["coverage"]
+                        + numbers["overrun"]
+                        + 0.2 * numbers["density_error"]
+                        + 0.001 * numbers["travel"]
+                    )
+                    if not best or loss < best[0]:
+                        best = (loss, q, count, option)
         if best:
             _, q, count, entry = best
             total += count - old_count
@@ -275,6 +317,9 @@ def recover(doc, shapes, choices, profile, limit, satin_config):
         reason = (
             "Verified cross-section ownership and rail coverage."
             if "axis" in entry
+            else "Complete native fill between edge events at %d degrees. Machine rounding pending."
+            % entry["angle"]
+            if "origin_mm" in entry
             else "Complete grid-aligned fill at %d degrees, origin %d tenths. All intervals preserved."
             % (entry["angle"], entry["phase"])
         )

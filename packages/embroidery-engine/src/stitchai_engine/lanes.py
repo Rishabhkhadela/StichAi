@@ -9,6 +9,18 @@ from .tatami import Limit, feasible, make_path, rotate, subdivide
 
 
 def stations(bottom, top, phase, cfg):
+    from .offsets import Offset, schedule
+
+    if (
+        isinstance(phase, Offset)
+        and cfg.row_spacing == 0.4
+        and cfg.angle in (0, 90)
+        and not cfg.reverse
+    ):
+        first, n = schedule(bottom, top, phase)
+        if n <= 0:
+            raise Limit("no interior row")
+        return first, n
     if (
         type(phase) is not int
         or not 0 <= phase < 4

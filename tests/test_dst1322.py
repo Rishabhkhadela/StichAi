@@ -122,3 +122,34 @@ def test_sections_preserve_counter_and_asymmetric_rails():
         )
         is None
     )
+
+
+def test_offset_covers_spans_without_deleting_short_intervals():
+    import math
+
+    from stitchai_engine.offsets import Offset, offsets
+
+    g = box(0, 0, 10, 10).union(box(3, 10, 3.2, 10.15))
+    candidates = offsets(g, 0)
+    assert candidates and all(not 0 < x.mm < 0.15 for x in candidates)
+    cfg = TatamiFillConfig()
+    assert generate_tatami(g, cfg, phase=Offset(0.05)).status == "unsupported"
+    assert any(
+        generate_tatami(g, cfg, phase=phase).status == "supported"
+        for phase in candidates
+    )
+    assert not offsets(g.union(box(3, 10, 3.2, 10.5)), 0)
+    with pytest.raises(ValueError):
+        stations(0, 2, Offset(math.nan), cfg)
+
+
+def test_simulation_same_verified_bytes(tmp_path):
+    from stitchai_engine.simulation import load_scene
+
+    _, files = run("rib")
+    native = files["design.stai"]
+    f = tmp_path / "design.stai"
+    f.write_bytes(native)
+    assert load_scene(stai=native) == load_scene(stai=f)
+    with pytest.raises(ValueError):
+        load_scene(stai=native[:-2])

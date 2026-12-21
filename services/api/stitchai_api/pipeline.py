@@ -5,8 +5,6 @@ import math
 from dataclasses import asdict, replace
 from hashlib import sha256
 from io import BytesIO, StringIO
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from time import perf_counter
 
 from PIL import Image
@@ -859,11 +857,8 @@ def _process(data, c, s, stage, export, recovery):
         dict(status=status.lower(), reason=reason)
     )
     tick("rendering", files.get("design.dst", files["export_validation.json"]))
-    with TemporaryDirectory() as tmp:
-        limit(len(native) <= s.temp_bytes)
-        path = Path(tmp) / "design.stai"
-        path.write_bytes(native)
-        scene = load_scene(stai=path, limit=s.events)
+    limit(len(native) <= s.temp_bytes)
+    scene = load_scene(stai=native, limit=s.events)
     import json
 
     steps = json.loads(files.get("quantization.json", b"[]"))
