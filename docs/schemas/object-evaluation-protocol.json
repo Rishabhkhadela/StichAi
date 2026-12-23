@@ -1,0 +1,58 @@
+{
+  "name": "object-evaluation-1",
+  "status": "prepared, not run",
+  "authorization": "Needs a written decision by the owner for one named cohort and one frozen commit. Without it, nobody opens, runs, scores or replaces an independent case.",
+  "sets": {
+    "development": {
+      "manifests": ["datasets/dst1321/development.json", "datasets/release_candidates/challenge.json", "datasets/ornaments/manifest.json"],
+      "use": "Tuning and regression. Every result is reported as development."
+    },
+    "reference": {
+      "manifests": ["datasets/object_references/manifest.json"],
+      "use": "Experiments on three owner-supplied pictures. Never counted as independent."
+    },
+    "independent": {
+      "manifests": [],
+      "use": "Locked. The run records only its manifest hash before authorization."
+    }
+  },
+  "settings": {
+    "mode": "fidelity",
+    "size": "The width given in the manifest. No second size.",
+    "edits": "None. No choice, no omission and no proposed change is accepted.",
+    "fabric": "None. Fabric preparation is a separate study.",
+    "seconds_per_case": 180,
+    "attempts_per_case": 1
+  },
+  "outcomes": ["supported", "review", "unsupported", "refused", "timeout", "crash"],
+  "supported_needs": {
+    "missing_share_at_most": 0.02,
+    "extra_share_at_most": 0.02,
+    "wrong_color_share_at_most": 0.02,
+    "thread_color_difference_at_most": 15.0,
+    "object_coverage_at_least": 0.95,
+    "marks_waiting": 0,
+    "separate_marks_lost": 0
+  },
+  "machine_file_needs": {
+    "stitches_outside_their_shape": 0,
+    "prohibited_moves": 0,
+    "independent_decoders_agree": true,
+    "cuts_and_color_changes_as_planned": true
+  },
+  "report_per_case": [
+    "outcome and reasons", "objects, marks waiting and marks lost", "openings in the picture and openings kept",
+    "missing, extra and wrong-color share", "center line and boundary deviation, median and 95th percentile",
+    "stitch types by area", "stitches, cuts, needle-up distance and longest move", "shortest and longest stitch",
+    "strict, J4, J5 and J8 result with the exact refusal", "seconds and peak memory", "input, graph, native and machine file hashes"
+  ],
+  "rules": [
+    "All cases run in manifest order, also after a failure.",
+    "Every case stays in the denominator, including refusals, timeouts and crashes.",
+    "Development, reference and independent results never share a total.",
+    "Modeled coverage is one measure. It is not called accuracy.",
+    "No result states a physical quality. Only a sewn sample with an operator record can.",
+    "After one run the cases count as observed. A later run is development.",
+    "A change to code, limits or this file ends the freeze."
+  ]
+}
