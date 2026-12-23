@@ -41,6 +41,9 @@ class InterpretConfig:
     max_inks: int = 12
     line_width: float = 1.15
     satin_width: float = 6.6
+    # Where the picture shows folds, satin columns lie side by side. Such a column may
+    # be wider, because every throw above 6 mm is split into shorter stitches.
+    fold_satin_width: float = 12.0
     satin_floor: float = 0.7
     smallest_area: float = 0.35
     smallest_opening: float = 0.3
@@ -53,6 +56,7 @@ class InterpretConfig:
             "width_mm",
             "line_width",
             "satin_width",
+            "fold_satin_width",
             "satin_floor",
             "smallest_area",
             "smallest_opening",
@@ -1626,7 +1630,9 @@ class _Builder:
         wide = unary_union(
             [LineString(p).simplify(0.3).buffer(1.4, cap_style="flat") for p in lines]
         )
-        return pieces, wide
+        # No thread passes a neck below its own width, so such parts are separate.
+        neck, crumb = 0.2 / self.frame.scale, 1.5 / self.frame.scale**2
+        return [q for p in pieces for q in folds.part(p, neck, crumb)], wide
 
     cuts = whole = None
 
@@ -1665,9 +1671,8 @@ class _Builder:
         slender = girth["length"] / max(girth["p50"], 1e-6)
         lone_ring = len(poly.interiors) == 1 and all(s.a == s.b for s in strokes)
         full = poly.area / poly.minimum_rotated_rectangle.area
-        if girth["p98"] <= cfg.satin_width and (
-            slender >= 1.8 or lone_ring or len(strokes) > 1
-        ):
+        limit = self.satin_limit()
+        if girth["p98"] <= limit and (slender >= 1.8 or lone_ring or len(strokes) > 1):
             kind = "ring" if lone_ring else "column"
             alternatives = ("directional_fill",)
             self.push(
@@ -1697,6 +1702,12 @@ class _Builder:
             if healed.geom_type == "Polygon":
                 poly = self.frame.shape(healed)
         self.push_fill(ink, poly, strokes, visible, parent, label)
+
+    def satin_limit(self):
+        """Widest satin here. Folds are the evidence that satin was sewn this wide."""
+        if self.cuts is None:
+            return self.cfg.satin_width
+        return max(self.cfg.satin_width, self.cfg.fold_satin_width)
 
     def push_blob(self, ink, poly, evidence, parent, label):
         """A small mark becomes one short satin bar along its longer axis."""
@@ -1795,7 +1806,7 @@ class _Builder:
     def split(self, ink, g, girth, evidence, parent):
         """Separate broad areas from slender arms of the same color."""
         mask, x0, y0 = _crop_mask(g, self.density.shape)
-        r = 0.5 * self.cfg.satin_width / self.frame.scale
+        r = 0.5 * self.satin_limit() / self.frame.scale
         wide = imaging.opening(mask, r)
         if not wide.any() or wide.sum() > 0.92 * mask.sum():
             return False

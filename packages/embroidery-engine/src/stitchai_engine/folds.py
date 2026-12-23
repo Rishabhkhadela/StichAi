@@ -139,3 +139,24 @@ def carve(polygon, lines, width):
     g = polygon.difference(unary_union(cuts))
     parts = [p for p in getattr(g, "geoms", [g]) if p.geom_type == "Polygon"]
     return sorted((p for p in parts if not p.is_empty), key=lambda p: -p.area)
+
+
+def part(polygon, half, smallest):
+    """Separate parts that only a neck narrower than twice `half` holds together."""
+    core = polygon.buffer(-half)
+    cores = [p for p in getattr(core, "geoms", [core]) if p.area >= smallest]
+    if len(cores) < 2:
+        return [polygon]
+    out = []
+    for p in cores:
+        # A little more than before the shrinking, so that sharp corners come back.
+        whole = p.buffer(1.5 * half, join_style="mitre").intersection(polygon)
+        shapes = [g for g in getattr(whole, "geoms", [whole]) if g.area >= smallest]
+        for g in out:
+            shapes = [q for s in shapes for q in _polygons(s.difference(g))]
+        out.extend(q for q in shapes if q.area >= smallest)
+    return sorted(out, key=lambda p: -p.area)
+
+
+def _polygons(g):
+    return [p for p in getattr(g, "geoms", [g]) if p.geom_type == "Polygon"]

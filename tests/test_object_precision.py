@@ -7,6 +7,7 @@ import json
 import math
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -29,6 +30,7 @@ from stitchai_engine.object_graph import (
     EmbroideryObject,
     Evidence,
     Intent,
+    ObjectGraph,
     Stroke,
     polygon_record,
 )
@@ -106,6 +108,48 @@ def test_a_groove_divides_two_columns_of_one_color():
     area = area.union(box(6 * UP, 6 * UP, 84 * UP, 54 * UP))
     parts = folds.carve(area, [line.points], 2.0)
     assert len(parts) == 2 and parts[0].area == pytest.approx(parts[1].area, rel=0.1)
+
+
+def test_parts_joined_by_less_than_a_thread_are_separate():
+    left, right = box(0, 0, 10, 10), box(10.4, 0, 20, 10)
+    sliver, bridge = box(9, 4.9, 11, 5.1), box(9, 4, 11, 6)
+    parts = folds.part(left.union(right).union(sliver), 0.2, 1.5)
+    assert [round(p.area) for p in parts] == [100, 96]
+    assert parts[0].intersection(parts[1]).area < 1e-9
+    assert len(folds.part(left.union(right).union(bridge), 0.2, 1.5)) == 1
+
+
+def test_wide_satin_needs_a_visible_fold():
+    cfg = interpret.InterpretConfig()
+    plain = SimpleNamespace(cfg=cfg, cuts=None)
+    folded = SimpleNamespace(cfg=cfg, cuts=box(0, 0, 1, 9))
+    assert interpret._Builder.satin_limit(plain) == 6.6
+    assert interpret._Builder.satin_limit(folded) == 12.0
+
+
+def test_satin_of_ten_millimeters_has_only_safe_stitches():
+    bar = box(-20, -5, 20, 5)
+    points = tuple((float(x), 0.0) for x in range(-19, 20))
+    column = EmbroideryObject(
+        "column-001",
+        "satin shape",
+        "column",
+        "ink-00",
+        polygon_record(bar),
+        (Stroke(0, 1, points, (10.0,) * len(points)),),
+        Evidence(bar.area),
+        Intent("satin"),
+    )
+    graph = ObjectGraph("bar", 40.0, 10.0, {}, {"ink-00": [30, 40, 90]}, (column,))
+    document = digitize(graph)[0]
+    plan = document["plans"][0]
+    assert plan["object"]["technique"] == "satin" and plan["status"] == "supported"
+    seen = [c["point"] for c in document["commands"] if c["op"] == "STITCH"]
+    sizes = [math.dist(a, b) for a, b in zip(seen, seen[1:])]
+    assert 0.5 - 1e-9 <= min(sizes) and max(sizes) <= 7
+    # Landings inside the wide throws alternate between two rows on each side.
+    inside = {round(p[1], 1) for p in seen if 0.5 < abs(p[1]) < 4}
+    assert sum(y > 0 for y in inside) >= 2 and sum(y < 0 for y in inside) >= 2
 
 
 def test_slow_shade_is_not_a_groove():
