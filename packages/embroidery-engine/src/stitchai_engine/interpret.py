@@ -332,6 +332,12 @@ def _hugs(g, center, r):
     return len(turn) >= 4
 
 
+def _on_rim(g, center, clear):
+    """A crumb that lies wholly on the inner edge of the ring is part of its shadow."""
+    p = np.array(g.exterior.coords) - center
+    return float(np.hypot(*p.T).min()) >= 0.985 * clear
+
+
 def interpret(raw, cfg=None, *, name="Artwork"):
     """Return an ObjectGraph for image bytes. Deterministic for equal input."""
     cfg = cfg or InterpretConfig()
@@ -393,6 +399,7 @@ def interpret(raw, cfg=None, *, name="Artwork"):
             if g is ring
             or g.intersection(disc).area < 0.5 * g.area
             or _hugs(g, (cx, cy), r)
+            or _on_rim(g, (cx, cy), clear)
         ]
         ids = {id(g) for g in frames}
         metrics["frame_disc_source_px"] = [

@@ -1,5 +1,9 @@
 # StitchAI
 
+## Object digitizing · experimental
+
+Studio can read artwork as lines, columns, fills and layers instead of color regions. Automatic mode keeps every result the region path already completes. [How it works, results and limits](docs/OBJECT_DIGITIZING.md). Nothing has been sewn yet.
+
 ## 13.2.2 release qualification · launch blocked
 
 [Release measurements and limitations](docs/RELEASE_1322.md) · [Windows verification](docs/WINDOWS_VERIFY_1322.md) · [Private beta checks](docs/PRIVATE_STAGING_GUIDE.md) · [Frozen evaluation protocol](docs/RELEASE_PROTOCOL.md). The existing sketch and approval workflow remains in place. Studio keeps strict DST compatibility checks. Controller experiments require separate supervision.

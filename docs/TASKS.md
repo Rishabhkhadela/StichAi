@@ -195,3 +195,16 @@ Digital gates passed for bounded routing, immutable local region editing, the st
 - [x] Bounded local component admission, adaptive grid rows, route comparison, worker and fabric studies. See ADAPTIVE_RECOVERY.md.
 - [ ] Resolve remaining narrow details with approval, assess the separate T4 comparison, reduce high travel and qualify blocked fabric cases.
 - [ ] Obtain approved botanical files, Windows evidence, independent authorization, controller traces and physical sew-outs before release.
+
+## Object digitizing
+
+- [x] Read artwork as an editable object graph with lines, columns, fills, rings, lattices, layers and small marks. See OBJECT_DIGITIZING.md.
+- [x] Compare finished stitches with the raw source pixels and hold the native file in review when they differ.
+- [x] Convert all 23 development and challenge designs natively, including Vine, Buta, Fish and Diya, without deleting marks.
+- [x] Install and run on one clean Windows 11 computer, including a 42 second object job in the supervised worker.
+- [x] Prepare 52 of 56 fabric cases as an explicit saved version. The other four are a drawing of lines alone.
+- [ ] Shorten the last long move in Diya, one in Border for J4 and those in reference B for J4.
+- [ ] Separate shades of one hue in photographs, and rings closer than about three pixels.
+- [ ] Decide on the small marks in references A and B, or supply larger pictures.
+- [ ] Confirm the cause of the WORKER INTERRUPTED report on the affected computer. Here it appeared only after closing Studio during a job, and Retry finished the job.
+- [ ] Sew the packets, measure them, and only then calibrate the fabric amounts or promote a profile.

@@ -624,8 +624,11 @@ def test_hoop_with_a_clasp_gap_is_left_out_but_listed():
             width=9 * k,
         )
         d.rectangle([110 * k, 110 * k, 190 * k, 190 * k], fill=(30, 60, 150))
+        # A crumb of the ring's shadow, on its inner edge below the design.
+        d.rectangle([144 * k, 278 * k, 156 * k, 280 * k], fill=(60, 60, 60))
 
     graph = interpret(png((300, 300), draw), InterpretConfig(width_mm=50))
+    assert graph.height_mm == pytest.approx(50, abs=0.5), "the crumb adds no height"
     frames = [o for o in graph.objects if o.kind == "frame"]
     assert frames and all(o.review == "excluded" for o in frames)
     assert all(o.kind != "frame" for o in graph.active)
@@ -633,6 +636,18 @@ def test_hoop_with_a_clasp_gap_is_left_out_but_listed():
     document, _ = digitize(graph)
     g = shape(document["plans"][0]["original"])
     assert g.bounds[2] - g.bounds[0] == pytest.approx(49.6, abs=0.6)
+
+
+def test_artwork_near_the_hoop_edge_is_kept():
+    def draw(d, k):
+        d.ellipse(
+            [10 * k, 10 * k, 290 * k, 290 * k], outline=(214, 150, 60), width=9 * k
+        )
+        d.rectangle([110 * k, 110 * k, 190 * k, 190 * k], fill=(30, 60, 150))
+        d.rectangle([138 * k, 255 * k, 162 * k, 268 * k], fill=(190, 25, 49))
+
+    graph = interpret(png((300, 300), draw), InterpretConfig(width_mm=50))
+    assert len({o.color for o in graph.active}) == 2
 
 
 def test_two_artworks_in_one_picture_need_a_choice():
