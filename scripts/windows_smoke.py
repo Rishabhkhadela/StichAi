@@ -136,6 +136,8 @@ def run(root, port, report):
                 break
             time.sleep(0.25)
         report["conversion_s"] = time.perf_counter() - start
+        report["worker_status"] = row["status"]
+        report["worker_stage"] = row["stage"]
         diag = report["diagnostics"] = call(job + "diagnostics")
         check(diag["published"] and any(e["kind"] == "started" for e in diag["events"]))
         report["step"] = "Verify published files"

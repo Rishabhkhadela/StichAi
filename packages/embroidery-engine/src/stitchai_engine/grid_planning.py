@@ -52,7 +52,7 @@ def safe_edge(a, b, n, cfg):
 
 
 def search(doc, cfg):
-    if doc.get("engine_version") in ("0.8.0", "0.9.0", "0.10.0"):
+    if doc.get("engine_version") in ("0.8.0", "0.9.0", "0.10.0", "0.11.0"):
         return constrained(doc, cfg)
     if len(doc["commands"]) > min(20000, cfg.records) or cfg.trim != "reject":
         raise ValueError("quantization search unavailable")
@@ -68,6 +68,7 @@ def search(doc, cfg):
         "0.8.0",
         "0.9.0",
         "0.10.0",
+        "0.11.0",
     )
     remaining = {
         k: len(v.points) - 1
@@ -144,7 +145,7 @@ def compile_planned(doc, cfg):
             raise original from None
 
 
-def constrained(doc, cfg, *, diagnostic=False):
+def constrained(doc, cfg, *, diagnostic=False, control_grid=False):
     """Shortest feasible lattice path. Repeated source vertices share one choice.
 
     Diagnostic mode crosses thread-control records only to assess geometry.
@@ -172,7 +173,7 @@ def constrained(doc, cfg, *, diagnostic=False):
         if op == "END":
             break
         if op not in ("STITCH", "JUMP"):
-            if not diagnostic or op not in ("TRIM", "COLOR_CHANGE"):
+            if not (diagnostic or control_grid) or op not in ("TRIM", "COLOR_CHANGE"):
                 raise ValueError("unsupported grid transition")
             attached = False
             continue

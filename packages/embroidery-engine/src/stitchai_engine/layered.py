@@ -312,6 +312,11 @@ def plan(
             original_paths = satin.stitch_paths
             footprint = measure_coverage(col, satin.config)[1][1]
             coverage["original"] = asdict(satin.coverage_assessments[0])
+        elif strategy=="tatami" and grid_rows in ("variable","neck"):
+            from .variable_rows import grid_fill
+            if strategies!=["NONE"] or cfg.left or cfg.right or fragmented or junction:
+                raise ValueError("unmodified automatic top only")
+            original_paths,footprint,coverage["original"]=grid_fill(source,tg,region,color,grid_rows)
         elif strategy == "tatami":
             t = fill(source)
             if grid_rows:
@@ -360,7 +365,7 @@ def plan(
         else:
             raise ValueError("unknown top strategy")
         top_paths = original_paths
-        if grid_rows and strategy == "tatami":
+        if grid_rows and grid_rows not in ("variable","neck") and strategy == "tatami":
             from .row_planning import split_banks
 
             if grid_rows == "lattice":

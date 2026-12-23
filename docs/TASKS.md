@@ -1,6 +1,6 @@
 # Tasks
 
-Updated 2026-12-16.
+Updated 2026-12-22.
 
 ## Phase 1: foundation and preprocessing
 
@@ -176,3 +176,11 @@ Digital gates passed for bounded routing, immutable local region editing, the st
 - [x] Exercise 18 development attempts with 11 supported native and 7 strict outputs, including zero strict outputs for the two owner-approved revisions. Verify Windows worker, 550 Python passes with 31 skips and 61 frontend passes.
 - [ ] Reach the stated conversion targets. Resolve branched satin, narrow features, short intervals, travel and grid failures without losing artwork. Neither botanical job is eligible.
 - [ ] Obtain licensed professional comparison pairs, independent authorization, expert inspection and physical sew-outs. Keep staging blocked. Official GPU smoke remains pending separately.
+
+## 13.2.2 multicolor engineering checkpoint
+
+- [x] Preserve nine strict exports and check five separate multicolor experiments on two explicit controller profiles. See PHASE13_2_2_MULTICOLOR.md.
+- [x] Provide an isolated Windows installation and worker check in verify-windows.cmd.
+- [ ] Confirm Windows behavior on the affected computer, import and sew on target controllers, and investigate any missing or duplicate cuts.
+- [ ] Recheck both original approved botanical revisions and keep their approval evidence.
+- [ ] Resolve vine and buta without removing details. Strict 12 and 15 targets remain unmet.

@@ -26,3 +26,7 @@ DST has no unambiguous standalone logical trim. The optional experimental three-
 ## Phase 12.2
 
 See [Generic profile capabilities](MACHINE_CAPABILITY_PROFILES.md) and [the release audit](PHASE12_2_AUDIT.md). Engine 0.5.0 adds strict grid candidates and traceable diagnostics. Create a new design version to reprocess older artwork. Existing authorization, attempt fencing and physical review requirements remain in force. Training and staging acceptance are pending.
+
+## Controller experiments in Phase 13.2.2
+
+The separate controller test CLI models configurable jump-count recognition. It does not change generic profile defaults. See [the measured qualification and controller assumptions](PHASE13_2_2_MULTICOLOR.md) before considering any import. Unverified files never enter the ordinary Studio download path.

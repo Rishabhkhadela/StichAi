@@ -18,6 +18,7 @@ stitchai-tatami = "stitchai_engine.tatami_cli:main"
 stitchai-underlay = "stitchai_engine.underlay_cli:main"
 stitchai-sequence = "stitchai_engine.sequence_cli:main"
 stitchai-export = "stitchai_engine.export_cli:main"
+stitchai-controller-test = "stitchai_engine.controller_cli:main"
 stitchai-inspect-dst = "stitchai_engine.export_cli:inspect"
 stitchai-simulate = "stitchai_engine.simulation_cli:main"
 
