@@ -16,8 +16,14 @@ import numpy as np
 from shapely import (
     box,
     covers,
+    distance,
+    get_coordinates,
     get_num_coordinates,
+    get_parts,
+    get_type_id,
     intersection,
+    intersects_xy,
+    is_empty,
     linestrings,
     prepare,
     total_bounds,
@@ -26,6 +32,7 @@ from shapely import points as as_points
 from shapely.geometry import LineString, Point, Polygon
 
 from .linework import GRID, LineConfig, imprint, place
+from .recent import Recent
 from .travel import Travel
 
 
@@ -424,7 +431,8 @@ def _snap(p, guard):
         for j in (math.floor(y), math.ceil(y))
     )
     for _, i, j in options:
-        if guard.covers(Point(i / GRID, j / GRID)):
+        # For a single point this is the same test as `covers`.
+        if intersects_xy(guard, i / GRID, j / GRID):
             return i / GRID, j / GRID
     return None
 
@@ -489,16 +497,20 @@ class _Sections:
         )
         cut = _across_shape(polygon, rays)
         left, right = np.zeros(len(q)), np.zeros(len(q))
-        centers = as_points(q)
-        for i, g in enumerate(cut):
-            for part in getattr(g, "geoms", [g]):
-                if part.geom_type != "LineString" or part.is_empty:
-                    continue
-                if part.distance(centers[i]) > 1e-6:
-                    continue
-                ends = [float((np.array(e) - q[i]) @ n[i]) for e in part.coords]
-                right[i], left[i] = max(0.0, -min(ends)), max(0.0, max(ends))
-                break
+        # The first piece of each ray that holds the center.
+        pieces, ray = get_parts(cut, return_index=True)
+        good = (get_type_id(pieces) == 1) & ~is_empty(pieces)
+        good[good] = distance(pieces[good], as_points(q[ray[good]])) <= 1e-6
+        ray, pieces = ray[good], pieces[good]
+        ray, first = np.unique(ray, return_index=True)
+        ends, of = get_coordinates(pieces[first], return_index=True)
+        if len(ends):
+            # Row by row this is the plain dot product of two short vectors.
+            off = np.matmul((ends - q[ray[of]])[:, None], n[ray[of]][:, :, None])
+            begin = np.flatnonzero(np.diff(of, prepend=-1))
+            low = np.minimum.reduceat(off[:, 0, 0], begin)
+            high = np.maximum.reduceat(off[:, 0, 0], begin)
+            right[ray], left[ray] = np.maximum(0.0, -low), np.maximum(0.0, high)
         # An offset curve folds once its distance exceeds the bend radius.
         tight = 0.85 / np.maximum(np.abs(bend), 1e-6)
         left = np.where(bend > 0, np.minimum(left, tight), left)
@@ -614,8 +626,11 @@ class _Sewer:
             raise ValueError("no entry point inside the artwork")
         self.needles.append(spot)
 
-    def stitch(self, p, kind):
-        """Append one validated stitch. Returns False when it is not permitted."""
+    def stitch(self, p, kind, *, inside=False):
+        """Append one validated stitch. Returns False when it is not permitted.
+
+        `inside` says that the caller has just tested this very stitch.
+        """
         here = self.here
         if here is None:
             self.needles.append(p)
@@ -623,7 +638,7 @@ class _Sewer:
         size = math.dist(here, p)
         if not self.cfg.minimum - 1e-9 <= size <= self.cfg.maximum + 1e-9:
             return False
-        if not self.guard.covers(LineString((here, p))):
+        if not inside and not self.guard.covers(LineString((here, p))):
             return False
         if len(self.needles) > self.cfg.max_stitches:
             raise ValueError("stitch budget")
@@ -754,7 +769,7 @@ class _Sewer:
         ):
             return False
         for q in trail[1:]:
-            self.stitch(q, "satin")
+            self.stitch(q, "satin", inside=True)
         return True
 
 
@@ -873,9 +888,58 @@ class _Layout:
         return col.closed or 0 < i < len(col.points) - 1
 
 
+_LAYOUTS = Recent(3)
+
+
+def _layout(ribbons, polygon, cfg):
+    """(layout, sections) of a shape. They do not depend on the row distance or start."""
+    key = (
+        polygon.wkb,
+        replace(cfg, spacing=ColumnConfig.spacing),
+        tuple((v.a, v.b, v.points.tobytes(), v.radii.tobytes()) for v in ribbons),
+    )
+
+    def make():
+        plan = _Layout(ribbons, polygon, cfg)
+        return plan, _cross(plan, polygon, cfg) if plan.columns else []
+
+    return _LAYOUTS.get(key, make)
+
+
+def _cross(plan, polygon, cfg):
+    """Cross sections of every column, shortened where another column covers it."""
+    columns, centers = plan.columns, plan.centers
+    out = []
+    for col in columns:
+        last = len(col.points) - 1
+        trim = [0, last]
+        if not col.closed:
+            for side, (i, node) in ((0, col.nodes[0]), (1, col.nodes[-1])):
+                hosts = [
+                    float(columns[d].radii[j])
+                    for d, j in plan.passing[node]
+                    if plan.through(d, j)
+                ]
+                if i not in (0, last):
+                    cut = 0
+                elif node in centers:
+                    cut = int(0.75 * centers[node].radius / 0.1)
+                elif hosts:
+                    # Start under the host's edge. The host covers this overlap.
+                    cut = int(max(0.0, max(hosts) - cfg.joint_overlap) / 0.1)
+                elif plan.degree[node] >= 5:
+                    cut = int(0.35 * float(col.radii[i]) / 0.1)
+                else:
+                    cut = 0
+                cut = min(cut, last // 3)
+                trim[side] = cut if side == 0 else last - cut
+        out.append(_Sections(col, polygon, cfg, *trim))
+    return out
+
+
 def other_start(ribbons, polygon, cfg=None):
     """The far end of the first column, or None when only one start exists."""
-    plan = _Layout(ribbons, polygon, cfg or ColumnConfig())
+    plan, _ = _layout(ribbons, polygon, cfg or ColumnConfig())
     if not plan.columns or plan.columns[plan.root].closed:
         return None
     return tuple(map(float, plan.columns[plan.root].points[-1]))
@@ -889,37 +953,12 @@ def digitize(ribbons, polygon, cfg=None, *, near=None):
     if not ribbons:
         raise ValueError("no strokes")
     prepare(polygon)
-    plan = _Layout(ribbons, polygon, cfg)
+    plan, sections = _layout(ribbons, polygon, cfg)
     flowers, centers = plan.flowers, plan.centers
     if not plan.columns:
         return _lone_rosette(flowers[0], polygon, cfg)
-    columns, degree, root = plan.columns, plan.degree, plan.root
+    columns, root = plan.columns, plan.root
     passing, through = plan.passing, plan.through
-    sections = []
-    for c, col in enumerate(columns):
-        last = len(col.points) - 1
-        trim = [0, last]
-        if not col.closed:
-            for side, (i, node) in ((0, col.nodes[0]), (1, col.nodes[-1])):
-                hosts = [
-                    float(columns[d].radii[j])
-                    for d, j in passing[node]
-                    if through(d, j)
-                ]
-                if i not in (0, last):
-                    cut = 0
-                elif node in centers:
-                    cut = int(0.75 * centers[node].radius / 0.1)
-                elif hosts:
-                    # Start under the host's edge. The host covers this overlap.
-                    cut = int(max(0.0, max(hosts) - cfg.joint_overlap) / 0.1)
-                elif degree[node] >= 5:
-                    cut = int(0.35 * float(col.radii[i]) / 0.1)
-                else:
-                    cut = 0
-                cut = min(cut, last // 3)
-                trim[side] = cut if side == 0 else last - cut
-        sections.append(_Sections(col, polygon, cfg, *trim))
     sewer = _Sewer(polygon, cfg)
     done, opened = set(), set()
     satin_columns = 0

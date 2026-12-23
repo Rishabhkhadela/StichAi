@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass, replace
 
 import numpy as np
 from PIL import Image
-from shapely import affinity, contains_xy
+from shapely import affinity, buffer, contains_xy, linestrings
 from shapely.geometry import LineString, MultiLineString, MultiPolygon, Point, Polygon
 from shapely.ops import linemerge, unary_union
 
@@ -164,8 +164,11 @@ def _masks(field, inks):
     drawn = _drawn(density, field.absorbance)
     names = list(range(len(inks)))
     patches = {}
+    tint = imaging._tint(up)
     while True:
-        layers = imaging.ink_layers(up, [inks[i] for i in names], blend=2 * UP)
+        layers = imaging.ink_layers(
+            up, [inks[i] for i in names], blend=2 * UP, tint=tint
+        )
         for slot, i in enumerate(names):
             if i in patches:
                 layers[slot] = np.where(patches[i], layers[slot], 0)
@@ -219,8 +222,7 @@ def _drawn(density, absorbance):
     gaps &= base & ~other & (density < 0.72 * peak)
     # Shine on thread comes in short patches. A gap between lines runs on.
     labels, counts = imaging.components(gaps)
-    wide = np.zeros(len(counts))
-    np.maximum.at(wide, labels.ravel(), imaging.distance(gaps, limit=4 * UP).ravel())
+    wide = imaging.peaks(labels, imaging.distance(gaps, limit=4 * UP), len(counts))
     run = counts / np.maximum(2 * wide, 1)
     keep = (run >= 12 * UP) & (run >= 5 * 2 * wide)
     keep[0] = False
@@ -1363,15 +1365,13 @@ class _Builder:
         line = self.cfg.line_width / s
         core = imaging.opening(mask, 0.62 * line)
         labels, counts = imaging.components(core)
-        room = np.zeros(len(counts))
-        np.maximum.at(room, labels.ravel(), imaging.distance(core).ravel())
+        room = imaging.peaks(labels, imaging.distance(core), len(counts))
         # A corner or crossing swells a little. That is still part of the line.
         broad = (counts > 5 * line**2) | (room > 1.0 * line)
         broad[0] = False
         slim = mask & ~imaging.dilate(broad[labels], 1.5)
         labels, counts = imaging.components(slim)
-        room = np.zeros(len(counts))
-        np.maximum.at(room, labels.ravel(), imaging.distance(slim, 4 * UP).ravel())
+        room = imaging.peaks(labels, imaging.distance(slim, 4 * UP), len(counts))
         # A rim or corner left over from a broad area is short for its width.
         keep = counts >= np.maximum(10 * UP * UP, 4 * (2 * room) ** 2)
         keep[0] = False
@@ -1969,16 +1969,17 @@ class _Builder:
         )
         for members in _portions(strokes, LONGEST_SATIN):
             part = tuple(strokes[i] for i in members)
-            poly = unary_union(
-                [
-                    LineString((p, q)).buffer((u + v) / 4, quad_segs=6)
-                    for s in part
-                    for p, q, u, v in zip(
-                        s.points, s.points[1:], s.widths, s.widths[1:]
-                    )
-                    if p != q
-                ]
-            ).simplify(0.02)
+            legs = [
+                (p, q, (u + v) / 4)
+                for s in part
+                for p, q, u, v in zip(s.points, s.points[1:], s.widths, s.widths[1:])
+                if p != q
+            ]
+            strips = []
+            if legs:
+                lines = linestrings([v[:2] for v in legs])
+                strips = buffer(lines, [v[2] for v in legs], quad_segs=6)
+            poly = unary_union(strips).simplify(0.02)
             if poly.geom_type != "Polygon":
                 poly = max(poly.geoms, key=lambda g: g.area)
             self.push(

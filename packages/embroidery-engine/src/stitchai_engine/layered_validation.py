@@ -1,7 +1,9 @@
 from collections import Counter
 import math
-from shapely.geometry import Polygon, LineString, shape
+from shapely import covers, linestrings, prepare
+from shapely.geometry import Polygon, shape
 from shapely.ops import unary_union
+from .landings import near_duplicates
 from .tatami import components
 
 
@@ -12,13 +14,11 @@ def validate(
     errors = []
     st = Counter()
     density = Counter()
-    exact = Counter()
-    micro = {}
+    landings = []
     feature_cells = set()
     satin_ends = set()
     transitions = set()
     corners = set()
-    near = 0
     radius = cfg.density_cell / 10
     cell = lambda p: (
         math.floor(p[0] / cfg.density_cell),
@@ -71,6 +71,7 @@ def validate(
         errors.append("incomplete layer order")
     for i, l in enumerate(layers):
         guard = shape(l.permitted_geometry).intersection(geom).buffer(1e-8)
+        prepare(guard)
         seen = Counter()
         if i != l.order:
             errors.append("incorrect layer order")
@@ -102,26 +103,17 @@ def validate(
                 for cmd, b in zip(path.commands, pts[1:])
             ):
                 errors.append("invalid stitch commands")
-            for x, y in pts:
-                k = (math.floor(x / radius), math.floor(y / radius))
-                near += any(
-                    0 < math.dist((x, y), p) <= radius
-                    for i in (-1, 0, 1)
-                    for j in (-1, 0, 1)
-                    if (p := micro.get((k[0] + i, k[1] + j))) is not None
-                )
-                micro.setdefault(k, (x, y))
-                exact[(x, y)] += 1
-                density[
-                    (math.floor(x / cfg.density_cell), math.floor(y / cfg.density_cell))
-                ] += 1
-            for a, b in zip(pts, pts[1:]):
+            landings += pts
+            density.update(map(cell, pts))
+            legs = list(zip(pts, pts[1:]))
+            if legs:
+                missed = int((~covers(guard, linestrings(legs))).sum())
+                if missed:
+                    st["outside"] += missed
+            for a, b in legs:
                 length = math.dist(a, b)
                 st[key + "_movements"] += 1
                 st[key + "_length_mm"] += length
-                seg = LineString((a, b))
-                if not guard.covers(seg):
-                    st["outside"] += 1
                 if length < cfg.minimum - 1e-8:
                     st["short"] += 1
                 if length > cfg.maximum + 1e-8:
@@ -161,17 +153,19 @@ def validate(
         original_area=original.area,
         compensated_area=geom.area,
         area_difference=geom.area - original.area,
-        boundary_displacement_mm=original.boundary.hausdorff_distance(geom.boundary),
+        boundary_displacement_mm=0.0
+        if geom is original
+        else original.boundary.hausdorff_distance(geom.boundary),
         hole_intrusion=hole,
         unauthorized_overflow=overflow,
         collision_area=collision,
-        near_duplicate_observations_lower_bound=near,
+        near_duplicate_observations_lower_bound=near_duplicates(landings, radius),
         path_endpoint_cell_peak=max((density[k] for k in feature_cells), default=0),
         sharp_corner_cell_peak=max((density[k] for k in corners), default=0),
         satin_endpoint_cell_peak=max((density[k] for k in satin_ends), default=0),
         tatami_turn_cell_peak=max((density[k] for k in transitions), default=0),
         peak_cell_count=max(density.values(), default=0),
-        duplicate_positions=sum(n - 1 for n in exact.values()),
+        duplicate_positions=len(landings) - len(set(landings)),
         density_grid=sorted((x, y, n) for (x, y), n in density.items()),
     )
     stats.update(

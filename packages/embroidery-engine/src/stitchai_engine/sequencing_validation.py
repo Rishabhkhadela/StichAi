@@ -5,6 +5,8 @@ from itertools import groupby
 import math
 from shapely.geometry import LineString
 
+from .landings import near_duplicates
+
 
 def replay(nodes, edges, commands, order, cfg, groups=()):
     try:
@@ -326,19 +328,8 @@ def _replay(nodes, edges, commands, order, cfg, groups):
 
     def density(points):
         cells = Counter((math.floor(x / 0.5), math.floor(y / 0.5)) for x, y in points)
-        micro = {}
-        near = 0
-        for x, y in points:
-            a, b = math.floor(x / 0.05), math.floor(y / 0.05)
-            if any(
-                0 < math.dist((x, y), micro[k]) <= 0.05
-                for k in ((a + i, b + j) for i in (-1, 0, 1) for j in (-1, 0, 1))
-                if k in micro
-            ):
-                near += 1
-            micro.setdefault((a, b), (x, y))
         return dict(
-            near_duplicate_lower_bound=near,
+            near_duplicate_lower_bound=near_duplicates(points, 0.05),
             peak_per_half_mm_cell=max(cells.values(), default=0),
             duplicate_landings=len(points) - len(set(points)),
         )

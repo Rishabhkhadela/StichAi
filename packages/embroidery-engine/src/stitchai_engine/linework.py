@@ -22,6 +22,8 @@ from shapely import buffer, covers, linestrings, prepare, union_all
 from shapely.geometry import LineString, MultiLineString, Point
 from shapely.ops import unary_union
 
+from .recent import Recent
+
 GRID = 10
 THREAD = 0.4
 # A line needs two penetrations. Shorter stitches break thread or tie knots.
@@ -69,6 +71,9 @@ class LineConfig:
             raise ValueError("invalid line settings")
 
 
+_IMPRINTS = Recent(4)
+
+
 def imprint(needles, *, width=THREAD):
     """Area under the sewn thread, as one flat strip per stitch.
 
@@ -76,8 +81,13 @@ def imprint(needles, *, width=THREAD):
     here can therefore not be more generous than the final check.
     """
     p = np.asarray(needles, dtype=float)
-    legs = linestrings(np.stack([p[:-1], p[1:]], axis=1))
-    return union_all(buffer(legs, width / 2, cap_style="flat"))
+
+    def make():
+        legs = linestrings(np.stack([p[:-1], p[1:]], axis=1))
+        return union_all(buffer(legs, width / 2, cap_style="flat"))
+
+    # One path is measured by its technique, by a repair and by the final report.
+    return _IMPRINTS.get((p.tobytes(), width), make)
 
 
 @dataclass(frozen=True)
@@ -308,6 +318,7 @@ def place(points, landing, cfg, guard):
     reach = max(2, math.ceil(cfg.maximum / max(typical, 1e-6)) + 1)
     slack = cfg.corridor - 0.02
     inf = np.inf
+    px, py = points.T.copy()
     table = np.full((n, reach + 1), inf)
     loss = np.zeros((n, reach + 1), dtype=np.float32)
     for k in range(1, min(reach, n - 1) + 1):
@@ -323,11 +334,24 @@ def place(points, landing, cfg, guard):
         if k > 1:
             # Long stitches test every second sample. The chosen path is measured
             # exactly afterwards, against the full corridor and the drawn line.
-            inner = idx[:, None] + np.arange(1, k, 1 if k <= 12 else 2)[None]
-            p = points[inner] - a[:, None]
-            t = np.clip((p * d[:, None]).sum(axis=2) / (size**2)[:, None], 0, 1)
-            off = p - t[..., None] * d[:, None]
-            worst = np.hypot(off[..., 0], off[..., 1]).max(axis=1)
+            inner = np.arange(1, k, 1 if k <= 12 else 2)
+
+            def off(pick, inner):
+                at = idx[pick, None] + inner
+                x, y = px[at] - a[pick, :1], py[at] - a[pick, 1:]
+                u, v = d[pick, :1], d[pick, 1:]
+                t = np.clip((x * u + y * v) / (size[pick] ** 2)[:, None], 0, 1)
+                return np.hypot(x - t * u, y - t * v).max(axis=1)
+
+            if k > 6:
+                # Three samples refuse most stitches that cut a corner.
+                m = len(inner)
+                quick = off(slice(None), inner[[m // 4, m // 2, 3 * m // 4]])
+                keep = np.nonzero(quick <= max(slack, cfg.minimum + 0.05))[0]
+                if not len(keep):
+                    continue
+                idx, a, b, d, size = (v[keep] for v in (idx, a, b, d, size))
+            worst = off(slice(None), inner)
         fine = worst <= slack
         # A fold at a tip leaves the drawn tip outside, yet the stitch itself can
         # still lie exactly on the line. Check that direction only where needed.
@@ -350,20 +374,25 @@ def place(points, landing, cfg, guard):
         cost += np.where(w > slack, 40 * (w / cfg.corridor) ** 2, 0)
         table[rows + k, k] = cost + landing[rows + k]
         loss[rows + k, k] = w
-    span = np.arange(reach + 1)
-    best = np.full(n, inf)
+    span = np.arange(1, reach + 1)
+    # `reach` entries before the start stay unreachable, so no index needs a test.
+    ahead = np.full(n + reach, inf)
+    best = ahead[reach:]
     prior = np.zeros(n, dtype=np.int64)
     best[0] = 0.0
     first = 1
+    # No stitch is shorter than `least` samples. That many landings in a row cannot
+    # depend on each other, so they are decided together.
+    some = np.flatnonzero(np.isfinite(table).any(axis=0))
+    least = int(some[0]) if len(some) else reach
     for _ in range(12):
-        for i in range(first, n):
-            best[i], prior[i] = inf, 0
-            lo = min(i, reach)
-            total = best[i - span[1 : lo + 1]] + table[i, 1 : lo + 1]
-            k = int(np.argmin(total))
-            if total[k] < inf:
-                best[i] = total[k]
-                prior[i] = i - (k + 1)
+        for i in range(first, n, least):
+            here = np.arange(i, min(i + least, n))
+            total = ahead[here[:, None] + reach - span] + table[here, 1:]
+            k = total.argmin(axis=1)
+            low = total[here - i, k]
+            best[here] = low
+            prior[here] = np.where(low < inf, here - (k + 1), 0)
         # The exact last sample can be closer than one stitch to its neighbours.
         # Accept the nearest reachable landing and report the remainder.
         end = n - 1

@@ -139,6 +139,16 @@ def render(
     if not 0 <= count <= len(events):
         raise ValueError("command index outside timeline")
     density = Counter()
+    side = math.cos(math.radians(light)), math.sin(math.radians(light))
+    shades = {}
+
+    def shade(rgb, gain):
+        if (rgb, gain) not in shades:
+            shades[rgb, gain] = tuple(
+                min(255, round(v * gain + max(0, gain - 1) * 55)) for v in rgb
+            )
+        return shades[rgb, gain]
+
     for i in range(count):
         e = events[i]
         op = e["op"]
@@ -217,9 +227,7 @@ def render(
             dx, dy = b[0] - a[0], b[1] - a[1]
             length = math.hypot(dx, dy) or 1
             nx, ny = -dy / length, dx / length
-            lighting = nx * math.cos(math.radians(light)) + ny * math.sin(
-                math.radians(light)
-            )
+            lighting = nx * side[0] + ny * side[1]
             for fraction, offset, gain in (
                 (1, 0, 1 - shadow),
                 (0.78, 0, ambient),
@@ -227,11 +235,11 @@ def render(
                 (0.14, 0.22 * lighting, 1 + highlight),
             ):
                 ox, oy = nx * w * offset, ny * w * offset
-                col = tuple(
-                    min(255, round(v * gain + max(0, gain - 1) * 55)) for v in rgb
-                )
                 stroke(
-                    (a[0] + ox, a[1] + oy), (b[0] + ox, b[1] + oy), col, w * fraction
+                    (a[0] + ox, a[1] + oy),
+                    (b[0] + ox, b[1] + oy),
+                    shade(rgb, gain),
+                    w * fraction,
                 )
         else:
             stroke(a, b, rgb, 1.6)

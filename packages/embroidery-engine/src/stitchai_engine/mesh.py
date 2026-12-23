@@ -54,8 +54,7 @@ def find_cells(bare, mask, *, largest):
         return None
     n = len(counts)
     room = imaging.distance(ok[labels], limit=int(math.sqrt(largest)) + 2)
-    deep = np.zeros(n)
-    np.maximum.at(deep, labels.ravel(), room.ravel())
+    deep = imaging.peaks(labels, room, n)
     # Which color surrounds an opening: look at the pixels just outside it.
     ring = np.zeros(n)
     own = np.zeros(n)

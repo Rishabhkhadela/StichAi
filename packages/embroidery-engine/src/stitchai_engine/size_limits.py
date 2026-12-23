@@ -255,29 +255,29 @@ def _openings(graph, v, limit):
     )
     covered = np.bincount(labels.ravel(), weights=v.sewn.ravel(), minlength=len(counts))
     room = imaging.distance(bare)
-    widest = np.zeros(len(counts))
-    np.maximum.at(widest, labels.ravel(), room.ravel())
+    widest = imaging.peaks(labels, room, len(counts))
     out, tiny = [], 0
     mm = graph.metrics["mm_per_source_pixel"]
+    # Pixels of every spot, row by row.
+    pixels = np.argsort(labels, axis=None, kind="stable")
+    begin = np.searchsorted(labels.ravel()[pixels], np.arange(len(counts) + 1))
+    areas = [(o.id, o.polygon) for o in graph.active if o.polygon is not None]
+    lines = [
+        (o.id, np.concatenate([np.array(s.points) for s in o.strokes]))
+        for o in graph.active
+        if o.polygon is None and o.strokes
+    ]
     for k in np.flatnonzero(counts * v.unit**2 >= 0.12).tolist():
         if not k or k in edge or covered[k] <= 0.5 * counts[k]:
             continue
         area = float(counts[k]) * v.unit**2
         width = 2 * float(widest[k]) * v.unit
-        ys, xs = np.nonzero(labels == k)
+        ys, xs = np.divmod(pixels[begin[k] : begin[k + 1]], labels.shape[1])
         best = int(room[ys, xs].argmax())
         x, y = v.place(xs[best] + 0.5, ys[best] + 0.5)
         spot = Point(float(x), float(y))
-        near = sorted(
-            (o.polygon.distance(spot), o.id)
-            for o in graph.active
-            if o.polygon is not None and o.polygon.distance(spot) < 2.0
-        )
-        near += sorted(
-            (min(_gap(s, spot) for s in o.strokes), o.id)
-            for o in graph.active
-            if o.polygon is None and o.strokes
-        )
+        near = [(d, i) for i, g in areas if (d := g.distance(spot)) < 2.0]
+        near += [(_gap(p, spot), i) for i, p in lines]
         ids = [k for d, k in sorted(near)[:3] if d < 2.0]
         # Rows end half a thread beyond their needle points on both sides.
         need = GAP + THREAD
@@ -337,8 +337,7 @@ def _openings(graph, v, limit):
     return out, tiny
 
 
-def _gap(stroke, spot):
-    p = np.array(stroke.points)
+def _gap(p, spot):
     return float(np.hypot(*(p - (spot.x, spot.y)).T).min())
 
 

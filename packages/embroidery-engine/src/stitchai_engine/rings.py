@@ -270,17 +270,16 @@ def _roundness(absorbance, owner, black, center, reach, room):
         if use.sum() < 12:
             return stretch
         errors = np.full((n, len(tries)), np.inf)
-        for a in range(n):
-            for b, e in enumerate(tries):
-                at = np.minimum(r[use] * (1 + e), len(rows) - 1.001)
-                i = at.astype(int)
-                f = (at - i)[:, None]
-                good = known[i, a] & known[i + 1, a]
-                if good.sum() < 0.5 * use.sum():
-                    continue
-                look = mean[i, a] * (1 - f) + mean[i + 1, a] * f
-                miss = np.abs(look - middle[use]).max(axis=1)
-                errors[a, b] = np.minimum(miss[good], 0.3).mean()
+        wanted = middle[use][:, None]
+        for b, e in enumerate(tries):
+            at = np.minimum(r[use] * (1 + e), len(rows) - 1.001)
+            i = at.astype(int)
+            f = (at - i)[:, None, None]
+            good = known[i] & known[i + 1]
+            look = mean[i] * (1 - f) + mean[i + 1] * f
+            miss = np.minimum(np.abs(look - wanted).max(axis=2), 0.3)
+            for a in np.flatnonzero(good.sum(axis=0) >= 0.5 * use.sum()).tolist():
+                errors[a, b] = miss[good[:, a], a].mean()
         best = errors.min(axis=1)
         fine = np.isfinite(best) & (best < 0.12)
         if fine.sum() < 0.4 * n:

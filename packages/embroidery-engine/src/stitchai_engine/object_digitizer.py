@@ -2,7 +2,7 @@
 
 import math
 from collections import Counter
-from dataclasses import asdict
+from dataclasses import asdict, fields
 
 import numpy as np
 from shapely.geometry import LineString, MultiLineString, Point, mapping, shape
@@ -421,6 +421,32 @@ def plan_object(o, *, near=None, fabric=None):
     )
 
 
+def _record(layer):
+    """The same record as `asdict`, without copying every single number."""
+
+    def point(p):
+        return dict(x_mm=p.x_mm, y_mm=p.y_mm)
+
+    paths = []
+    for path in layer.paths:
+        row = {f.name: getattr(path, f.name) for f in fields(path)}
+        row["needle_positions"] = tuple(map(point, path.needle_positions))
+        row["commands"] = tuple(
+            dict(
+                command_type=c.command_type,
+                point=None if c.point is None else point(c.point),
+                source_region_id=c.source_region_id,
+                color_id=c.color_id,
+            )
+            for c in path.commands
+        )
+        row["statistics"] = asdict(path.statistics)
+        paths.append(row)
+    return {f.name: getattr(layer, f.name) for f in fields(layer)} | dict(
+        paths=tuple(paths)
+    )
+
+
 def _build(
     o,
     needles,
@@ -458,7 +484,7 @@ def _build(
         compensated=mapping(polygon),
         insets=[],
         original_paths=[],
-        layers=[asdict(layer)],
+        layers=[_record(layer)],
         selection="object-graph",
         strategies=["NONE"],
         coverage=dict(top=coverage),
@@ -777,7 +803,7 @@ def _enter(o, plan, entry, *, exact=False):
     info["entry_travel_stitches"] = len(walk) - 1
     if info["embedded_foundation_stitches"] is not None:
         info["embedded_foundation_stitches"] += len(walk) - 1
-    return dict(plan, layers=[asdict(layer)], statistics=stats, object=info)
+    return dict(plan, layers=[_record(layer)], statistics=stats, object=info)
 
 
 def digitize(graph, *, settings=None, progress=lambda *_: None):

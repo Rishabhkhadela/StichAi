@@ -12,7 +12,11 @@ import numpy as np
 from shapely import contains_xy, covers, linestrings, prepare
 from shapely.geometry import LineString
 
+from .recent import Recent
+
 GRID = 10
+# Search graphs of the last shapes. Several tries on one shape share its graph.
+_GRAPHS = Recent(6)
 
 
 class Travel:
@@ -25,6 +29,10 @@ class Travel:
         prepare(polygon)
 
     def _build(self):
+        key = self.polygon.wkb, self.minimum, self.maximum, self.budget
+        self.nodes, self.spots, self.links = _GRAPHS.get(key, self._make)
+
+    def _make(self):
         g = self.polygon
         x0, y0, x1, y1 = g.bounds
         step = max(6, math.ceil(math.sqrt(g.area / self.budget) * GRID))
@@ -49,25 +57,28 @@ class Travel:
         q = np.unique(np.concatenate(found), axis=0)
         p = q / GRID
         p = p[contains_xy(g, p[:, 0], p[:, 1])]
-        self.nodes = p
-        self.spots = [tuple(v) for v in p.tolist()]
+        spots = [tuple(v) for v in p.tolist()]
         reach = min(self.maximum, max(1.3, 0.32 * step))
         n = len(p)
-        self.links = [[] for _ in range(n)]
+        links = [[] for _ in range(n)]
         pairs = []
-        for i in range(0, n, 256):
-            d = np.hypot(*(p[i : i + 256, None] - p[None]).transpose(2, 0, 1))
+        for i in range(0, n, 64):
+            # Nodes are sorted by x. Everything past `far` is out of reach.
+            block = p[i : i + 64]
+            far = np.searchsorted(p[:, 0], block[-1, 0] + reach + 1e-6, side="right")
+            d = np.hypot(*(block[:, None] - p[None, i:far]).transpose(2, 0, 1))
             u, v = np.nonzero((d >= self.minimum) & (d <= reach))
-            keep = u + i < v
-            pairs.append(np.stack([u[keep] + i, v[keep]], axis=1))
+            keep = u < v
+            pairs.append(np.stack([u[keep] + i, v[keep] + i], axis=1))
         pairs = np.concatenate(pairs) if pairs else np.zeros((0, 2), dtype=int)
         if not len(pairs):
-            return
+            return p, spots, links
         ok = covers(g, linestrings(p[pairs]))
         size = np.hypot(*(p[pairs[:, 0]] - p[pairs[:, 1]]).T)
         for (u, v), d in zip(pairs[ok].tolist(), size[ok].tolist()):
-            self.links[u].append((v, d))
-            self.links[v].append((u, d))
+            links[u].append((v, d))
+            links[v].append((u, d))
+        return p, spots, links
 
     def _near(self, point):
         d = np.hypot(*(self.nodes - np.asarray(point)).T)
@@ -124,6 +135,8 @@ class Travel:
             return None
         goal = dict(self._near(b))
         best, prior, queue = {}, {}, []
+        # Only a stitch between two used points can be a repeated one.
+        worn = {p for e in self.used for p in e}
         # A fixed price per stitch prefers a few normal stitches over many short ones.
         price = 0.4
         for i, d in self._near(a):
@@ -139,9 +152,10 @@ class Travel:
             if i in goal and d + goal[i] + price < final[0]:
                 final = (d + goal[i] + price, i)
             spot = self.spots[i]
+            seen = spot in worn
             for j, size in self.links[i]:
                 # Thread piles up when the same stitch repeats. Spread the travel.
-                again = self.used[frozenset((spot, self.spots[j]))] if self.used else 0
+                again = self.used[frozenset((spot, self.spots[j]))] if seen else 0
                 total = d + size + price + 3.0 * again
                 if total < best.get(j, math.inf):
                     best[j], prior[j] = total, i

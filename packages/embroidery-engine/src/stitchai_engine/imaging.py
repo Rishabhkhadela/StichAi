@@ -150,11 +150,14 @@ def bilinear(v, x, y):
     """Lookup at pixel-center coordinates that already lie inside the field."""
     i, j = y.astype(np.intp), x.astype(np.intp)
     f, g = y - i, x - j
+    w = v.shape[1]
+    at, flat = i * w + j, v.ravel()
+    up, left = 1 - f, 1 - g
     return (
-        v[i, j] * (1 - g) * (1 - f)
-        + v[i, j + 1] * g * (1 - f)
-        + v[i + 1, j] * (1 - g) * f
-        + v[i + 1, j + 1] * g * f
+        flat[at] * left * up
+        + flat[at + 1] * g * up
+        + flat[at + w] * left * f
+        + flat[at + w + 1] * g * f
     )
 
 
@@ -188,6 +191,8 @@ def _distance(mask, cap):
     if wide.any():
         out[wide] = _envelope(squared[wide], cap)
     narrow = np.flatnonzero(~wide)
+    # Rows with a similar reach go together, so that short ones finish early.
+    narrow = narrow[np.argsort(peak[narrow], kind="stable")]
     for k in range(0, len(narrow), BAND):
         pick = narrow[k : k + BAND]
         near = squared[pick]
@@ -338,6 +343,15 @@ def components(mask, *, diagonal=True, limit=20000):
         labels[ys[i], s[i] : e[i]] = k
         counts[k] += e[i] - s[i]
     return labels, np.array(counts)
+
+
+def peaks(labels, values, count):
+    """Largest value inside each label."""
+    out = np.zeros(count)
+    # Equal number types keep NumPy on its fast path.
+    index = np.asarray(labels).ravel().astype(np.intp)
+    np.maximum.at(out, index, np.asarray(values).ravel().astype(float))
+    return out
 
 
 def drop_small(mask, minimum, *, diagonal=True):
@@ -805,12 +819,13 @@ def _purity(rgb):
     return float((a.max() - a.min()) / max(float(a.max()), 1e-6))
 
 
-def ink_layers(absorbance, inks, *, softness=5.0, blend=2.0):
+def ink_layers(absorbance, inks, *, softness=5.0, blend=2.0, tint=None):
     """Split density between threads. Returns an array (inks, height, width).
 
     `blend` is how far, in pixels, the picture smears black into a color beside it.
+    `tint` is the known result of `_tint` for this field.
     """
-    hue, tint = _tint(absorbance)
+    hue, tint = tint or _tint(absorbance)
     plain = any(v.hue is None for v in inks)
     limit = np.full(tint.shape, NEUTRAL + 0.03, dtype=np.float32)
     colored = [v for v in inks if v.hue is not None]

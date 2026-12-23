@@ -159,12 +159,14 @@ class EmbroideryObject:
             g = shape(self.geometry)
             if g.geom_type != "Polygon" or g.is_empty or not g.is_valid:
                 raise GraphError("object geometry must be one valid polygon")
+            # An object never changes, so its shape is built once.
+            object.__setattr__(self, "_polygon", g)
         if self.minimum_design_width_mm is not None:
             _number(self.minimum_design_width_mm, 0)
 
     @property
     def polygon(self):
-        return None if self.geometry is None else shape(self.geometry)
+        return None if self.geometry is None else self._polygon
 
 
 @dataclass(frozen=True)

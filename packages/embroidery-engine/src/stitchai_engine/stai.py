@@ -35,15 +35,20 @@ def parse(data):
 
     try:
         obj = json.loads(data.decode("utf8"), object_pairs_hook=unique)
-        stack = [(obj, 0)]
-        while stack:
-            v, depth = stack.pop()
-            if depth > 64 or isinstance(v, float) and not math.isfinite(v):
-                raise ValueError("invalid nesting or number")
-            children = (
-                v.values() if isinstance(v, dict) else v if isinstance(v, list) else ()
-            )
-            stack.extend((child, depth + 1) for child in children)
+        # One level of nesting after the other.
+        level, depth = [[obj]], 0
+        while level:
+            deeper = []
+            for holder in level:
+                for v in holder.values() if type(holder) is dict else holder:
+                    kind = type(v)
+                    if kind is dict or kind is list:
+                        deeper.append(v)
+                    elif kind is float and not math.isfinite(v):
+                        raise ValueError("invalid nesting or number")
+                    if depth > 64:
+                        raise ValueError("invalid nesting or number")
+            level, depth = deeper, depth + 1
         return obj
     except RecursionError as exc:
         raise ValueError("nesting limit") from exc
@@ -158,7 +163,11 @@ _verified = ContextVar("verified_stai", default=None)
 
 @contextmanager
 def verification_scope():
-    """One synchronous conversion. Only identical, independently rebuilt bytes can hit."""
+    """One synchronous conversion. Only identical, independently rebuilt bytes can hit.
+
+    The SHA-256 of the complete document stands for its bytes, so a large document is
+    rebuilt once as well and needs no second copy in memory.
+    """
     token = _verified.set(frozenset())
     try:
         yield
@@ -177,7 +186,8 @@ def verify(doc):
     if len(raw) > LIMIT:
         raise ValueError("native document size limit")
     known = _verified.get()
-    if known is not None and raw in known:
+    stamp = None if known is None else sha256(raw).digest()
+    if stamp is not None and stamp in known:
         return doc
     expected = make_document(
         doc["name"],
@@ -189,6 +199,6 @@ def verify(doc):
     )
     if canonical(expected) != raw:
         raise ValueError("unsupported schema, integrity or source/stream disagreement")
-    if known is not None and len(known) < 2 and len(raw) <= 4 * 1024 * 1024:
-        _verified.set(known | {raw})
+    if stamp is not None and len(known) < 4:
+        _verified.set(known | {stamp})
     return doc

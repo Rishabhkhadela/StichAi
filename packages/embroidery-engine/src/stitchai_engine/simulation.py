@@ -125,11 +125,12 @@ def load_scene(
         raise ValueError("input required")
     if not 1 <= limit <= LIMIT:
         raise ValueError("simulation command limit")
-    doc = (
-        verify(parse(stai) if isinstance(stai, bytes) else read_json(stai))
-        if stai
-        else None
-    )
+    doc = None
+    if isinstance(stai, dict):
+        # Already parsed. Its content is still verified like that of a file.
+        doc = verify(stai)
+    elif stai:
+        doc = verify(parse(stai) if isinstance(stai, bytes) else read_json(stai))
     threads = dict(doc["threads"]) if doc else {}
     profile = None
     if manifest:
@@ -292,7 +293,7 @@ def load_scene(
         }
     if (
         stai
-        and not isinstance(stai, bytes)
+        and not isinstance(stai, (bytes, dict))
         and not validation
         and Path(stai).name == "design.stai"
     ):

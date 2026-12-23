@@ -158,7 +158,7 @@ def process_objects(data, c, s, stage, export, *, why="chosen by user"):
     tick("validating_geometry", canonical(doc["commands"]))
     native = canonical(doc)
     limit(len(native) <= s.artifact_bytes)
-    verify(parse(native))
+    published = verify(parse(native))
     files["design.stai"] = native
     files["object_graph.json"] = canonical(graph.to_dict())
     files["source_audit.json"] = canonical(result.audit)
@@ -183,7 +183,7 @@ def process_objects(data, c, s, stage, export, *, why="chosen by user"):
         dict(status=status.lower(), reason=reason)
     )
     tick("rendering", files["export_validation.json"])
-    scene = load_scene(stai=native, limit=s.events)
+    scene = load_scene(stai=published, limit=s.events)
     steps = json.loads(files.get("quantization.json", b"[]"))
     previous = [0.0, 0.0]
     for event, step in zip(scene["events"], steps, strict=True) if steps else ():

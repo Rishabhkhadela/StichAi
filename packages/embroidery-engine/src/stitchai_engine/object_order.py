@@ -9,6 +9,7 @@ relations are hard limits and are never traded for a shorter move.
 import math
 import random
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 import numpy as np
 
@@ -61,9 +62,108 @@ def _score(order, cost, first):
     return float(state.min())
 
 
-def _floor(order, near, open_):
-    """No choice of entry points can make this order cheaper than this."""
-    return open_[order[0]] + sum(near[a][b] for a, b in zip(order, order[1:]))
+@lru_cache(64)
+def _pairs(n, size):
+    """(piece, place) for places in front of the piece and for places behind it."""
+    i, j = np.indices((n - size + 1, n - size + 1))
+    return (i[j < i], j[j < i]), (i[j > i], j[j > i])
+
+
+@lru_cache(64)
+def _stretches(n):
+    i, j = np.indices((n + 1, n + 1))
+    keep = j >= i + 2
+    return i[keep], j[keep]
+
+
+class _Tour:
+    """One order with the cost of every beginning and every ending.
+
+    A changed order shares its beginning and its ending with the present one. Only the
+    part between them is new, so most changes are refused after a few additions. Sums
+    in another sequence differ in the last digits. `SAFE` covers that, and whatever
+    passes is measured again from the start.
+    """
+
+    SAFE = 1e-7
+
+    def __init__(self, order, cost, first, near, open_):
+        self.order, self.cost, self.first = order, cost, first
+        self.near, self.open = near, open_
+        n = len(order)
+        state = first[order[0]]
+        self.ahead = [state]
+        for a, b in zip(order, order[1:]):
+            state = np.minimum.reduce(state[:, None] + cost[a][b])
+            self.ahead.append(state)
+        rest = np.zeros(len(state))
+        self.behind = [rest]
+        for i in range(n - 2, -1, -1):
+            rest = (cost[order[i]][order[i + 1]] + rest[None]).min(axis=1)
+            self.behind.append(rest)
+        self.behind.reverse()
+        # The same with the cheapest entry of every step. Position n is the open end.
+        o = np.array(order)
+        self.step = near[o[:, None], o]
+        go = self.step.ravel()
+        there = np.cumsum(go[1 :: n + 1])
+        self.there = np.concatenate([[0.0], there])
+        self.back = np.concatenate([[0.0], np.cumsum(go[n :: n + 1])])
+        self.enter = np.vstack([open_[o][None], self.step])
+        self.leave = np.hstack([self.step, np.zeros((n, 1))])
+        self.base = np.concatenate([[0.0], open_[o[0]] + self.there])
+        self.tail = np.concatenate([self.there[-1] - self.there, [0.0]])
+
+    def moves(self, size, limit):
+        """Places for every short piece that may cost less than `limit`.
+
+        Each is (piece, place in the order without it, turned around), in that order.
+        """
+        n, there = len(self.order), self.there
+        (i, j), (u, v) = _pairs(n, size)
+        last = i + size - 1
+        a = self.base[j] + there[i - 1] - there[j]
+        a += self.leave[i - 1, i + size] + self.tail[i + size]
+        e = v + size - 1
+        b = self.base[u] + self.enter[u, u + size] + there[e] - there[u + size]
+        b += self.tail[e + 1]
+        end = u + size - 1
+        found = []
+        for way in range(2 if size > 1 else 1):
+            run = self.back if way else there
+            p, q = (last, i) if way else (i, last)
+            low = a + self.enter[j, p] + self.leave[q, j] + run[last] - run[i]
+            k = np.flatnonzero(low <= limit)
+            found += zip(i[k].tolist(), j[k].tolist(), [way] * len(k))
+            p, q = (end, u) if way else (u, end)
+            low = b + self.step[e, p] + self.leave[q, e + 1] + run[end] - run[u]
+            k = np.flatnonzero(low <= limit)
+            found += zip(u[k].tolist(), v[k].tolist(), [way] * len(k))
+        return sorted(found)
+
+    def turns(self, limit):
+        """Stretches (from, up to) that may cost less than `limit` turned around."""
+        i, j = _stretches(len(self.order))
+        low = self.base[i] + self.enter[i, j - 1] + self.back[j - 1] - self.back[i]
+        low += self.leave[i, j] + self.tail[j]
+        k = np.flatnonzero(low <= limit)
+        return list(zip(i[k].tolist(), j[k].tolist()))
+
+    def value(self, i, middle, j):
+        cost, order = self.cost, self.order
+        if i:
+            state = self.ahead[i - 1]
+            last = order[i - 1]
+        else:
+            state, last = self.first[middle[0]], middle[0]
+            middle = middle[1:]
+        for b in middle:
+            state = np.minimum.reduce(state[:, None] + cost[last][b])
+            last = b
+        if j < len(order):
+            state = np.minimum.reduce(state[:, None] + cost[last][order[j]])
+            state = state + self.behind[j]
+        return float(state.min())
 
 
 def _choices(order, cost, first):
@@ -166,50 +266,64 @@ def _block(group, here, rounds, kicks, opening=False):
             order.append(min(ready, key=lambda i: (first[i].min(), i)))
             left.remove(order[-1])
         begun = [(_score(order, cost, first), order)]
-    table = near.tolist()
-    open_ = [float(f.min()) for f in first]
+    open_ = np.array([float(f.min()) for f in first])
     tied = any(s.after for s in group)
 
-    def better(trial, value):
-        # The bound is exact up to rounding. Most orders end here.
-        if _floor(trial, table, open_) > value + 1e-6:
+    def better(tour, i, middle, j, value):
+        if tour.value(i, middle, j) >= value - 1e-6 + tour.SAFE:
             return None
+        trial = tour.order[:i] + middle + tour.order[j:]
         if tied:
             place = {group[k].key: at for at, k in enumerate(trial)}
             if not _allowed(trial, group, place):
                 return None
         new = _score(trial, cost, first)
-        return new if new < value - 1e-6 else None
+        return (new, trial) if new < value - 1e-6 else None
 
     def refine(value, order):
         """Move short pieces and turn stretches around until nothing helps."""
+        tour = _Tour(order, cost, first, near, open_)
+        # The bounds are exact up to rounding. Most orders end there.
+        slack = 1e-6 + tour.SAFE
         for _ in range(rounds):
             changed = False
-            for size in (1, 2, 3):
-                for i in range(n - size + 1):
-                    part = order[i : i + size]
-                    rest = order[:i] + order[i + size :]
-                    for j in range(len(rest) + 1):
-                        if j == i:
+            for size in range(1, min(3, n) + 1):
+                begin = 0
+                while begin is not None:
+                    left, begin = begin, None
+                    for i, j, way in tour.moves(size, value + slack):
+                        if i < left:
                             continue
-                        for piece in (part, part[::-1]) if size > 1 else (part,):
-                            trial = rest[:j] + piece + rest[j:]
-                            new = better(trial, value)
-                            if new is not None:
-                                value, order, changed = new, trial, True
-                                break
+                        order = tour.order
+                        piece = order[i : i + size]
+                        if way:
+                            piece = piece[::-1]
+                        if j < i:
+                            got = j, piece + order[j:i], i + size
                         else:
-                            continue
-                        break
-            for i in range(n - 1):
-                for j in range(i + 2, n + 1):
-                    trial = order[:i] + order[i:j][::-1] + order[j:]
-                    new = better(trial, value)
+                            got = i, order[i + size : j + size] + piece, j + size
+                        new = better(tour, *got, value)
+                        if new is not None:
+                            value, changed = new[0], True
+                            tour = _Tour(new[1], cost, first, near, open_)
+                            # One move for each piece. Go on with the next piece.
+                            begin = i + 1
+                            break
+            after = 0, 0
+            while after is not None:
+                left, after = after, None
+                for i, j in tour.turns(value + slack):
+                    if (i, j) < left:
+                        continue
+                    new = better(tour, i, tour.order[i:j][::-1], j, value)
                     if new is not None:
-                        value, order, changed = new, trial, True
+                        value, changed = new[0], True
+                        tour = _Tour(new[1], cost, first, near, open_)
+                        after = i, j + 1
+                        break
             if not changed:
                 break
-        return value, order
+        return value, tour.order
 
     begun = sorted((v, tuple(o)) for v, o in begun)
     value, order = min(refine(v, list(o)) for v, o in dict.fromkeys(begun))
