@@ -5,11 +5,12 @@ import importlib.util
 import io
 import json
 import math
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import pytest
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 from shapely.geometry import LineString, Point, Polygon, box
 from stitchai_engine import (
     fidelity,
@@ -18,7 +19,9 @@ from stitchai_engine import (
     imaging,
     interpret,
     mesh,
+    object_conversion,
     ruling,
+    source_audit,
     stroke_graph,
 )
 from stitchai_engine.object_digitizer import digitize
@@ -397,3 +400,32 @@ def test_published_ornaments_match_their_manifest():
         data = (ROOT / case["file"]).read_bytes()
         assert hashlib.sha256(data).hexdigest() == case["sha256"]
         assert "Original artwork" in case["license"]
+
+
+# --- thread color beside another thread --------------------------------------
+
+
+@pytest.mark.parametrize(
+    "spool, matches", [((30, 30, 34), True), ((96, 52, 30), False)]
+)
+def test_a_line_between_two_threads_is_judged_by_its_own_pixels(spool, matches):
+    """A soft picture browns a black line on orange. The spool must not follow."""
+    size, over = 90, 8
+    big = Image.new("RGB", (size * over, size * over), "white")
+    pen = ImageDraw.Draw(big)
+    pen.rectangle([15 * over, 15 * over, 75 * over, 75 * over], fill=(230, 120, 20))
+    pen.rectangle([42 * over, 15 * over, 46 * over, 75 * over], fill=(30, 30, 34))
+    soft = big.filter(ImageFilter.GaussianBlur(0.8 * over))
+    soft = soft.resize((size, size), Image.Resampling.BOX)
+    raw = io.BytesIO()
+    soft.save(raw, "PNG")
+    graph = interpret.interpret(
+        raw.getvalue(), interpret.InterpretConfig(width_mm=40), name="line"
+    )
+    dark = min(graph.colors, key=lambda n: sum(graph.colors[n]))
+    graph = replace(graph, colors=dict(graph.colors, **{dark: spool}))
+    seen = source_audit.audit(raw.getvalue(), graph, digitize(graph)[0])
+    row = seen["threads"][dark]
+    assert (row["error"] <= object_conversion.THREAD_COLOR) == matches, row
+    # The unfiltered number stays in the report.
+    assert row["error_with_edges"] >= 0

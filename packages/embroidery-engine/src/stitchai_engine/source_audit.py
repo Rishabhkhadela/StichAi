@@ -17,8 +17,8 @@ from . import imaging
 THREAD = 0.4
 # CIE76 distance that nobody would call the same thread, even with shading.
 COLOR_LIMIT = 30.0
-
-
+# Where two threads meet, a picture mixes them over about this many of its pixels.
+EDGE_PX = 1.25
 # Smallest opening, in source pixels, for a count that does not depend on the size.
 OPENING_PX = 6
 
@@ -98,6 +98,13 @@ def _clusters(mask, floor, unit, place, limit=12):
         if len(out) >= limit:
             break
     return out
+
+
+def _typical(pixels, thread):
+    """The usual color of these pixels, and how far the spool is from it."""
+    tone = np.median(pixels, axis=0)
+    error = np.linalg.norm(_lab(tone[None]) - _lab(thread[None]))
+    return [int(round(float(v))) for v in tone], round(float(error), 1)
 
 
 class Scene:
@@ -239,7 +246,7 @@ def audit(raw, graph, document, seen=None):
         # The picture also blends two threads that meet, over about one of its pixels.
         # A mix that holds a good part of the sewn thread is no wrong color there.
         for i in range(len(names)):
-            beside = imaging.dilate(owner == i + 1, 1.25 * k)[ys, xs]
+            beside = imaging.dilate(owner == i + 1, EDGE_PX * k)[ys, xs]
             beside &= (owner[core] != i + 1) & (gap > COLOR_LIMIT)
             for part in (0.4, 0.55, 0.7, 0.85):
                 mix = part * thread[beside] + (1 - part) * palette[i]
@@ -251,15 +258,20 @@ def audit(raw, graph, document, seen=None):
         wrong_share = round(float(wrong.sum()) / total, 5)
         # The picture's typical color under each thread, against the spool to load.
         for i, name in enumerate(names):
-            under = seen[(owner[core] == i + 1) & ~thin]
-            if len(under) * unit**2 < 1:
+            mine = (owner[core] == i + 1) & ~thin
+            if mine.sum() * unit**2 < 1:
                 continue
-            typical = np.median(under, axis=0)
-            error = np.linalg.norm(_lab(typical[None]) - _lab(palette[i : i + 1]))
+            # Beside another thread the picture mixes both, as it does beside cloth.
+            others = imaging.dilate(sewn & (owner != i + 1), EDGE_PX * k)[ys, xs]
+            clear = mine & ~others
+            solid = clear.sum() * unit**2 >= 1
+            typical, error = _typical(seen[clear if solid else mine], palette[i])
             threads[name] = dict(
-                source_rgb=[int(round(float(v))) for v in typical],
-                error=round(float(error), 1),
-                area_mm2=round(len(under) * unit**2, 1),
+                source_rgb=typical,
+                error=error,
+                area_mm2=round(float((clear if solid else mine).sum()) * unit**2, 1),
+                # The same with every pixel that touches another thread.
+                error_with_edges=_typical(seen[mine], palette[i])[1],
             )
 
     bare = ~ink & ~outside
@@ -289,7 +301,7 @@ def audit(raw, graph, document, seen=None):
     same[edge] = same[0] = False
     lost = _lost(ink, to_thread <= slack, graph, unit, pixel, place)
     return dict(
-        method="source-pixels-3",
+        method="source-pixels-4",
         sample_mm=round(unit, 4),
         tolerance_mm=round(slack, 3),
         source_ink_mm2=round(total * unit**2, 2),

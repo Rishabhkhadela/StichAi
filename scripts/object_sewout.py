@@ -64,9 +64,42 @@ SAMPLES = (
     ),
     ("5 linework", "vine", None, "Do narrow curved stems keep even width?"),
     ("5 linework", "mirrored-moth", None, "Do fine double lines stay open and even?"),
-    ("6 fabric comparison", "monogram", "cotton", "Sew this and the plain file."),
-    ("6 fabric comparison", "monogram", "knit", "Sew this and the plain file."),
-    ("6 fabric comparison", "monogram", "denim", "Sew this and the plain file."),
+    (
+        "6 fabric comparison",
+        "bracket",
+        "cotton",
+        "How much narrower do satin bars sew out than planned?",
+    ),
+    (
+        "6 fabric comparison",
+        "bracket",
+        "knit",
+        "How much narrower do satin bars sew out than planned?",
+    ),
+    (
+        "6 fabric comparison",
+        "bracket",
+        "denim",
+        "How much narrower do satin bars sew out than planned?",
+    ),
+    (
+        "6 fabric comparison",
+        "leaf",
+        "cotton",
+        "How far does a fill pull in, and do its rows stay closed?",
+    ),
+    (
+        "6 fabric comparison",
+        "leaf",
+        "knit",
+        "How far does a fill pull in, and do its rows stay closed?",
+    ),
+    (
+        "6 fabric comparison",
+        "leaf",
+        "denim",
+        "How far does a fill pull in, and do its rows stay closed?",
+    ),
 )
 # Credit that must stay with everything made from these pictures. See RIGHTS.md.
 TWEMOJI = (
@@ -85,6 +118,18 @@ CHECKS = (
 )
 
 
+def look(plan):
+    """How one object is sewn: technique, row distance, and whether rows were added."""
+    o = plan["object"]
+    way = o.get("technique"), o.get("spacing_mm")
+    tries = [
+        a
+        for a in o.get("attempts", ())
+        if (a.get("technique"), a.get("spacing_mm")) == way
+    ]
+    return *way, bool(tries and tries[-1].get("repaired"))
+
+
 def underlay(doc):
     """What lies below the visible stitches, in words, by stitch type."""
     out = {}
@@ -94,6 +139,8 @@ def underlay(doc):
         below = report.get("fabric_foundation") or (
             "center run" if p["strategy"] == "satin" else "none"
         )
+        if look(p)[2]:
+            below = "added rows" if below == "none" else below + " and added rows"
         out.setdefault(kind, set()).add(below)
     return "; ".join(f"{k}: {', '.join(sorted(v))}" for k, v in sorted(out.items()))
 
@@ -186,7 +233,7 @@ def main(out):
         rows = json.loads(path.read_text(encoding="utf-8"))
         rows = rows["cases"] if isinstance(rows, dict) else rows
         cases.update({c["id"]: c for c in rows})
-    pages, index = [], []
+    pages, index, plain = [], [], {}
     for group, key, fabric, question in SAMPLES:
         case = cases[key]
         raw = Path(case["file"]).read_bytes()
@@ -203,6 +250,10 @@ def main(out):
         if done.quality != "SUPPORTED":
             raise ValueError(f"{key} is not ready: {done.reasons}")
         doc, name = done.document, key + (f"-{fabric}" if fabric else "")
+        ways = [(p["object"]["id"], look(p)) for p in doc["plans"]]
+        if fabric and ways != plain[key]:
+            raise ValueError(f"{name} differs from the plain file in more than fabric")
+        plain.setdefault(key, ways)
         size = done.graph.width_mm, done.graph.height_mm
         hoop = case.get("hoop_mm") or (
             config.get("hoop_width", 100),
@@ -235,7 +286,9 @@ def main(out):
             _, off = outside(doc, actual)
             if external(data, actual) != "matched" or off:
                 raise ValueError(f"{name} failed the independent check")
-            folder = out / name / profile
+            # Files that depend on a controller setting never lie beside strict ones.
+            kind = "strict" if profile == "strict" else "experimental"
+            folder = out / kind / name / ("" if kind == "strict" else profile)
             folder.mkdir(parents=True)
             count, settings = PROFILES.get(
                 profile, (None, "No cuts. Turn automatic jump cuts off.")
@@ -284,6 +337,7 @@ def main(out):
                     group=group,
                     sample=name,
                     target=profile,
+                    folder=folder.relative_to(out).as_posix(),
                     question=question,
                     **{k.lower().replace(" ", "_"): v for k, v in facts.items()},
                     stitches=count_of("STITCH"),
@@ -303,14 +357,17 @@ def main(out):
         "Nothing here has been sewn. No file is approved for production.\n\n"
         "A qualified operator must watch every sample from the first stitch.\n\n"
         "1. Sew the groups in order. Stop when a group shows a fault.\n"
-        "2. Choose the folder for your machine. `strict` files contain no cuts. All\n"
-        "   other files are experimental and need the setting on their record.\n"
+        "2. Files in `strict` contain no cuts and need no machine setting. Files in\n"
+        "   `experimental` are sorted by machine and need the setting on their record.\n"
+        "   `index.json` lists every sample with its folder in sewing order.\n"
         "3. Check the file against `checksums.json` and trace the hoop.\n"
         "4. Load the threads in the order of `thread_chart.csv`.\n"
         "5. Sew on scrap with stabilizer, and fill in `operator_record.html`.\n"
-        "6. For the fabric comparison, sew `monogram` and the prepared file side by\n"
-        "   side on cotton, on knit and on denim. The measured gaps and widths\n"
-        "   decide whether the amounts are right.\n\n"
+        "6. For the fabric comparison, use `bracket` for satin and `leaf` for a fill.\n"
+        "   Sew the plain file and the prepared file side by side on each cloth. Both\n"
+        "   use the same stitch types and row distance, so the preparation is the only\n"
+        "   difference. The measured widths and gaps decide whether its amounts are\n"
+        "   right.\n\n"
         "Credits: hibiscus and fishpatch. " + TWEMOJI + " All other artwork was drawn\n"
         "for this project.\n",
         encoding="utf-8",

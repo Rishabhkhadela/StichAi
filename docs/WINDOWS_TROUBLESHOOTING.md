@@ -60,3 +60,26 @@ python -I scripts/windows_smoke.py --root $qa --port 8881 --report "$qa-smoke.js
 ```
 
 Keep the sanitized report only. Never share session.json or the private database. If the pattern differs, inspect startup, heartbeats, exception type, exit and withheld events before diagnosing. Missing ready, a crash or a timeout needs a separate investigation. Do not delete the existing data root or weaken the verifier.
+
+## Why a conversion stopped
+
+Since the object digitizing work, a stopped job shows a reason and a next step. Studio takes the reason from recorded events, exit codes and error numbers only. When they do not settle it, the job says so.
+
+| Message | Recorded evidence |
+|---|---|
+| You cancelled this conversion | The cancel request |
+| Studio was closed while this conversion was running | A stop event before the job ended |
+| Studio ended without being closed | The job was still running at the next start, and no stop event exists |
+| Took longer than the time limit | The time limit, 180 seconds by default |
+| Too little free memory | A memory error, or a Windows exit code for missing memory |
+| More parts than Studio can convert at once | The engine's own size limit |
+| The conversion program crashed | A Windows exception code, or another failing exit code without a Python error |
+| Something outside Studio ended the conversion program | An exit code that Task Manager and similar tools use, without a crash record |
+| The conversion program did not start | A start attempt without the program's first message |
+| The disk is full, or a file is kept open | The Windows error number |
+
+After any of these, the artwork, settings and earlier versions stay as they were. **Retry** starts a new attempt from the saved source where that can help.
+
+An exit code used by Task Manager can also come from security software. The message therefore names both and claims neither.
+
+The owner's WORKER INTERRUPTED report is still open. Closing Studio during a job gave the same status on a clean Windows 11 computer, but nothing from the affected computer confirms that this was the cause. The next report from there should include **Download diagnostics** of the stopped job.
