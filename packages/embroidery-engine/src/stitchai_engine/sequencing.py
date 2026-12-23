@@ -50,6 +50,7 @@ class SequencingConfig:
             "contour-4",
             "contour-5",
             "contour-6",
+            "contour-7",
         ):
             raise PlanError("unknown optimizer")
         if self.trim_policy not in ("conservative", "distance", "explicit-only"):
@@ -202,6 +203,7 @@ def read_inputs(plans, cfg, constraints):
                 "contour-4",
                 "contour-5",
                 "contour-6",
+                "contour-7",
             ):
                 from shapely import prepare
 
@@ -237,6 +239,7 @@ def read_inputs(plans, cfg, constraints):
                         "contour-4",
                         "contour-5",
                         "contour-6",
+                        "contour-7",
                     ):
                         raise PlanError("invalid mixed path")
                     owners = [
@@ -285,6 +288,7 @@ def read_inputs(plans, cfg, constraints):
                     "contour-4",
                     "contour-5",
                     "contour-6",
+                    "contour-7",
                 ):
                     if cells:
                         n.guard = cells[key].intersection(comp)
@@ -361,8 +365,11 @@ def read_inputs(plans, cfg, constraints):
                 connect(group[-1:], [b])
         for a, b in zip(group, group[1:]):
             connect([a], [b])
-    if len(geoms) * (len(geoms) - 1) // 2 > cfg.max_edges:
-        raise PlanError("region comparison limit")
+    from shapely import STRtree
+
+    keys = list(geoms)
+    index = STRtree(list(geoms.values())) if len(keys) > 96 else None
+    comparisons = 0
     following = defaultdict(set)
     for a, b in region_edges:
         following[a].add(b)
@@ -377,7 +384,15 @@ def read_inputs(plans, cfg, constraints):
                 pending.extend(following[nxt] - visited)
         reachable[region] = visited
     for i, (a, g) in enumerate(geoms.items()):
-        for b in list(geoms)[i + 1 :]:
+        others = (
+            keys[i + 1 :]
+            if index is None
+            else [keys[j] for j in sorted(index.query(g)) if j > i]
+        )
+        comparisons += len(others)
+        if comparisons > cfg.max_edges:
+            raise PlanError("region comparison limit")
+        for b in others:
             if g.intersection(geoms[b]).area > 1e-8:
                 if b not in reachable[a] and a not in reachable[b]:
                     reviews.append(f"unresolved overlap {a}/{b}")
@@ -748,6 +763,7 @@ def optimize_entries(nodes, order, cfg):
                             "contour-4",
                             "contour-5",
                             "contour-6",
+                            "contour-7",
                         )
                         else cfg.trim_weight
                     )
@@ -889,6 +905,7 @@ def sequence(plans, cfg=SequencingConfig(), constraints=None):
                         "contour-4",
                         "contour-5",
                         "contour-6",
+                        "contour-7",
                     )
                     and len(order) <= 8
                     and len(variants[-1]["commands"]) <= 1000
@@ -915,6 +932,7 @@ def sequence(plans, cfg=SequencingConfig(), constraints=None):
                         "contour-3",
                         "contour-4",
                         "contour-6",
+                        "contour-7",
                     )
                     and 1
                     < len(nodes)
@@ -927,6 +945,7 @@ def sequence(plans, cfg=SequencingConfig(), constraints=None):
                             "contour-4",
                             "contour-5",
                             "contour-6",
+                            "contour-7",
                         )
                         else 128
                     )
@@ -942,6 +961,7 @@ def sequence(plans, cfg=SequencingConfig(), constraints=None):
                             "contour-4",
                             "contour-5",
                             "contour-6",
+                            "contour-7",
                         ):
                             trials.extend(contour_orders(nodes))
                     tried = set()
@@ -952,6 +972,7 @@ def sequence(plans, cfg=SequencingConfig(), constraints=None):
                             "contour-4",
                             "contour-5",
                             "contour-6",
+                            "contour-7",
                         ):
                             if tuple(trial) in tried:
                                 continue
@@ -978,29 +999,55 @@ def sequence(plans, cfg=SequencingConfig(), constraints=None):
             raise PlanError("baseline replay: " + str(baseline["validation"]["errors"]))
         if (
             cfg.search
-            in ("contour-2", "contour-3", "contour-4", "contour-5", "contour-6")
+            in (
+                "contour-2",
+                "contour-3",
+                "contour-4",
+                "contour-5",
+                "contour-6",
+                "contour-7",
+            )
             and cfg.optimized
         ):
             clean = [v for v in valid if not v["warnings"]]
             if (
-                cfg.search in ("contour-3", "contour-4", "contour-5", "contour-6")
+                cfg.search
+                in ("contour-3", "contour-4", "contour-5", "contour-6", "contour-7")
                 and clean
                 and min(v["validation"]["command_counts"]["TRIM"] for v in clean)
             ):
                 from .bridges import bridge_order
 
                 if (
-                    cfg.search in ("contour-4", "contour-5", "contour-6")
+                    cfg.search in ("contour-4", "contour-5", "contour-6", "contour-7")
                     and not edges
                     and not groups
-                    and len(baseline["commands"]) <= 3000
+                    and len(baseline["commands"])
+                    <= (5500 if cfg.search == "contour-7" else 3000)
                 ):
                     from .chain_search import alternatives, regional_orders
 
                     search = (
-                        regional_orders if cfg.search == "contour-6" else alternatives
+                        regional_orders
+                        if cfg.search in ("contour-6", "contour-7")
+                        else alternatives
                     )
-                    for trial in search(nodes, clean, cfg):
+
+                    def proposals():
+                        yield from search(nodes, clean, cfg)
+                        if cfg.search == "contour-7":
+                            from .chain_search import short_transfers
+
+                            best = min(
+                                clean,
+                                key=lambda v: (
+                                    v["validation"]["command_counts"]["TRIM"],
+                                    v["validation"]["objective"],
+                                ),
+                            )
+                            yield from short_transfers(nodes, [best], cfg)
+
+                    for trial in proposals():
                         if any(v["order"] == trial for v in clean):
                             continue
                         try:

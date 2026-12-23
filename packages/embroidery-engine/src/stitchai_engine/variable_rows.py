@@ -197,4 +197,8 @@ def neck(g, cfg, region, color):
 def grid_fill(g, cfg, region, color, method):
     if g.geom_type != "Polygon" or cfg.row_spacing != 0.4 or cfg.angle not in (0, 90):
         raise ValueError("unsupported experimental row settings")
+    if method == "bands":
+        from .adaptive_fill import bands
+
+        return bands(g, cfg, region, color)
     return (neck if method == "neck" else variable)(g, cfg, region, color)

@@ -125,7 +125,11 @@ def load_scene(
         raise ValueError("input required")
     if not 1 <= limit <= LIMIT:
         raise ValueError("simulation command limit")
-    doc = verify(parse(stai) if isinstance(stai,bytes) else read_json(stai)) if stai else None
+    doc = (
+        verify(parse(stai) if isinstance(stai, bytes) else read_json(stai))
+        if stai
+        else None
+    )
     threads = dict(doc["threads"]) if doc else {}
     profile = None
     if manifest:
@@ -146,7 +150,16 @@ def load_scene(
             compiler = (
                 compile_planned
                 if doc["engine_version"]
-                in ("0.5.0", "0.6.0", "0.7.0", "0.8.0", "0.9.0", "0.10.0", "0.11.0")
+                in (
+                    "0.5.0",
+                    "0.6.0",
+                    "0.7.0",
+                    "0.8.0",
+                    "0.9.0",
+                    "0.10.0",
+                    "0.11.0",
+                    "0.12.0",
+                )
                 else compile_export
             )
             encoded, _, steps, expected_chart, _ = compiler(doc, profile or Profile())
@@ -277,7 +290,12 @@ def load_scene(
                 "endpoint_cell_peaks",
             )
         }
-    if stai and not isinstance(stai,bytes) and not validation and Path(stai).name == "design.stai":
+    if (
+        stai
+        and not isinstance(stai, bytes)
+        and not validation
+        and Path(stai).name == "design.stai"
+    ):
         candidate = Path(stai).with_name("export_validation.json")
         if candidate.is_file():
             validation = candidate

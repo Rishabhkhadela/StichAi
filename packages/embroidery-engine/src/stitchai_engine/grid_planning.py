@@ -52,7 +52,7 @@ def safe_edge(a, b, n, cfg):
 
 
 def search(doc, cfg):
-    if doc.get("engine_version") in ("0.8.0", "0.9.0", "0.10.0", "0.11.0"):
+    if doc.get("engine_version") in ("0.8.0", "0.9.0", "0.10.0", "0.11.0", "0.12.0"):
         return constrained(doc, cfg)
     if len(doc["commands"]) > min(20000, cfg.records) or cfg.trim != "reject":
         raise ValueError("quantization search unavailable")
@@ -69,6 +69,7 @@ def search(doc, cfg):
         "0.9.0",
         "0.10.0",
         "0.11.0",
+        "0.12.0",
     )
     remaining = {
         k: len(v.points) - 1

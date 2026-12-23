@@ -190,11 +190,19 @@ def _process(data, c, s, stage, export, recovery):
             marks["preprocessing"] = digest(files["processed.png"])
             seg = segment_image(pre, segmentation_cfg)
         elif s.compact_regions:
-            extra = compact_pass(pre, segmentation_cfg, s.edges)
-            if not extra:
+            extra = compact_pass(pre, segmentation_cfg, s.edges, staged=recovery)
+            if extra:
+                seg, transform["admission"] = extra
+            elif recovery:
+                from stitchai_engine.adaptive_ink import classify
+
+                classified = classify(pre, segmentation_cfg)
+                if not classified:
+                    raise
+                seg, transform["pigment"] = classified
+            else:
                 raise
-            seg, transform["admission"] = extra
-            admitted = seg.statistics.region_count
+            admitted = max(s.regions, seg.statistics.region_count)
         else:
             raise
     if not seg.supported or seg.excluded_mask.any() or not seg.color_masks:
@@ -202,7 +210,8 @@ def _process(data, c, s, stage, export, recovery):
     # A reconstructed or merged pigment is not evidence of intended thread
     # ownership. Keep the existing decision path for these reviewed cases.
     exact_source = (
-        transform.get("changed_pixels") == 0
+        "pigment" not in transform
+        and transform.get("changed_pixels") == 0
         and seg.statistics.algorithm == "exact"
         and seg.statistics.source_unique_color_count == seg.statistics.color_count
     )
@@ -277,6 +286,8 @@ def _process(data, c, s, stage, export, recovery):
         g = parts[0] if len(parts) == 1 else MultiPolygon(parts)
         limit(g.bounds[3] - g.bounds[1] <= 500)
         source = _source_region(seg, r.source_region_id)
+        if len(v.regions) > 96 and len(shapes) % 32 == 0:
+            stage("selecting_strategies")
         g, comparison = simplify(g)
         shapes.append(g)
         kind, why = choose(g, c)
@@ -355,8 +366,15 @@ def _process(data, c, s, stage, export, recovery):
             )
         )
     tick("generating_stitches_underlay_compensation", canonical(choices))
+    near = None
+    if len(shapes) > 96:
+        from shapely import STRtree
+
+        near = STRtree(shapes)
     plans = []
     for i, (r, g, choice) in enumerate(zip(regions, shapes, choices, strict=True)):
+        if len(shapes) > 96 and i % 32 == 0:
+            stage("generating_stitches_underlay_compensation")
         c = settings[i]
         satin = None
         kind = choice["strategy"]
@@ -467,7 +485,11 @@ def _process(data, c, s, stage, export, recovery):
             ),
             underlays=c.underlays,
             satin=satin,
-            neighbors=shapes[:i] + shapes[i + 1 :],
+            neighbors=shapes[:i] + shapes[i + 1 :]
+            if near is None
+            else [
+                shapes[j] for j in sorted(near.query(g.buffer(2.01).envelope)) if j != i
+            ],
             region=r.source_region_id,
             color=r.color_id,
             fragmented=r.quality_assessment.classification
@@ -826,6 +848,58 @@ def _process(data, c, s, stage, export, recovery):
             ),
         )
         plans = doc["plans"]
+    # Local opt-in recovery only. Preserve explicit settings and historical
+    # exact-pigment paths. Every proposed layer still goes through native replay.
+    if (
+        recovery
+        and s.compact_regions
+        and base.strategy == "auto"
+        and base.optimized
+        and not overrides
+        and not base.compensation_mm
+        and base.underlays == ["NONE"]
+        and not base.tatami_angle
+        and not base.merge_delta
+        and len(shapes) <= 16
+        and not exact_source
+        and len(shapes) > 1
+        and pre.image.width * pre.image.height <= 262144
+        and sum(pre.image.getchannel("A").histogram()[1:255]) >= 16
+        and all(
+            r.quality_assessment.classification != "potential_compression_artifact"
+            for r in v.regions
+        )
+    ):
+        from stitchai_engine.adaptive_fill import recover as adaptive_recover
+
+        doc = adaptive_recover(doc, shapes, choices, s.stitches)
+        plans = doc["plans"]
+    if transform.get("pigment", {}).get("ambiguous"):
+        # Persist uncertainty in the native document as well as the API result.
+        from stitchai_engine.object_planner import build
+
+        for p, item in zip(plans, choices, strict=True):
+            if p["status"] == "supported":
+                p["status"] = "review"
+                p["issues"].append(
+                    dict(
+                        code="pigment",
+                        message="Review uncertain edge colors against the approved source.",
+                    )
+                )
+                item.update(status="review", issues=p["issues"])
+        doc = build(doc, plans)
+    if "pigment" in transform:
+        for g, item in zip(shapes, choices, strict=True):
+            x, y, xmax, ymax = g.bounds
+            diameter = math.hypot(xmax - x, ymax - y)
+            if 0 < diameter < 0.5:
+                bound = math.ceil(base.width_mm * 5 / diameter) / 10
+                item["size_advice"] = (
+                    f"A 0.5 mm stitch cannot fit. Overall width must be at least {bound} mm "
+                    "by the bounding diagonal alone. Recheck the hoop and all paths, or request an approved revision."
+                )
+                item["reason"] = item["size_advice"]
     tick("validating_geometry", canonical(doc["commands"]))
     native = canonical(doc)
     limit(len(native) <= s.artifact_bytes)

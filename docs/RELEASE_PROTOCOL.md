@@ -9,3 +9,7 @@ Candidate digital scope includes clean isolated shapes, contained open columns, 
 Native success requires supported, complete nonempty STAI replay. Strict success requires independent actual-byte decode, matched interoperability and zero raw-segment, invalid motion, protected hole and hoop violations. Require reconstruction IoU ≥98%, per intended fill region coverage ≥95% using the 0.4 mm geometric strip model and preserved topology for release review. Running outlines are assessed as outlines. Count experimental streams independently, with required cuts and transitions checked. No digital statistic proves fabric coverage, registration, tie strength or safe controller behavior. Retain the original development goals and report all denominators.
 
 Before promotion obtain passing Windows evidence, representative independent results, signed controller settings where applicable, trace clearance, front and reverse photos, measured registration, clean boundaries and approved sew-outs for every material, machine and artwork category claimed. Require no lost detail, missed or extra cuts, unexplained movement or uncorrected worker failures. Missing evidence blocks launch.
+
+## Adaptive development replay
+
+The seven supplementary drawings have now been disclosed and used for tuning. See [the engineering results](ADAPTIVE_RECOVERY.md). Preserve the original results in CHALLENGE_FROZEN.json. The independent set remains locked.

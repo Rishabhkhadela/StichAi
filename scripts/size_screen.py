@@ -14,7 +14,7 @@ from stitchai_engine.stai import parse
 from services.local.standalone import limits
 
 
-def run(output):
+def run(output, *, route_trial=False):
     rows = []
     for case in json.loads(Path("datasets/dst1321/development.json").read_bytes()):
         if case["id"] not in ("buta", "vine"):
@@ -29,6 +29,28 @@ def run(output):
             cfg = Design(**(case["config"] | {"width_mm": width}))
             report, files = process(data, cfg, limits(), recovery=True, export=False)
             doc = parse(files["design.stai"])
+            original = doc["validation"].get("command_counts", {}).get("TRIM")
+            if route_trial and doc["status"] == "supported" and original:
+                from stitchai_engine.adaptive_fill import order, rank
+                from stitchai_engine.object_planner import build
+
+                alt = build(
+                    dict(
+                        doc,
+                        settings=dict(
+                            doc["settings"], search="contour-7", trim_weight=50.0
+                        ),
+                    ),
+                    doc["plans"],
+                )
+                if (
+                    alt["status"] == "supported"
+                    and not alt["excluded"]
+                    and not alt["validation"]["errors"]
+                    and order(alt) == order(doc)
+                    and rank(alt) < rank(doc)
+                ):
+                    doc = alt
             row = {
                 "id": case["id"],
                 "input_sha256": case["sha256"],
@@ -45,6 +67,9 @@ def run(output):
                     for p in doc["plans"]
                 ],
             }
+            if route_trial:
+                row["baseline_cuts"] = original
+                row["search"] = doc["settings"]["search"]
             row["diagnostics"] = {}
             row["trims"] = doc["validation"].get("command_counts", {}).get("TRIM")
             row["native_stitches"] = report["stitches"]
@@ -79,4 +104,4 @@ def run(output):
 
 
 if __name__ == "__main__":
-    run(Path(sys.argv[1]))
+    run(Path(sys.argv[1]), route_trial="--adaptive" in sys.argv[2:])

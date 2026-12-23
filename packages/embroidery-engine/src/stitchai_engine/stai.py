@@ -96,7 +96,9 @@ def make_document(
     payload = dict(
         format="STAI",
         version="1.0.0",
-        engine_version="0.11.0"
+        engine_version="0.12.0"
+        if cfg.search == "contour-7"
+        else "0.11.0"
         if cfg.search == "contour-6"
         else "0.10.0"
         if cfg.search == "contour-5"

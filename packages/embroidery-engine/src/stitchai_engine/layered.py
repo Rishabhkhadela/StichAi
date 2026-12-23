@@ -162,13 +162,18 @@ def inset_walk(permitted, cfg, region, color):
             if inset.is_empty or inset.geom_type != "Polygon":
                 continue
             trial = inset.simplify(offset, preserve_topology=True)
-            if (trial.geom_type != "Polygon" or not trial.is_valid
-                    or len(part.interiors) != len(trial.interiors)
-                    or not part.covers(trial.exterior)
-                    or part.exterior.hausdorff_distance(trial.exterior) > 0.6):
+            if (
+                trial.geom_type != "Polygon"
+                or not trial.is_valid
+                or len(part.interiors) != len(trial.interiors)
+                or not part.covers(trial.exterior)
+                or part.exterior.hausdorff_distance(trial.exterior) > 0.6
+            ):
                 continue
-            if any(math.dist(a, b) < cfg.minimum for a, b in zip(
-                    trial.exterior.coords, list(trial.exterior.coords)[1:])):
+            if any(
+                math.dist(a, b) < cfg.minimum
+                for a, b in zip(trial.exterior.coords, list(trial.exterior.coords)[1:])
+            ):
                 continue
             guides.append(trial.exterior)
             break
@@ -232,6 +237,7 @@ def plan(
     station_phase=None,
     branch_axis=None,
     retained_grid_paths=None,
+    fabric_bands=False,
 ):
     from .layered_validation import validate
 
@@ -272,11 +278,26 @@ def plan(
         # Offline underlay trials may reproduce an existing grid exactly.
         # Changing even one penetration invalidates this opt-in path.
         retained = retained_grid_paths is not None
-        if retained and (
-            strategy != "tatami" or not retained_grid_paths
+        if fabric_bands and (
+            not (cfg.left or cfg.right)
+            or strategy != "tatami"
+            or grid_rows != "bands"
+            or neighbors is None
+            or cfg.profile == "neutral"
+            or retained
             or strategies not in (["EDGE_WALK"], ["TATAMI"])
-            or cfg.left or cfg.right or fragmented or junction
-            or neighbors is None or cfg.profile == "neutral"
+        ):
+            raise ValueError("invalid directional foundation trial")
+        if retained and (
+            strategy != "tatami"
+            or not retained_grid_paths
+            or strategies not in (["EDGE_WALK"], ["TATAMI"])
+            or cfg.left
+            or cfg.right
+            or fragmented
+            or junction
+            or neighbors is None
+            or cfg.profile == "neutral"
         ):
             raise ValueError("retained grid requires an uncompensated foundation study")
         if station_phase is not None and (
@@ -349,11 +370,25 @@ def plan(
             original_paths = satin.stitch_paths
             footprint = measure_coverage(col, satin.config)[1][1]
             coverage["original"] = asdict(satin.coverage_assessments[0])
-        elif strategy=="tatami" and grid_rows in ("variable","neck"):
+        elif strategy == "tatami" and grid_rows in ("variable", "neck", "bands"):
             from .variable_rows import grid_fill
-            if (strategies!=["NONE"] and not retained) or cfg.left or cfg.right or fragmented or junction:
+
+            if (
+                fragmented
+                or junction
+                or (
+                    not fabric_bands
+                    and (
+                        (strategies != ["NONE"] and not retained)
+                        or cfg.left
+                        or cfg.right
+                    )
+                )
+            ):
                 raise ValueError("unmodified automatic top only")
-            original_paths,footprint,coverage["original"]=grid_fill(source,tg,region,color,grid_rows)
+            original_paths, footprint, coverage["original"] = grid_fill(
+                source, tg, region, color, grid_rows
+            )
         elif strategy == "tatami":
             t = fill(source)
             if grid_rows:
@@ -402,7 +437,11 @@ def plan(
         else:
             raise ValueError("unknown top strategy")
         top_paths = original_paths
-        if grid_rows and grid_rows not in ("variable","neck") and strategy == "tatami":
+        if (
+            grid_rows
+            and grid_rows not in ("variable", "neck", "bands")
+            and strategy == "tatami"
+        ):
             from .row_planning import split_banks
 
             if grid_rows == "lattice":
@@ -486,15 +525,35 @@ def plan(
                 geom = unary_union(
                     [sweep(p, cfg.left, cfg.right, angle) for p in components(source)]
                 )
-                t = fill(geom)
-                if t.status != "supported":
-                    status = "review"
-                    issue("compensated_top", t.validation)
-                top_paths = tuple(f.path for f in t.paths)
-                coverage["top"] = t.coverage
-                footprint = coverage_shapes(components(geom), t.paths, tg.row_spacing)[
-                    1
-                ]
+                if fabric_bands:
+                    from .adaptive_fill import bands
+
+                    # Preserve the source and freeze shared boundaries. Only
+                    # the outward allowance can be clipped by a neighbor.
+                    extra = geom.difference(source).difference(unary_union(neighbors))
+                    if extra.area <= 1e-8:
+                        raise ValueError("no exposed edge for compensation")
+                    geom = source.union(extra)
+                    if (
+                        not geom.is_valid
+                        or geom.geom_type != "Polygon"
+                        or not geom.covers(source)
+                    ):
+                        raise ValueError("compensation displaced source")
+                    top_paths, footprint, coverage["top"] = bands(
+                        geom, tg, region, color
+                    )
+                    selection = "local compensated grid with protected neighbors"
+                else:
+                    t = fill(geom)
+                    if t.status != "supported":
+                        status = "review"
+                        issue("compensated_top", t.validation)
+                    top_paths = tuple(f.path for f in t.paths)
+                    coverage["top"] = t.coverage
+                    footprint = coverage_shapes(
+                        components(geom), t.paths, tg.row_spacing
+                    )[1]
                 for p in components(source):
                     for x, y in p.exterior.coords:
                         for amount in (-cfg.left, cfg.right):
@@ -556,10 +615,10 @@ def plan(
                 try:
                     paths = walk(rings, cfg, region, color, kind)
                 except ValueError:
-                    if not retained:
+                    if not (retained or fabric_bands):
                         raise
                     paths = inset_walk(permitted, cfg, region, color)
-                    selection = "retained grid with inset guide"
+                    selection += " with inset guide"
             elif kind == "TATAMI":
                 u = generate_tatami(
                     permitted,

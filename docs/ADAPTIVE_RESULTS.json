@@ -1,0 +1,441 @@
+{
+  "manifest": "5ae8d9e2c861539f3c2cc3292e4b5944bad72e1d5e9be056d8aca46e9e05bd2a",
+  "development": true,
+  "complete": true,
+  "cases": [
+    {
+      "id": "crest",
+      "sha256": "4e0e0db0fd2ed715f04f767a4ac2ce86d9348598a6ccc862b29914d1f5e3d1bf",
+      "quality": "SUPPORTED",
+      "native": true,
+      "machine": "REJECTED",
+      "reason": "logical trim incompatible with ordinary export",
+      "stitches": 986,
+      "min_iou": 1.0,
+      "holes_preserved": true,
+      "boundary_px": 0.0,
+      "duration_s": 10.81178,
+      "profiles": {
+        "brother-pr1050x-j5": {
+          "sha256": "8b84f350990540e3e11ed4b641519e134e2953077394d379dc9aebdbbe3bd115",
+          "interop": "matched",
+          "ops": {
+            "JUMP": 320,
+            "STITCH": 986,
+            "COLOR_CHANGE": 1,
+            "END": 1
+          },
+          "records": 1308,
+          "outside": 0,
+          "holes": 0,
+          "hoop": 0,
+          "invalid": 0,
+          "cuts": 12,
+          "coverage": {
+            "region-3508e43d3cee-000080-00008c-000049f0": 0.9869547759932367,
+            "region-8e379f828725-000010-000028-00010968": 0.9879753914988777
+          },
+          "jump_mm": 1385.2107337665266,
+          "changes": 0
+        },
+        "melco-summit-j4": {
+          "sha256": "4d39a82426202fb89c1502c496425848bf6910b5a213c1d765a5b4e640964c55",
+          "interop": "matched",
+          "ops": {
+            "JUMP": 308,
+            "STITCH": 986,
+            "COLOR_CHANGE": 1,
+            "END": 1
+          },
+          "records": 1296,
+          "outside": 0,
+          "holes": 0,
+          "hoop": 0,
+          "invalid": 0,
+          "cuts": 12,
+          "coverage": {
+            "region-3508e43d3cee-000080-00008c-000049f0": 0.9869547759932367,
+            "region-8e379f828725-000010-000028-00010968": 0.9879753914988777
+          },
+          "jump_mm": 1384.4249473288996,
+          "changes": 0
+        }
+      },
+      "regions": 2,
+      "validation": [],
+      "pigment": null,
+      "cuts": 12,
+      "jump_mm": 1380.269312410291,
+      "total_seconds": 17.16443668300002
+    },
+    {
+      "id": "loom",
+      "sha256": "1b57dc79d82f3df8b003907a55648c4df95ee3aa493d3470335dd662af914b81",
+      "quality": "SUPPORTED",
+      "native": true,
+      "machine": "REJECTED",
+      "reason": "logical trim incompatible with ordinary export",
+      "stitches": 903,
+      "min_iou": 1.0,
+      "holes_preserved": true,
+      "boundary_px": 0.0,
+      "duration_s": 4.12235,
+      "profiles": {
+        "brother-pr1050x-j5": {
+          "sha256": "ebd3833d6a66d3d2d5f533b72ea5951426c82bf4adf66e8c8a80418e8c5b0b15",
+          "interop": "matched",
+          "ops": {
+            "JUMP": 228,
+            "STITCH": 903,
+            "END": 1
+          },
+          "records": 1132,
+          "outside": 0,
+          "holes": 0,
+          "hoop": 0,
+          "invalid": 0,
+          "cuts": 4,
+          "coverage": {
+            "region-be13f23b2bbb-00000d-00000b-00001ad8": 0.9872729918509877,
+            "region-be13f23b2bbb-00000d-000072-00002faa": 0.9947565972791316,
+            "region-be13f23b2bbb-00000d-0000e9-00002faa": 0.9947565972791333,
+            "region-be13f23b2bbb-00000d-000160-00003ba7": 0.985158797721169
+          },
+          "jump_mm": 329.5980281370866,
+          "changes": 0
+        },
+        "melco-summit-j4": {
+          "blocked": "insufficient marker capacity before long travel"
+        }
+      },
+      "regions": 4,
+      "validation": [],
+      "pigment": null,
+      "cuts": 4,
+      "jump_mm": 328.45566733507025,
+      "total_seconds": 7.11206166300002
+    },
+    {
+      "id": "rk",
+      "sha256": "277b84bb1d4364e78d2f4bd4dd526486990400922732e37a5cb0e622e58341f7",
+      "quality": "SUPPORTED",
+      "native": true,
+      "machine": "REJECTED",
+      "reason": "logical trim incompatible with ordinary export",
+      "stitches": 572,
+      "min_iou": 1.0,
+      "holes_preserved": true,
+      "boundary_px": 0.0,
+      "duration_s": 9.39428,
+      "profiles": {
+        "brother-pr1050x-j5": {
+          "sha256": "aacdc479ee6047d81ce9473c7022e2be55fb708f7f884e0f72a394e52101f585",
+          "interop": "matched",
+          "ops": {
+            "JUMP": 207,
+            "STITCH": 572,
+            "END": 1
+          },
+          "records": 780,
+          "outside": 0,
+          "holes": 0,
+          "hoop": 0,
+          "invalid": 0,
+          "cuts": 1,
+          "coverage": {
+            "region-a589164ddcaa-00001c-000011-0000b58d": 0.9893749058674276,
+            "region-a589164ddcaa-00001c-00010e-00009c80": 0.9819940270567115
+          },
+          "jump_mm": 445.418825634989,
+          "changes": 0
+        },
+        "melco-summit-j4": {
+          "sha256": "84c8d562aedbf47619dd3b14150d59e81fd90ae6533467844dc973ba5537c068",
+          "interop": "matched",
+          "ops": {
+            "JUMP": 206,
+            "STITCH": 572,
+            "END": 1
+          },
+          "records": 779,
+          "outside": 0,
+          "holes": 0,
+          "hoop": 0,
+          "invalid": 0,
+          "cuts": 1,
+          "coverage": {
+            "region-a589164ddcaa-00001c-000011-0000b58d": 0.9893749058674276,
+            "region-a589164ddcaa-00001c-00010e-00009c80": 0.9819940270567115
+          },
+          "jump_mm": 445.3602469912263,
+          "changes": 0
+        }
+      },
+      "regions": 2,
+      "validation": [],
+      "pigment": null,
+      "cuts": 1,
+      "jump_mm": 445.0188256349876,
+      "total_seconds": 13.215324651999993
+    },
+    {
+      "id": "hibiscus",
+      "sha256": "04d80685c920694cd1b00a0664869dc245f61d82814484eb00b51b2bafd20417",
+      "quality": "SUPPORTED",
+      "native": true,
+      "machine": "REJECTED",
+      "reason": "logical trim incompatible with ordinary export",
+      "stitches": 2185,
+      "min_iou": 1.0,
+      "holes_preserved": true,
+      "boundary_px": 0.0,
+      "duration_s": 18.17912,
+      "profiles": {
+        "brother-pr1050x-j5": {
+          "sha256": "e8137e8960de38609239d77388cb910d9a0626eb08c708c457287a4e9a6fa29b",
+          "interop": "matched",
+          "ops": {
+            "JUMP": 802,
+            "STITCH": 2185,
+            "COLOR_CHANGE": 4,
+            "END": 1
+          },
+          "records": 2992,
+          "outside": 0,
+          "holes": 0,
+          "hoop": 0,
+          "invalid": 0,
+          "cuts": 66,
+          "coverage": {
+            "region-0a6c79571bc1-00015e-000111-00003326": 0.9806781100926892,
+            "region-0a6c79571bc1-000175-000011-00003677": 0.9829738594501892,
+            "region-1f25c454582c-00000e-00007d-00001d75": 0.9790820078885532,
+            "region-1f79eb1f89f3-000053-00007f-00007826": 0.9777139905817691,
+            "region-35cb2ba0bdc9-000003-00001c-0001b911": 0.9858976529944445,
+            "region-bd7713bf8b48-000064-0000c0-00001199": 0.9609087805101753
+          },
+          "jump_mm": 1733.1232617928395,
+          "changes": 0
+        },
+        "melco-summit-j4": {
+          "blocked": "missing or unintended controller cut or color change"
+        }
+      },
+      "regions": 6,
+      "validation": [],
+      "pigment": {
+        "alpha_sha256": "e0b8767da4c3968f78c2aa4b4db66e498fb0003f1c0d1aabdbfd9908d2a49f3f",
+        "ambiguous": 0,
+        "classification_pixels": 4923,
+        "component_counts": [
+          2,
+          1,
+          1,
+          1,
+          1
+        ],
+        "label_sha256": "9e99016bf89a1d633fa2c45dfbebe2d902f8c684c6dcbeeffcfa177d8585a9c8",
+        "max_residual": 3.615207066929697,
+        "method": "local-pigment-1",
+        "palette": [
+          [
+            119,
+            178,
+            85
+          ],
+          [
+            190,
+            25,
+            49
+          ],
+          [
+            234,
+            89,
+            110
+          ],
+          [
+            244,
+            171,
+            186
+          ],
+          [
+            255,
+            204,
+            77
+          ]
+        ]
+      },
+      "cuts": 66,
+      "jump_mm": 1706.1570505855275,
+      "total_seconds": 27.867498490999992
+    },
+    {
+      "id": "border",
+      "sha256": "c9c9294c12e8ed07fba1a0c30802d6d48b3871e4a78f4c69de51e5b93f01d277",
+      "quality": "SUPPORTED",
+      "native": true,
+      "machine": "REJECTED",
+      "reason": "logical trim incompatible with ordinary export",
+      "stitches": 330,
+      "min_iou": 1.0,
+      "holes_preserved": true,
+      "boundary_px": 0.0,
+      "duration_s": 3.31961,
+      "profiles": {
+        "brother-pr1050x-j5": {
+          "sha256": "d055e6f83e10c95e9d398222a5cf35df3e4de9422a4995af7de2a10a5de2d717",
+          "interop": "matched",
+          "ops": {
+            "JUMP": 155,
+            "STITCH": 330,
+            "COLOR_CHANGE": 1,
+            "END": 1
+          },
+          "records": 487,
+          "outside": 0,
+          "holes": 0,
+          "hoop": 0,
+          "invalid": 0,
+          "cuts": 5,
+          "coverage": {
+            "region-3f05eb12fca8-00001a-000015-0000056c": 0.9647351223283793,
+            "region-3f05eb12fca8-00001a-0000bd-00000574": 0.9634146341463412,
+            "region-3f05eb12fca8-00001a-000165-00000572": 0.9615791993731952,
+            "region-91213bcf02a2-00001a-000069-00000574": 0.9636549740995349,
+            "region-91213bcf02a2-00001a-000111-00000574": 0.9634146341463414,
+            "region-91213bcf02a2-00001a-0001b8-0000056c": 0.9647351223283799
+          },
+          "jump_mm": 489.6609185081553,
+          "changes": 0
+        },
+        "melco-summit-j4": {
+          "blocked": "insufficient marker capacity before long travel"
+        }
+      },
+      "regions": 6,
+      "validation": [],
+      "pigment": null,
+      "cuts": 5,
+      "jump_mm": 491.149618525484,
+      "total_seconds": 6.264674294000031
+    },
+    {
+      "id": "fishpatch",
+      "sha256": "398c9e4288557490b6fe7d237a9f0f944f1a250e37b3e66c9324b9da59cd67cd",
+      "quality": "UNSUPPORTED",
+      "native": false,
+      "machine": "REJECTED",
+      "reason": "EXPORT_NOT_ELIGIBLE",
+      "stitches": 0,
+      "min_iou": 1.0,
+      "holes_preserved": true,
+      "boundary_px": 0.0,
+      "duration_s": 10.58099,
+      "profiles": {},
+      "regions": 8,
+      "validation": null,
+      "pigment": {
+        "alpha_sha256": "28c197804946aa64e61177792936b472411fc2eccdd7d33a9f1be2e0018c4527",
+        "ambiguous": 0,
+        "classification_pixels": 3647,
+        "component_counts": [
+          2,
+          1,
+          4,
+          1
+        ],
+        "label_sha256": "afdd7e5e2471a2d639324d364251dc5f11ff5669be1af7a1a6da169868f6ad65",
+        "max_residual": 1.3310245292923248,
+        "method": "local-pigment-1",
+        "palette": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            34,
+            102,
+            153
+          ],
+          [
+            59,
+            136,
+            195
+          ],
+          [
+            85,
+            172,
+            238
+          ]
+        ]
+      },
+      "total_seconds": 12.284523285000034
+    },
+    {
+      "id": "diya",
+      "sha256": "03d6373807ac5fc355809553553a07762b157ab3c8f0f7e36702feef74aacfc7",
+      "quality": "UNSUPPORTED",
+      "native": false,
+      "machine": "REJECTED",
+      "reason": "EXPORT_NOT_ELIGIBLE",
+      "stitches": 0,
+      "min_iou": 1.0,
+      "holes_preserved": true,
+      "boundary_px": 0.0,
+      "duration_s": 20.29661,
+      "profiles": {},
+      "regions": 12,
+      "validation": null,
+      "pigment": {
+        "alpha_sha256": "f09ca0ade45e1a1d19384c3b23e6dc2ad2d65529dbc73c3e768e3fe2bb671bf9",
+        "ambiguous": 157,
+        "classification_pixels": 4708,
+        "component_counts": [
+          1,
+          2,
+          5,
+          1,
+          1,
+          2
+        ],
+        "label_sha256": "dcdfaaa7dc69f5e3ddd8f23e4374ad92c54de9960b0cd5f4256e08e3711b007b",
+        "max_residual": 67.47836379855703,
+        "method": "local-pigment-1",
+        "palette": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            127,
+            3,
+            30
+          ],
+          [
+            190,
+            25,
+            49
+          ],
+          [
+            244,
+            144,
+            12
+          ],
+          [
+            255,
+            172,
+            51
+          ],
+          [
+            255,
+            204,
+            77
+          ]
+        ]
+      },
+      "total_seconds": 22.26321790899999
+    }
+  ]
+}

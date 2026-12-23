@@ -146,7 +146,7 @@ def compile_controller(doc, profile, limits=Profile()):
         doc["status"] != "supported"
         or doc["excluded"]
         or not doc["commands"]
-        or doc["engine_version"] not in ("0.8.0", "0.9.0", "0.10.0", "0.11.0")
+        or doc["engine_version"] not in ("0.8.0", "0.9.0", "0.10.0", "0.11.0", "0.12.0")
         or any(
             p["strategies"] != ["NONE"] or p["profile"]["left"] or p["profile"]["right"]
             for p in doc["plans"]

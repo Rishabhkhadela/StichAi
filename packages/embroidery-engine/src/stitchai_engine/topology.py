@@ -6,7 +6,6 @@ from hashlib import sha256
 import numpy as np
 from PIL import Image
 
-from .compact import MAX_COMPONENTS
 from .segmentation import _label_runs, rgb_to_lab
 
 
@@ -65,7 +64,7 @@ def restore_ink(pre, meta):
 
 def adjacency(seg):
     w, h = seg.statistics.image_width, seg.statistics.image_height
-    if w * h > 2_000_000 or seg.statistics.region_count > MAX_COMPONENTS:
+    if w * h > 2_000_000 or seg.statistics.region_count > 500:
         return dict(measured=False, reason="diagnostic budget")
     radix = seg.statistics.region_count + 1
     labels = np.zeros((h, w), dtype=np.int16)
@@ -88,7 +87,9 @@ def adjacency(seg):
     edges = {}
     for a, b in ((labels[1:], labels[:-1]), (labels[:, 1:], labels[:, :-1])):
         diff = (a != b) & (a > 0) & (b > 0)
-        pairs = np.minimum(a[diff], b[diff]) * radix + np.maximum(a[diff], b[diff])
+        pairs = np.minimum(a[diff], b[diff]).astype(np.int32) * radix + np.maximum(
+            a[diff], b[diff]
+        )
         keys, counts = np.unique(pairs, return_counts=True)
         for k, c in zip(keys, counts):
             edges[int(k)] = edges.get(int(k), 0) + int(c)

@@ -189,3 +189,9 @@ Digital gates passed for bounded routing, immutable local region editing, the st
 
 - Complete in the isolated Linux copy — repeat development decoding, recovery-preserving underlay experiments, separately measured compensation and bounded transfer trials, size diagnostics, operator records, licensed supplementary challenge, local hosted workflow exercise and configuration preflight.
 - Blocked — owner botanical inputs, Windows worker verification, authorization and execution of the independent cohort, physical sew-outs, controller evidence and real private-host qualification. Hold launch and profile promotion. See RELEASE_1322.md.
+
+## 13.2.2 adaptive digitizing
+
+- [x] Bounded local component admission, adaptive grid rows, route comparison, worker and fabric studies. See ADAPTIVE_RECOVERY.md.
+- [ ] Resolve remaining narrow details with approval, assess the separate T4 comparison, reduce high travel and qualify blocked fabric cases.
+- [ ] Obtain approved botanical files, Windows evidence, independent authorization, controller traces and physical sew-outs before release.

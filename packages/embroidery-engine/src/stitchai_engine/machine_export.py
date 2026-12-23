@@ -200,7 +200,8 @@ def normalize(doc, cfg, *, positions=None):
                 **(
                     dict(
                         planner="grid-2"
-                        if doc["engine_version"] in ("0.8.0", "0.9.0", "0.10.0", "0.11.0")
+                        if doc["engine_version"]
+                        in ("0.8.0", "0.9.0", "0.10.0", "0.11.0", "0.12.0")
                         else "grid-1",
                         source_mm=c["point"],
                         rounded_units=ordinary,
@@ -230,7 +231,7 @@ def compile_export(doc, cfg, *, positions=None):
     nodes, *_ = read_inputs(
         doc["plans"], SequencingConfig(**doc["settings"]), doc["constraints"]
     )
-    if doc["engine_version"] in ("0.8.0", "0.9.0", "0.10.0", "0.11.0"):
+    if doc["engine_version"] in ("0.8.0", "0.9.0", "0.10.0", "0.11.0", "0.12.0"):
         from .grid_planning import audit_decoded
 
         audit_decoded(doc, cfg, nodes, decoded, steps)
@@ -353,7 +354,16 @@ def write_export(doc, out, cfg, validate_only):
                 compile_planned
                 if isinstance(doc, dict)
                 and doc.get("engine_version")
-                in ("0.5.0", "0.6.0", "0.7.0", "0.8.0", "0.9.0", "0.10.0", "0.11.0")
+                in (
+                    "0.5.0",
+                    "0.6.0",
+                    "0.7.0",
+                    "0.8.0",
+                    "0.9.0",
+                    "0.10.0",
+                    "0.11.0",
+                    "0.12.0",
+                )
                 else compile_export
             )
             data, decoded, steps, chart, stats = compiler(doc, cfg)

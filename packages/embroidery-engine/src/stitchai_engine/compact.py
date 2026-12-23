@@ -9,7 +9,7 @@ from .segmentation import segment_image
 MAX_COMPONENTS = 96
 
 
-def compact_pass(pre, cfg, edge_budget):
+def compact_pass(pre, cfg, edge_budget, *, staged=False):
     """Return None when this image requires normal rejection or review."""
     if (
         cfg.max_regions != 64
@@ -31,7 +31,7 @@ def compact_pass(pre, cfg, edge_budget):
         pre,
         replace(
             cfg,
-            max_regions=MAX_COMPONENTS,
+            max_regions=500 if staged else MAX_COMPONENTS,
             max_mask_bytes=min(cfg.max_mask_bytes, 8388608),
             max_scanline_runs=min(cfg.max_scanline_runs, 32768),
         ),
@@ -42,7 +42,7 @@ def compact_pass(pre, cfg, edge_budget):
         or st.source_unique_color_count != st.color_count
         or not seg.supported
         or st.excluded_pixels
-        or not 64 < st.region_count <= MAX_COMPONENTS
+        or not 64 < st.region_count <= (500 if staged else MAX_COMPONENTS)
     ):
         return
     cells = edges = 0
@@ -65,7 +65,7 @@ def compact_pass(pre, cfg, edge_budget):
         mask_cells=cells,
         exposed_edges=edges,
         color_groups=groups,
-        region_limit=MAX_COMPONENTS,
+        region_limit=500 if staged else MAX_COMPONENTS,
     )
 
 

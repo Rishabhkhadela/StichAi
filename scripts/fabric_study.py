@@ -32,7 +32,7 @@ def points(p):
     ]
 
 
-def region_trial(p, g, neighbors, recipe, compensate):
+def region_trial(p, g, neighbors, recipe, compensate, adaptive=False):
     family, kind, inset, spacing, length, allowance = recipe
     amount = allowance if compensate else 0.0
     cfg = replace(
@@ -57,6 +57,19 @@ def region_trial(p, g, neighbors, recipe, compensate):
         kw["satin"] = generate_satin_from_explicit_rails(
             a, b, polygon=g, source_region_id=p["region"], color_id=p["color"]
         )
+        if adaptive and compensate:
+            from shapely.geometry import LineString
+
+            def cap(rail):
+                gap = min(
+                    (LineString(rail).distance(n) for n in neighbors),
+                    default=2 * amount,
+                )
+                return min(amount, gap / 2)
+
+            cfg = replace(cfg, left=cap(a), right=cap(b))
+            if not (cfg.left or cfg.right):
+                raise ValueError("satin boundaries have no clearance")
         kind = "CENTER_WALK"
     elif p["strategy"] == "tatami":
         if not compensate:
@@ -65,6 +78,7 @@ def region_trial(p, g, neighbors, recipe, compensate):
                 retained_grid_paths=points(p),
                 station_phase=top.get("grid_phase"),
                 grid_rows={
+                    "adaptive bands": "bands",
                     "variable chords": "variable",
                     "connected grid bands": "neck",
                 }.get(top.get("method"), False),
@@ -105,6 +119,42 @@ def region_trial(p, g, neighbors, recipe, compensate):
             alt = generate(replace(cfg, relative_angle=angle))
             if alt["status"] == "supported" and not alt["issues"]:
                 return alt
+    if (
+        adaptive
+        and p["strategy"] == "tatami"
+        and (
+            result["status"] != "supported"
+            or result["issues"]
+            or (coverage(result) or 0) < 0.95 - 1e-8
+        )
+    ):
+        if compensate:
+            kw = dict(grid_rows="bands", fabric_bands=True)
+        # A direction change is local to this trial. Uncompensated tops
+        # still require exactly the same coordinates as the source.
+        retry = [
+            ("EDGE_WALK", inset, 90),
+            ("TATAMI", inset, 90),
+            ("TATAMI", min(inset, 0.3), 0),
+            ("EDGE_WALK", 0.25, 90),
+        ]
+        for index, (kind, depth, tilt) in enumerate(retry):
+            settings = replace(cfg, inset=depth, relative_angle=tilt)
+            if compensate and index >= 2:
+                settings = replace(
+                    settings,
+                    top_angle=90 - cfg.top_angle,
+                    left=min(0.1, amount),
+                    right=min(0.1, amount),
+                )
+            trial = generate(settings)
+            if (
+                trial["status"] == "supported"
+                and not trial["issues"]
+                and (coverage(trial) or 0) >= 0.95 - 1e-8
+            ):
+                trial["selection"] += f" trial {index + 1}"
+                return trial
     return result
 
 
@@ -234,14 +284,14 @@ def movement_view(d):
     )
 
 
-def study(d, recipe, compensate, target=None):
+def study(d, recipe, compensate, target=None, adaptive=False):
     shapes = [shape(p["original"]) for p in d["plans"]]
     out = {"status": "blocked", "regions": [], "reasons": []}
     plans = []
     for i, p in enumerate(d["plans"]):
         try:
             q = region_trial(
-                p, shapes[i], shapes[:i] + shapes[i + 1 :], recipe, compensate
+                p, shapes[i], shapes[:i] + shapes[i + 1 :], recipe, compensate, adaptive
             )
         except ValueError as exc:
             out["reasons"].append(str(exc))
@@ -263,6 +313,10 @@ def study(d, recipe, compensate, target=None):
                 status=q["status"],
                 issues=issues,
                 underlay=q["strategies"],
+                left=q["profile"]["left"],
+                right=q["profile"]["right"],
+                inset=q["profile"]["inset"],
+                top_angle=q["profile"]["top_angle"],
                 relative_angle=q["profile"]["relative_angle"],
                 selection=q["selection"],
                 retained_top=bool(q["layers"]) and points(p) == points(q),
@@ -348,7 +402,7 @@ def study(d, recipe, compensate, target=None):
     return out
 
 
-def run(root, output):
+def run(root, output, adaptive=False):
     output.mkdir(parents=True, exist_ok=False)
     rows = []
     for case in read_json(root / "qualified/qualification.json")["cases"]:
@@ -366,7 +420,7 @@ def run(root, output):
             for arm in (False, True):
                 start = time.perf_counter()
                 filename = f"{name}-{label}-{'combined' if arm else 'foundation'}.svg"
-                result = study(d, recipe, arm, output / filename)
+                result = study(d, recipe, arm, output / filename, adaptive=adaptive)
                 result.update(
                     design=name,
                     material=label,
@@ -390,4 +444,4 @@ def run(root, output):
 
 
 if __name__ == "__main__":
-    run(*map(Path, sys.argv[1:]))
+    run(Path(sys.argv[1]), Path(sys.argv[2]), adaptive="--adaptive" in sys.argv[3:])

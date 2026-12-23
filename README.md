@@ -200,3 +200,7 @@ The fixed synthetic regression set produced 77 strict exports from 144 inputs. T
 ## Phase 12.8 local Studio
 
 Select regions across source, segmentation, vector and stitch views. Adjust stitch type, physical settings, underlay and thread color in a new immutable version. Inspect the [region guide](docs/REGION_EDITING_GUIDE.md), [Windows instructions](docs/WINDOWS_USER_GUIDE.md) and [12.8 audit](docs/PHASE12_8_AUDIT.md). The local Studio runs without Docker or hosted credentials. Windows acceptance and physical trials remain outstanding.
+
+### Adaptive digitizing checkpoint
+
+See [adaptive results and reproduction](docs/ADAPTIVE_RECOVERY.md) for development coverage, limitations and the experimental controller split. The strict export profile remains the default.

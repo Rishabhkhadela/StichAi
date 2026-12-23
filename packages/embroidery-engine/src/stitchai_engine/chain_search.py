@@ -7,7 +7,7 @@ import shapely as sh
 def alternatives(nodes, variants, cfg):
     count = len(nodes)
     if (
-        not 2 <= count <= 180
+        not 2 <= count <= (360 if cfg.search == "contour-7" else 180)
         or cfg.trim_before
         or cfg.reinforce
         or cfg.direct
@@ -36,7 +36,7 @@ def alternatives(nodes, variants, cfg):
     )
     a, b = a[ok], b[ok]
     cost[a, b] = cost[b, a] = distances[a, b]
-    extended = cfg.search in ("contour-5", "contour-6")
+    extended = cfg.search in ("contour-5", "contour-6", "contour-7")
     if cfg.search == "contour-5":
         # Visibility at both scales is a ranking hint only. All candidates
         # still undergo replay and the exact machine compiler.
@@ -56,7 +56,7 @@ def alternatives(nodes, variants, cfg):
 
     def improve(seq):
         moves = 0
-        for _ in range(36):
+        for _ in range(120 if cfg.search == "contour-7" else 36):
             start = np.r_[seq, -1]
             end = np.r_[-1, seq ^ 1]
             old = cost[end, start]
@@ -183,3 +183,63 @@ def regional_orders(nodes, variants, cfg):
             trial.extend(candidate)
         if trial != variant["order"]:
             yield trial
+
+
+def short_transfers(nodes, variants, cfg):
+    """Try monotone component visits inside each existing thread block.
+
+    Reversal is whole-chain only. Distance is a ranking hint, never a
+    replacement for replay or the controller's count and movement checks.
+    """
+    from itertools import groupby
+    from math import dist
+
+    if not all(n.strategy == "tatami" and n.reversible for n in nodes.values()):
+        return
+    if cfg.trim_before or cfg.reinforce or cfg.direct:
+        return
+    for v in variants:
+        order = v["order"]
+        groups = [
+            list(group) for _, group in groupby(order, key=lambda k: nodes[k[0]].region)
+        ]
+        if len(groups) > 16 or len(set(nodes[g[0][0]].region for g in groups)) != len(
+            groups
+        ):
+            continue
+
+        def center(group):
+            a, b, c, d = nodes[group[0][0]].guard.bounds
+            return ((a + c) / 2, (b + d) / 2)
+
+        centers = list(map(center, groups))
+        axis = max(
+            (0, 1),
+            key=lambda i: max(p[i] for p in centers) - min(p[i] for p in centers),
+        )
+        for reverse in [False, True]:
+            sorted_blocks = []
+            desc = reverse
+            for _, block in groupby(groups, key=lambda g: nodes[g[0][0]].color):
+                sorted_blocks.extend(
+                    sorted(block, key=lambda g: center(g)[axis], reverse=desc)
+                )
+                desc = not desc
+            states = [(0.0, (0.0, 0.0), [])]
+            for group in sorted_blocks:
+                options = []
+                for chain in (group, [(k, not rev) for k, rev in reversed(group)]):
+                    k, rev = chain[0]
+                    entry = nodes[k].points[-1 if rev else 0]
+                    k, rev = chain[-1]
+                    end = nodes[k].points[0 if rev else -1]
+
+                    def score(state, entry=entry):
+                        value, start, _ = state
+                        gap = max(abs(a - b) for a, b in zip(entry, start))
+                        return value + dist(start, entry) + 1000 * (gap > 24.2)
+
+                    best = min(states, key=score)
+                    options.append((score(best), end, best[2] + chain))
+                states = options
+            yield min(states, key=lambda x: x[0])[2]
