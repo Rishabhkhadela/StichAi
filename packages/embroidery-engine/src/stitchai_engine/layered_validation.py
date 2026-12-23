@@ -5,7 +5,10 @@ from shapely.ops import unary_union
 from .tatami import components
 
 
-def validate(original, geom, layers, cfg, region, color, neighbors, bounds):
+def validate(
+    original, geom, layers, cfg, region, color, neighbors, bounds, *, repeats=1
+):
+    """Check layers. `repeats` is the declared pass count of a multi-pass technique."""
     errors = []
     st = Counter()
     density = Counter()
@@ -68,7 +71,7 @@ def validate(original, geom, layers, cfg, region, color, neighbors, bounds):
         errors.append("incomplete layer order")
     for i, l in enumerate(layers):
         guard = shape(l.permitted_geometry).intersection(geom).buffer(1e-8)
-        seen = set()
+        seen = Counter()
         if i != l.order:
             errors.append("incorrect layer order")
         key = "top" if l.role == "TOP_STITCH" else "underlay"
@@ -126,8 +129,8 @@ def validate(original, geom, layers, cfg, region, color, neighbors, bounds):
                 if length <= 1e-10:
                     st["zero"] += 1
                 pair = tuple(sorted((a, b)))
-                st["duplicate_segments"] += pair in seen
-                seen.add(pair)
+                st["duplicate_segments"] += seen[pair] >= repeats
+                seen[pair] += 1
     for k in ("outside", "short", "long", "zero", "duplicate_segments"):
         if st[k]:
             errors.append(k)

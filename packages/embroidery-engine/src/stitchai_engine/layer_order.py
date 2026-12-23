@@ -1,0 +1,266 @@
+"""Which color lies in front, from visible continuity only."""
+
+import math
+from dataclasses import replace
+
+import numpy as np
+from shapely import STRtree, distance, points, prepare
+from shapely.geometry import Polygon
+from shapely.ops import unary_union
+
+from .object_graph import Evidence, Relation, polygon_record
+
+
+def _parts(g):
+    return [
+        p
+        for p in getattr(g, "geoms", [g])
+        if p.geom_type == "Polygon" and not p.is_empty
+    ]
+
+
+def _shape_of(o):
+    return o.polygon
+
+
+def settle(objects, relations, cfg, metrics, notes):
+    """Add color relations and tuck lower objects slightly under upper ones."""
+    solid = [o for o in objects if o.review != "excluded" and o.polygon is not None]
+    colors = sorted({o.color for o in solid})
+    area = {c: unary_union([o.polygon for o in solid if o.color == c]) for c in colors}
+    front, votes = {}, {}
+    for i, a in enumerate(colors):
+        for b in colors[i + 1 :]:
+            found = junctions(area[a], area[b])
+            if found is None:
+                continue
+            votes[(a, b)] = found
+            lead = found["smooth_a"] - found["smooth_b"]
+            sure = abs(lead) >= 0.12 and min(found["seen_a"], found["seen_b"]) >= 4
+            if sure:
+                front[(a, b) if lead > 0 else (b, a)] = abs(lead)
+    metrics["color_layers"] = [
+        dict(colors=[a, b], **{k: round(v, 3) for k, v in found.items()})
+        for (a, b), found in sorted(votes.items())
+    ]
+    if len(front) < len(votes):
+        notes.append("some colors only touch. Their order does not change the picture")
+    chosen = dict(front)
+    # Contradicting color loops are possible in woven artwork. Drop the weakest.
+    while True:
+        loop = _loop(chosen)
+        if not loop:
+            break
+        weakest = min(loop, key=lambda k: chosen[k])
+        notes.append(
+            "two colors cross both over and under each other. Check their order"
+        )
+        del chosen[weakest]
+    rank = _color_rank(colors, chosen, solid)
+    metrics["color_order"] = sorted(colors, key=rank.get)
+    shapes = {o.id: o.polygon for o in solid}
+    byid = {o.id: o for o in objects}
+    tree_ids = [o.id for o in solid]
+    tree = STRtree([shapes[k] for k in tree_ids])
+    extra = []
+    grown = {}
+    for o in solid:
+        above = []
+        for j in tree.query(shapes[o.id].buffer(cfg.tuck + 0.3)):
+            other = byid[tree_ids[int(j)]]
+            if (other.color, o.color) in chosen and shapes[other.id].distance(
+                shapes[o.id]
+            ) < 0.3:
+                above.append(other)
+        if not above:
+            continue
+        cover = unary_union([shapes[v.id] for v in above])
+        base = shapes[o.id]
+        reach = base.buffer(cfg.tuck, quad_segs=4).intersection(cover.buffer(0.15))
+        merged = unary_union([base, reach.buffer(0.02)]).buffer(0.02).buffer(-0.02)
+        merged = max(_parts(merged), key=lambda g: g.area)
+        merged = _keep_holes(base, merged).simplify(0.02)
+        inside = [v for v in above if shapes[v.id].intersection(merged).area > 1e-8]
+        if not merged.is_valid or merged.geom_type != "Polygon" or not inside:
+            continue
+        # A tuck may not spill onto cloth or onto a color that is not above.
+        blocked = [
+            shapes[tree_ids[int(j)]]
+            for j in tree.query(merged)
+            if tree_ids[int(j)] != o.id
+            and byid[tree_ids[int(j)]] not in above
+            and byid[tree_ids[int(j)]].color != o.color
+        ]
+        if (
+            blocked
+            and unary_union(blocked).intersection(merged).area
+            > unary_union(blocked).intersection(base).area + 1e-6
+        ):
+            continue
+        added = merged.area - base.area
+        if o.kind in ("lattice", "line_drawing"):
+            merged, added = base, 0.0
+        grown[o.id] = (merged, added)
+        for v in inside:
+            extra.append(
+                Relation(
+                    "above",
+                    v.id,
+                    o.id,
+                    "visible",
+                    "its outline runs on where the other one stops",
+                )
+            )
+    out = []
+    for o in objects:
+        if o.id in grown:
+            polygon, added = grown[o.id]
+            e = o.evidence
+            o = replace(
+                o,
+                geometry=polygon_record(polygon),
+                evidence=Evidence(
+                    e.visible_area_mm2,
+                    round(max(0.0, added), 4),
+                    e.contrast,
+                    (e.basis + "; edge tucked under the color in front")[:400],
+                ),
+            )
+        out.append(o)
+    relations = [*relations, *extra, *_leftovers(out, relations + extra, rank)]
+    metrics["inferred_area_mm2"] = round(
+        math.fsum(o.evidence.inferred_area_mm2 for o in out), 3
+    )
+    return out, relations
+
+
+KIND = dict(fill=0, lattice=1, column=2, ring=2, rosette=2, line_drawing=3)
+
+
+def _color_rank(colors, chosen, solid):
+    """One sewing order for all threads. Evidence first, then fills before lines."""
+    weight = {}
+    for c in colors:
+        parts = [(o.polygon.area, KIND[o.kind]) for o in solid if o.color == c]
+        total = sum(a for a, _ in parts)
+        weight[c] = (sum(a * k for a, k in parts) / total, -total, c)
+    left, out = set(colors), []
+    while left:
+        # `chosen` pairs are (front, behind). A front color waits for the other one.
+        ready = [c for c in left if not any(a == c and b in left for a, b in chosen)]
+        c = min(ready, key=weight.get)
+        out.append(c)
+        left.remove(c)
+    return {c: i for i, c in enumerate(out)}
+
+
+def _leftovers(objects, relations, rank):
+    """Traced edges may overlap by a hair. One global thread order settles them."""
+    solid = [o for o in objects if o.review != "excluded" and o.polygon is not None]
+    shapes = [o.polygon for o in solid]
+    known = {frozenset((r.a, r.b)) for r in relations if r.kind == "above"}
+    out = []
+    tree = STRtree(shapes)
+    for i, a in enumerate(solid):
+        for j in sorted(int(v) for v in tree.query(shapes[i])):
+            b = solid[j]
+            if j <= i or frozenset((a.id, b.id)) in known:
+                continue
+            if shapes[i].intersection(shapes[j]).area <= 1e-8:
+                continue
+            x = (rank[a.color], KIND[a.kind], i)
+            y = (rank[b.color], KIND[b.kind], j)
+            upper, lower = (a, b) if x > y else (b, a)
+            out.append(
+                Relation("above", upper.id, lower.id, "visible", "traced edges touch")
+            )
+    return out
+
+
+def junctions(a, b, *, touch=0.3, arm=1.1, skip=0.3):
+    """Compare outlines where two colors and bare cloth meet.
+
+    The front outline runs straight through such a place. The one behind ends there
+    and turns away. Returns the share of smooth passages for both colors.
+    """
+    near = a.buffer(touch + 0.1).intersection(b.buffer(touch + 0.1))
+    if near.area < 0.5:
+        return None
+    result = {}
+    for key, mine, other in (("a", a, b), ("b", b, a)):
+        prepare(other)
+        turns = []
+        for part in _parts(mine):
+            if part.distance(other) > touch:
+                continue
+            for ring in (part.exterior, *part.interiors):
+                turns += _turns(ring, other, touch, arm, skip)
+        result["seen_" + key] = len(turns)
+        result["smooth_" + key] = (
+            sum(t < 38 for t in turns) / len(turns) if turns else 0.0
+        )
+    return result
+
+
+def _turns(ring, other, touch, arm, skip):
+    step = 0.12
+    n = int(ring.length / step)
+    if n < 40:
+        return []
+    p = np.array(ring.coords)
+    d = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(p, axis=0).T))])
+    s = np.arange(n) * d[-1] / n
+    q = np.stack([np.interp(s, d, p[:, k]) for k in (0, 1)], axis=1)
+    contact = distance(other, points(q)) <= touch
+    if contact.all() or not contact.any():
+        return []
+    k, m = int(arm / step), int(skip / step)
+    out = []
+    for i in np.nonzero(contact != np.roll(contact, 1))[0].tolist():
+        # A junction needs a real stretch of cloth on one side and contact on the other.
+        ahead = contact[np.arange(i, i + k) % n].mean()
+        behind = contact[np.arange(i - k, i) % n].mean()
+        if abs(ahead - behind) < 0.8:
+            continue
+        u = q[(i - m) % n] - q[(i - k) % n]
+        v = q[(i + k) % n] - q[(i + m) % n]
+        den = np.hypot(*u) * np.hypot(*v)
+        if den > 1e-9:
+            out.append(math.degrees(math.acos(np.clip(u @ v / den, -1, 1))))
+    return out
+
+
+def _keep_holes(base, merged):
+    """Growing under another color may not close an opening to bare cloth."""
+    return Polygon(
+        merged.exterior, [r for r in merged.interiors if Polygon(r).area > 0.02]
+    ).buffer(0)
+
+
+def _loop(edges):
+    follow = {}
+    for a, b in edges:
+        follow.setdefault(a, []).append(b)
+    state, path = {}, []
+
+    def visit(v):
+        state[v] = 1
+        path.append(v)
+        for w in follow.get(v, ()):
+            if state.get(w) == 1:
+                ring = path[path.index(w) :] + [w]
+                return list(zip(ring, ring[1:]))
+            if w not in state:
+                found = visit(w)
+                if found:
+                    return found
+        state[v] = 2
+        path.pop()
+        return None
+
+    for v in sorted(follow):
+        if v not in state:
+            found = visit(v)
+            if found:
+                return found
+    return None

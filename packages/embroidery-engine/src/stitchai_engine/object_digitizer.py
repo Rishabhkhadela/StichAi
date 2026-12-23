@@ -1,0 +1,654 @@
+"""Turn an object graph into native STAI plans. Every stitch is validated here."""
+
+import math
+from collections import Counter
+from dataclasses import asdict
+
+import numpy as np
+from shapely.geometry import LineString, Point, mapping, shape
+
+from . import column_satin, direction_fill, linework
+from .layered import StitchLayer, Settings
+from .travel import Travel
+from .stitch_models import StitchCommand, StitchPath, StitchPathStatistics, StitchPoint
+
+TARGET = 0.95
+LINES = ("double_running", "running", "bean")
+# How often one exact segment may repeat within a declared technique.
+REPEATS = dict(running=2, double_running=2, bean=6, satin=3, tatami=3)
+
+
+def region_id(o):
+    return f"region-{o.id}"
+
+
+def color_id(color):
+    return f"color-{color}"
+
+
+def _path(o, needles, stitch_type, source):
+    region, color = region_id(o), color_id(o.color)
+    points = [StitchPoint(float(x), float(y)) for x, y in needles]
+    sizes = sorted(math.dist(a, b) for a, b in zip(needles, needles[1:]))
+    middle = len(sizes) // 2
+    median = (
+        sizes[middle] if len(sizes) % 2 else (sizes[middle - 1] + sizes[middle]) / 2
+    )
+    bins = Counter(str(math.floor(s)) for s in sizes)
+    stats = StitchPathStatistics(
+        needle_position_count=len(points),
+        stitch_movement_count=len(sizes),
+        total_stitched_length_mm=math.fsum(sizes),
+        minimum_stitch_length_mm=sizes[0],
+        maximum_stitch_length_mm=sizes[-1],
+        mean_stitch_length_mm=math.fsum(sizes) / len(sizes),
+        median_stitch_length_mm=median,
+        length_distribution=tuple(sorted(bins.items(), key=lambda v: int(v[0]))),
+        short_stitch_count=sum(s < 0.5 - 1e-9 for s in sizes),
+        long_stitch_count=sum(s > 7 + 1e-9 for s in sizes),
+        zero_length_movement_count=0,
+        maximum_geometry_deviation_mm=0.0,
+        closed=needles[0] == needles[-1],
+        entry_point=points[0],
+        exit_point=points[-1],
+    )
+    return StitchPath(
+        path_id=f"stitchpath-{o.id}",
+        stitch_type=stitch_type,
+        source_region_id=region,
+        color_id=color,
+        provenance=source,
+        source_polyline_mm=(tuple(needles[0]), tuple(needles[-1])),
+        # The order of stitches carries hidden travel. It must not be reversed.
+        closed=False,
+        needle_positions=tuple(points),
+        commands=tuple(StitchCommand("STITCH", p, region, color) for p in points[1:]),
+        statistics=stats,
+    )
+
+
+def _whole(polygon):
+    """Largest part of a corridor. Several parts mean several drawings."""
+    if polygon.geom_type == "Polygon":
+        return polygon
+    raise ValueError("line corridor has separate parts")
+
+
+def _ribbons(o):
+    return [
+        column_satin.Ribbon(
+            s.a, s.b, np.array(s.points, dtype=float), np.array(s.widths) / 2
+        )
+        for s in o.strokes
+    ]
+
+
+def _lines(o):
+    return [
+        linework.Line(s.a, s.b, s.points, float(np.median(s.widths))) for s in o.strokes
+    ]
+
+
+def _attempt(o, technique, near, spacing, turn=0.0):
+    """Return (needles, kinds, permitted polygon, stitch type, strategy, report)."""
+    if technique in LINES:
+        cfg = linework.LineConfig(technique=technique, spread=o.intent.spread_mm)
+        needles, guard, _, report = linework.digitize(_lines(o), cfg, near=near)
+        return needles, None, _whole(guard), technique, "running", report
+    polygon = o.polygon
+    if polygon is None:
+        raise ValueError("no filled area for this technique")
+    if technique in ("satin", "radial_satin"):
+        cfg = column_satin.ColumnConfig(spacing=spacing)
+        needles, kinds, report = column_satin.digitize(
+            _ribbons(o), polygon, cfg, near=near
+        )
+        return needles, kinds, polygon, "satin", "satin", report
+    if technique == "directional_fill":
+        cfg = direction_fill.FillConfig(
+            angle=(o.intent.angle_deg or 0.0) + turn,
+            pitch=spacing,
+            foundation=o.intent.foundation,
+        )
+        needles, kinds, report = direction_fill.digitize(polygon, cfg, near=near)
+        return needles, kinds, polygon, "tatami", "tatami", report
+    raise ValueError("no stitches requested")
+
+
+def _repair(needles, kinds, polygon, spacing):
+    """Sew bare spots and the edge first, below the visible stitches.
+
+    The visible path is kept point for point. A run beside the outline and short rows
+    in bare spots are placed before it, joined by travel inside the same shape.
+    """
+    thread = linework.imprint(needles)
+    bare = polygon.difference(thread)
+    spots = bare.buffer(-0.06).buffer(0.3, quad_segs=2).intersection(polygon)
+    parts = [
+        g
+        for g in getattr(spots, "geoms", [spots])
+        if g.geom_type == "Polygon" and g.area > 0.3
+    ]
+    parts = sorted(parts, key=lambda g: -g.area)[:60]
+    router = Travel(polygon)
+    start = needles[0]
+    fresh, made = [], []
+
+    def append(points):
+        for p in points:
+            if fresh and p == fresh[-1]:
+                continue
+            if fresh:
+                size = math.dist(fresh[-1], p)
+                leg = LineString((fresh[-1], p))
+                if not 0.5 - 1e-9 <= size <= 7 or not polygon.covers(leg):
+                    return False
+            fresh.append(p)
+        return True
+
+    def reach(goal):
+        """Travel in lattice steps. Undone completely when it cannot arrive."""
+        if not fresh or fresh[-1] == goal:
+            return True
+        mark = len(fresh)
+        steps = router.path(fresh[-1], goal)
+        if steps and append(steps[1:]) and fresh[-1] == goal:
+            return True
+        del fresh[mark:]
+        return False
+
+    def add(points):
+        mark = len(fresh)
+        if reach(points[0]) and append(points):
+            made.append(len(fresh) - mark)
+            return True
+        del fresh[mark:]
+        return False
+
+    for inset in (0.25, 0.4):
+        # Opening removes hairpin tips that a run could not turn around in.
+        inner = polygon.buffer(-inset - 0.2, quad_segs=4).buffer(0.2, quad_segs=4)
+        for g in getattr(inner, "geoms", [inner]):
+            if g.is_empty:
+                continue
+            for ring in (g.exterior, *g.interiors):
+                if ring.length > 2.5:
+                    outline = list(ring.simplify(0.04).coords)
+                    steps = column_satin.divide(outline, polygon)
+                    if steps:
+                        add(steps)
+        if made:
+            break
+    here = fresh[-1] if fresh else start
+    while parts:
+        g = min(parts, key=lambda g: g.distance(Point(here)))
+        parts.remove(g)
+        cfg = direction_fill.FillConfig(pitch=spacing, angle=_long_axis(g))
+        try:
+            rows, *_ = direction_fill.digitize(g.simplify(0.02), cfg, near=here)
+        except ValueError:
+            continue
+        if add(rows):
+            here = fresh[-1]
+    if not fresh or not reach(start):
+        return None
+    path = [*fresh, *needles[1:]]
+    return path, ["walk"] * (len(fresh) - 1) + list(kinds)
+
+
+def _long_axis(g):
+    p = list(g.minimum_rotated_rectangle.exterior.coords)
+    a, b = max(zip(p[:2], p[1:3]), key=lambda e: math.dist(*e))
+    return math.degrees(math.atan2(b[1] - a[1], b[0] - a[0]))
+
+
+def _measure(needles, polygon, report):
+    """Coverage of the final path. The generator's own estimate is replaced."""
+    thread = linework.imprint(needles)
+    inside = thread.intersection(polygon).area
+    bare = polygon.difference(thread).buffer(-0.02).buffer(0.02)
+    sizes = [math.dist(a, b) for a, b in zip(needles, needles[1:])]
+    return dict(
+        report,
+        stitches=len(sizes),
+        area_ratio=inside / polygon.area,
+        overflow_area_mm2=max(0.0, thread.area - inside),
+        uncovered_area_mm2=polygon.area - inside,
+        uncovered_patches=sorted(
+            (
+                dict(area_mm2=g.area, at_mm=tuple(g.representative_point().coords[0]))
+                for g in getattr(bare, "geoms", [bare])
+                if g.area > 0.15
+            ),
+            key=lambda v: -v["area_mm2"],
+        )[:40],
+        minimum_stitch_mm=min(sizes),
+        maximum_stitch_mm=max(sizes),
+    )
+
+
+def plan_object(o, *, near=None):
+    """Digitize one object. Fallbacks and refusals are always recorded."""
+    tries = []
+    best = None
+    spacing = o.intent.spacing_mm
+    order = []
+    for technique in dict.fromkeys([o.intent.technique, *o.intent.alternatives]):
+        order.append((technique, spacing, 0.0))
+        if technique not in LINES and spacing > 0.34:
+            # Tighter rows rescue a near miss on small pieces.
+            order += [(technique, 0.34, 0.0), (technique, 0.3, 0.0)]
+        if technique == "directional_fill":
+            order += [(technique, 0.34, 90.0), (technique, 0.34, 45.0)]
+    seen = {}
+    for technique, pitch, turn in order:
+        line = technique in LINES
+        if (pitch, turn) != (spacing, 0.0) and not 0.88 <= seen.get(
+            technique, 0
+        ) < TARGET:
+            continue
+        try:
+            got = _attempt(o, technique, near, pitch, turn)
+            repaired = False
+            if not line and 0.6 <= got[5]["area_ratio"] < TARGET + 0.004:
+                fixed = _repair(got[0], got[1], got[2], pitch)
+                if fixed:
+                    report = _measure(fixed[0], got[2], got[5])
+                    if report["area_ratio"] > got[5]["area_ratio"]:
+                        got = (*fixed, *got[2:5], report)
+                        repaired = True
+            got = (*got, _checked(o, *got[:5]))
+        except ValueError as error:
+            tries.append(dict(technique=technique, error=str(error)))
+            continue
+        report = got[5]
+        ratio = report.get("area_ratio", 1.0)
+        full = report["missing_length_mm"] < 0.5 if line else ratio >= TARGET
+        seen[technique] = 0 if line else max(ratio, seen.get(technique, 0))
+        tries.append(
+            dict(
+                technique=technique,
+                spacing_mm=pitch,
+                turned_deg=turn,
+                ratio=round(ratio, 5),
+                full=full,
+                repaired=repaired,
+            )
+        )
+        # A line where satin was wanted is honest but thinner than the artwork.
+        wanted = not line or o.intent.technique in LINES
+        score = (full and wanted, 0.5 if line else ratio)
+        if best is None or score > best[0]:
+            best = (score, technique, got, full, pitch)
+        if score[0]:
+            break
+    if best is None:
+        return _refused(o, tries)
+    _, technique, got, full, spacing = best
+    needles, kinds, polygon, stitch_type, strategy, report, checked = got
+    issues = []
+    line = technique in LINES
+    if not full:
+        issues.append(
+            dict(
+                code="line_detail_missing" if line else "coverage_below_target",
+                message=(
+                    f"{report['missing_length_mm']:.2f} mm of line not reached"
+                    if line
+                    else f"thread covers {report['area_ratio']:.1%} of this object"
+                ),
+            )
+        )
+    elif line and o.intent.technique not in LINES:
+        issues.append(
+            dict(
+                code="simplified_to_line",
+                message="too narrow for satin here, so only its center line is sewn",
+            )
+        )
+    if o.review == "needs_confirmation":
+        issues.append(
+            dict(
+                code="needs_confirmation", message="; ".join(o.reasons) or "unconfirmed"
+            )
+        )
+    return _build(
+        o,
+        needles,
+        kinds,
+        polygon,
+        stitch_type,
+        strategy,
+        report,
+        issues,
+        tries,
+        technique,
+        spacing,
+        checked,
+    )
+
+
+def _build(
+    o,
+    needles,
+    kinds,
+    polygon,
+    stitch_type,
+    strategy,
+    report,
+    issues,
+    tries,
+    technique,
+    spacing,
+    checked,
+):
+    layer, stats, errors = checked
+    if errors:
+        issues = [*issues, dict(code="density", message=errors[0])]
+    if strategy == "running":
+        coverage = dict(area_ratio=report["footprint_ratio"])
+    else:
+        coverage = dict(
+            area_ratio=report["area_ratio"],
+            uncovered_area_mm2=report["uncovered_area_mm2"],
+            overflow_area_mm2=report["overflow_area_mm2"],
+        )
+    walk = None if kinds is None else kinds.count("walk")
+    return dict(
+        status="review" if issues else "supported",
+        region=region_id(o),
+        color=color_id(o.color),
+        strategy=strategy,
+        profile=asdict(Settings()),
+        experimental=False,
+        original=mapping(polygon),
+        compensated=mapping(polygon),
+        insets=[],
+        original_paths=[],
+        layers=[asdict(layer)],
+        selection="object-graph",
+        strategies=["NONE"],
+        coverage=dict(top=coverage),
+        statistics=stats,
+        footprint=None,
+        issues=issues,
+        compensation_vectors=[],
+        neighbor_check="declared",
+        object=dict(
+            id=o.id,
+            label=o.label,
+            kind=o.kind,
+            technique=technique,
+            spacing_mm=spacing,
+            embedded_foundation_stitches=walk,
+            attempts=tries,
+            report={k: v for k, v in report.items() if k != "settings"},
+            settings=report["settings"],
+        ),
+    )
+
+
+def _checked(o, needles, kinds, polygon, stitch_type, strategy):
+    """Independent stitch checks. A hard error disqualifies the technique."""
+    from .layered_validation import validate
+
+    path = _path(o, needles, stitch_type, "object-graph")
+    layer = StitchLayer(
+        order=0,
+        strategy=strategy,
+        role="TOP_STITCH",
+        paths=(path,),
+        permitted_geometry=mapping(polygon),
+    )
+    stats, errors = validate(
+        polygon,
+        polygon,
+        [layer],
+        Settings(),
+        region_id(o),
+        color_id(o.color),
+        None,
+        None,
+        repeats=REPEATS[stitch_type],
+    )
+    soft = [e for e in errors if e == "penetration concentration advisory"]
+    if len(soft) != len(errors):
+        raise ValueError(
+            "stitch check failed: " + ", ".join(sorted(set(errors) - set(soft)))
+        )
+    return layer, stats, soft
+
+
+def _refused(o, tries):
+    polygon = o.polygon
+    if polygon is None:
+        s = o.strokes[0]
+        polygon = LineString(s.points).buffer(0.2)
+    return dict(
+        status="unsupported",
+        region=region_id(o),
+        color=color_id(o.color),
+        strategy="none",
+        profile=asdict(Settings()),
+        experimental=False,
+        original=mapping(polygon),
+        compensated=mapping(polygon),
+        insets=[],
+        original_paths=[],
+        layers=[],
+        selection="object-graph",
+        strategies=["NONE"],
+        coverage={},
+        statistics={},
+        footprint=None,
+        issues=[
+            dict(
+                code="not_sewable_at_this_size",
+                message=tries[0]["error"] if tries else "no technique available",
+            )
+        ],
+        compensation_vectors=[],
+        neighbor_check="declared",
+        object=dict(
+            id=o.id, label=o.label, kind=o.kind, technique="none", attempts=tries
+        ),
+    )
+
+
+def sequence_hint(graph):
+    """Color blocks from bottom to top, nearest object next inside each block."""
+    depth = graph.depths()
+    below = {o.id: set() for o in graph.active}
+    for r in graph.relations:
+        if r.kind == "above" and r.a in below and r.b in below:
+            below[r.a].add(r.b)
+
+    def spot(o):
+        if o.geometry is not None:
+            x0, y0, x1, y1 = shape(o.geometry).bounds
+            return (x0 + x1) / 2, (y0 + y1) / 2
+        p = o.strokes[0].points[0]
+        return p[0], p[1]
+
+    left = {o.id: o for o in graph.active}
+    out, here, color = [], None, None
+    while left:
+        ready = [o for k, o in left.items() if not below[k] & left.keys()]
+        same = [o for o in ready if o.color == color]
+        if not same:
+            # Prefer the color that can finish the most objects now.
+            weight = Counter(o.color for o in ready)
+            blocked = Counter(o.color for o in left.values())
+            color = min(
+                weight,
+                key=lambda c: (
+                    blocked[c] - weight[c],
+                    min(depth[o.id] for o in ready if o.color == c),
+                    c,
+                ),
+            )
+            same = [o for o in ready if o.color == color]
+        level = min(depth[o.id] for o in same)
+        pool = [o for o in same if depth[o.id] == level] or same
+        o = min(
+            pool,
+            key=lambda o: (math.dist(spot(o), here) if here else sum(spot(o)), o.id),
+        )
+        out.append(o)
+        here = spot(o)
+        del left[o.id]
+    return out
+
+
+def color_blocks(graph, sewn):
+    """One block per thread when no layer relation forbids it, else no constraint."""
+    present = []
+    for o in graph.active:
+        if region_id(o) in sewn and o.color not in present:
+            present.append(o.color)
+    wish = [c for c in graph.metrics.get("color_order", []) if c in present]
+    rank = {c: i for i, c in enumerate(wish + [c for c in present if c not in wish])}
+    owner = {o.id: o.color for o in graph.active if region_id(o) in sewn}
+    needs = {c: set() for c in present}
+    for r in graph.relations:
+        if r.kind == "above" and r.a in owner and r.b in owner:
+            if owner[r.a] != owner[r.b]:
+                needs[owner[r.a]].add(owner[r.b])
+    out = []
+    while needs:
+        ready = [c for c, below in needs.items() if not below & needs.keys()]
+        if not ready:
+            return []
+        c = min(ready, key=rank.get)
+        out.append(color_id(c))
+        del needs[c]
+    return out
+
+
+def _entries(o, plan, limit=14):
+    """Places where this object may be entered, with the matching exit."""
+    path = [
+        (p["x_mm"], p["y_mm"])
+        for p in plan["layers"][0]["paths"][0]["needle_positions"]
+    ]
+    if plan["strategy"] == "running":
+        # A closed line tour may begin at any end of a line and returns there.
+        spots = {p for s in o.strokes for p in (s.points[0], s.points[-1])}
+        spots = np.array(sorted(spots))
+        if plan["object"]["technique"] != "double_running":
+            return np.array([path[0]]), np.array([path[-1]])
+        return _spread(spots, limit), _spread(spots, limit)
+    ring = np.array(shape(plan["original"]).exterior.simplify(0.3).coords)
+    spots = np.vstack([[path[0]], _spread(ring, limit)])
+    return spots, np.repeat(np.array([path[-1]]), len(spots), axis=0)
+
+
+def _spread(points, limit):
+    """Well separated subset, farthest point first. Deterministic."""
+    points = np.asarray(points, dtype=float)
+    if len(points) <= limit:
+        return points
+    chosen = [0]
+    gap = np.hypot(*(points - points[0]).T)
+    while len(chosen) < limit:
+        k = int(gap.argmax())
+        chosen.append(k)
+        gap = np.minimum(gap, np.hypot(*(points - points[k]).T))
+    return points[chosen]
+
+
+def _enter(o, plan, entry):
+    """Begin a filled object at `entry` with travel that its own stitches cover."""
+    path = [
+        (p["x_mm"], p["y_mm"])
+        for p in plan["layers"][0]["paths"][0]["needle_positions"]
+    ]
+    polygon = shape(plan["original"])
+    if math.dist(path[0], entry) < 4:
+        return plan
+    inner = polygon.buffer(-0.3)
+    if inner.is_empty:
+        return plan
+    from shapely.ops import nearest_points
+
+    spot = column_satin._snap(nearest_points(inner, Point(entry))[0].coords[0], polygon)
+    if spot is None or math.dist(spot, path[0]) < 0.5:
+        return plan
+    walk = Travel(polygon).path(spot, path[0])
+    if not walk:
+        return plan
+    needles = [*walk, *path[1:]]
+    try:
+        checked = _checked(
+            o,
+            needles,
+            None,
+            polygon,
+            plan["layers"][0]["paths"][0]["stitch_type"],
+            plan["strategy"],
+        )
+    except ValueError:
+        return plan
+    layer, stats, soft = checked
+    if soft and not any(i["code"] == "density" for i in plan["issues"]):
+        return plan
+    info = dict(plan["object"])
+    info["entry_travel_stitches"] = len(walk) - 1
+    if info["embedded_foundation_stitches"] is not None:
+        info["embedded_foundation_stitches"] += len(walk) - 1
+    return dict(plan, layers=[asdict(layer)], statistics=stats, object=info)
+
+
+def digitize(graph, *, settings=None):
+    """Return (native document, travel report). Every active object is listed in it."""
+    from .object_order import Stop, arrange
+    from .stai import make_document
+
+    objects = {o.id: o for o in graph.active}
+    plans = {o.id: plan_object(o) for o in graph.active}
+    sewn = {k for k, p in plans.items() if p["layers"]}
+    below = {k: set() for k in sewn}
+    pairs = set()
+    for r in graph.relations:
+        if r.kind == "above" and r.a in sewn and r.b in sewn:
+            below[r.a].add(r.b)
+            pairs.add((region_id(objects[r.b]), region_id(objects[r.a])))
+    constraints = dict(regions=[list(p) for p in sorted(pairs)]) if pairs else {}
+    blocks = color_blocks(graph, {region_id(objects[k]) for k in sewn})
+    order = [o.id for o in sequence_hint(graph) if o.id in sewn]
+    travel = None
+    if blocks:
+        stops = [
+            Stop(
+                k,
+                color_id(objects[k].color),
+                *_entries(objects[k], plans[k]),
+                set(below[k]),
+            )
+            for k in order
+        ]
+        order, entries, travel = arrange(stops, blocks)
+        for k, entry in zip(order, entries):
+            if plans[k]["strategy"] == "running":
+                if plans[k]["object"]["technique"] == "double_running":
+                    moved = plan_object(objects[k], near=entry)
+                    if moved["status"] == plans[k]["status"]:
+                        plans[k] = moved
+            else:
+                plans[k] = _enter(objects[k], plans[k], entry)
+        constraints["color_order"] = blocks
+        constraints["region_order"] = [region_id(objects[k]) for k in order]
+    left = [k for k in plans if k not in sewn]
+    listed = [plans[k] for k in [*order, *left]]
+    colors = {p["color"] for p in listed}
+    threads = {
+        color_id(k): tuple(v) for k, v in graph.colors.items() if color_id(k) in colors
+    }
+    options = dict(search="contour-7", candidates=4, include_review=True, partial=True)
+    options.update(settings or {})
+    document = make_document(graph.name, listed, options, constraints, threads)
+    # Kept outside the signed document. It is a planning estimate, not evidence.
+    return document, travel
+
+
+__all__ = ["digitize", "plan_object", "sequence_hint", "region_id", "color_id"]

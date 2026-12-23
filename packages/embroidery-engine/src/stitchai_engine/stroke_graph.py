@@ -1,0 +1,518 @@
+"""Branched centerline graphs for linework, stems and letter strokes.
+
+The older skeleton helpers accept one unbranched chain and reject everything else.
+Ornamental artwork is mostly branches and loops, so this module keeps the complete
+graph: endpoints, junctions, closed loops, local width and any removed thinning spur.
+"""
+
+import math
+from collections import defaultdict
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from .geometry_analysis import zhang_suen_skeletonize
+from .imaging import components, distance
+
+
+@dataclass(frozen=True)
+class Stroke:
+    """One uninterrupted centerline between two graph nodes."""
+
+    a: int
+    b: int
+    points: tuple[tuple[float, float], ...]
+    widths: tuple[float, ...]
+
+    @property
+    def length(self):
+        return math.fsum(map(math.dist, self.points, self.points[1:]))
+
+    @property
+    def closed(self):
+        return self.a == self.b
+
+    @property
+    def width(self):
+        return float(np.median(self.widths))
+
+
+@dataclass(frozen=True)
+class StrokeGraph:
+    nodes: tuple[tuple[float, float], ...]
+    strokes: tuple[Stroke, ...]
+    spurs: tuple[dict, ...] = ()
+    merged_junctions: int = 0
+    notes: tuple[str, ...] = field(default=())
+    bridges: tuple[dict, ...] = ()
+
+    def incident(self):
+        table = defaultdict(list)
+        for i, s in enumerate(self.strokes):
+            table[s.a].append(i)
+            table[s.b].append(i)
+        return table
+
+    def degrees(self):
+        return {k: len(v) for k, v in self.incident().items()}
+
+    def groups(self):
+        """Connected stroke index lists, largest total length first."""
+        table = self.incident()
+        seen = set()
+        out = []
+        for i in range(len(self.strokes)):
+            if i in seen:
+                continue
+            stack, found = [i], []
+            seen.add(i)
+            while stack:
+                j = stack.pop()
+                found.append(j)
+                for node in (self.strokes[j].a, self.strokes[j].b):
+                    for k in table[node]:
+                        if k not in seen:
+                            seen.add(k)
+                            stack.append(k)
+            out.append(sorted(found))
+        return sorted(
+            out, key=lambda g: (-sum(self.strokes[i].length for i in g), g[0])
+        )
+
+    @property
+    def length(self):
+        return math.fsum(s.length for s in self.strokes)
+
+
+def _links(pixels):
+    """Eight-neighbour links without the diagonal shortcut across a corner."""
+    out = {}
+    for y, x in pixels:
+        found = []
+        up, down = (y - 1, x) in pixels, (y + 1, x) in pixels
+        left, right = (y, x - 1) in pixels, (y, x + 1) in pixels
+        if up:
+            found.append((y - 1, x))
+        if left:
+            found.append((y, x - 1))
+        if right:
+            found.append((y, x + 1))
+        if down:
+            found.append((y + 1, x))
+        for dy, dx, side, end in (
+            (-1, -1, left, up),
+            (-1, 1, right, up),
+            (1, -1, left, down),
+            (1, 1, right, down),
+        ):
+            if not side and not end and (y + dy, x + dx) in pixels:
+                found.append((y + dy, x + dx))
+        out[y, x] = found
+    return out
+
+
+def _trace(skeleton):
+    pixels = set(map(tuple, np.argwhere(skeleton).tolist()))
+    link = _links(pixels)
+    special = {p for p in pixels if len(link[p]) != 2}
+    # Neighbouring junction pixels are one crossing, not several.
+    owner = {}
+    groups = []
+    for p in sorted(special):
+        if p in owner:
+            continue
+        stack, members = [p], []
+        owner[p] = len(groups)
+        while stack:
+            q = stack.pop()
+            members.append(q)
+            if len(link[q]) < 3:
+                continue
+            for r in link[q]:
+                if r in special and r not in owner and len(link[r]) >= 3:
+                    owner[r] = len(groups)
+                    stack.append(r)
+        groups.append(sorted(members))
+    chains = []
+    used = set()
+    for index, members in enumerate(groups):
+        for p in members:
+            for q in link[p]:
+                if owner.get(q) == index or (p, q) in used:
+                    continue
+                chain = [p, q]
+                used.add((p, q))
+                while chain[-1] not in owner:
+                    here, before = chain[-1], chain[-2]
+                    nxt = next((r for r in link[here] if r != before), None)
+                    if nxt is None:
+                        break
+                    chain.append(nxt)
+                end = chain[-1]
+                used.add((end, chain[-2]))
+                chains.append((index, owner.get(end, index), chain))
+    visited = set(owner)
+    for _, _, chain in chains:
+        visited.update(chain)
+    # Closed loops without any junction still need an entry.
+    for p in sorted(pixels - visited):
+        if p in visited:
+            continue
+        loop = [p]
+        visited.add(p)
+        while True:
+            nxt = next((r for r in link[loop[-1]] if r not in visited), None)
+            if nxt is None:
+                break
+            loop.append(nxt)
+            visited.add(nxt)
+        if len(loop) < 4:
+            continue
+        groups.append([p])
+        chains.append((len(groups) - 1, len(groups) - 1, [*loop, p]))
+    centers = [
+        (
+            sum(x for _, x in members) / len(members) + 0.5,
+            sum(y for y, _ in members) / len(members) + 0.5,
+        )
+        for members in groups
+    ]
+    return centers, chains
+
+
+def smooth(points, sigma, *, closed=False, anchors=True):
+    """Arc-length Gaussian smoothing of a dense chain. Endpoints stay fixed.
+
+    Pixel chains have unit steps, so index distance is a good arc-length proxy.
+    Near a fixed end the window shrinks symmetrically. That avoids pulling a spiral
+    tip inward or bending the first stitch away from its junction.
+    """
+    p = np.asarray(points, dtype=float)
+    n = len(p)
+    if n < 5 or sigma <= 0:
+        return p
+    radius = max(1, math.ceil(3 * sigma))
+    offsets = np.arange(-radius, radius + 1)
+    if closed:
+        ring = p[:-1]
+        m = len(ring)
+        weight = np.exp(-0.5 * (offsets / sigma) ** 2)
+        index = (np.arange(m)[:, None] + offsets[None]) % m
+        out = (ring[index] * weight[None, :, None]).sum(axis=1) / weight.sum()
+        return np.vstack([out, out[:1]])
+    index = np.arange(n)[:, None] + offsets[None]
+    room = np.minimum(np.arange(n), np.arange(n)[::-1])[:, None]
+    weight = np.exp(-0.5 * (offsets[None] / sigma) ** 2) * (np.abs(offsets) <= room)
+    index = np.clip(index, 0, n - 1)
+    out = (p[index] * weight[..., None]).sum(axis=1) / weight.sum(axis=1)[:, None]
+    if anchors:
+        out[0], out[-1] = p[0], p[-1]
+    return out
+
+
+def _sample(image, points):
+    """Bilinear lookup at pixel-edge coordinates."""
+    h, w = image.shape
+    x = np.clip(points[:, 0] - 0.5, 0, w - 1.001)
+    y = np.clip(points[:, 1] - 0.5, 0, h - 1.001)
+    i, j = np.floor(y).astype(int), np.floor(x).astype(int)
+    v, u = y - i, x - j
+    return (
+        image[i, j] * (1 - u) * (1 - v)
+        + image[i, j + 1] * u * (1 - v)
+        + image[i + 1, j] * (1 - u) * v
+        + image[i + 1, j + 1] * u * v
+    )
+
+
+def recenter(points, density, reach, *, closed=False):
+    """Shift each interior point to the ink centroid across the stroke.
+
+    Thinning only finds a pixel. The anti-aliased density profile across the line
+    carries the remaining sub-pixel offset. The shift is limited to `reach`.
+    """
+    p = np.asarray(points, dtype=float)
+    if len(p) < 5 or reach <= 0:
+        return p
+    if closed:
+        ring = p[:-1]
+        tangent = np.roll(ring, -2, axis=0) - np.roll(ring, 2, axis=0)
+    else:
+        tangent = np.empty_like(p)
+        tangent[2:-2] = p[4:] - p[:-4]
+        tangent[:2] = p[2] - p[0]
+        tangent[-2:] = p[-1] - p[-3]
+        ring = p
+    norm = np.hypot(*tangent.T)
+    norm[norm == 0] = 1
+    normal = np.stack([-tangent[:, 1], tangent[:, 0]], axis=1) / norm[:, None]
+    steps = np.linspace(-reach, reach, 9)
+    weights = np.stack([_sample(density, ring + s * normal) for s in steps], axis=1)
+    weights = np.maximum(weights - weights.min(axis=1, keepdims=True), 0)
+    total = weights.sum(axis=1)
+    shift = np.where(
+        total > 1e-6, (weights * steps).sum(axis=1) / np.maximum(total, 1e-6), 0
+    )
+    moved = ring + np.clip(shift, -reach, reach)[:, None] * normal
+    if closed:
+        return np.vstack([moved, moved[:1]])
+    moved[0], moved[-1] = p[0], p[-1]
+    return moved
+
+
+def build(
+    mask,
+    *,
+    density=None,
+    smoothing=2.0,
+    minimum_pixels=6,
+    max_strokes=6000,
+    bridge=0.0,
+    support=0.12,
+):
+    """Thin a mask and return its full stroke graph in pixel-edge coordinates.
+
+    A spur is discarded only when its tip lies inside the inscribed disc at its own
+    junction. Such a spur is produced by thinning a thick stroke and carries no
+    artwork beyond that disc. Everything else survives, however short.
+
+    `bridge` is the longest interruption, in pixels, that may be closed. It needs
+    continuous faint ink of at least `support` along the way. Every closure is listed.
+    """
+    mask = np.asarray(mask, dtype=bool)
+    labels, counts = components(mask)
+    specks = [int(v) for v in counts[1:] if v < minimum_pixels]
+    if specks:
+        keep = counts >= minimum_pixels
+        keep[0] = False
+        mask = keep[labels]
+    skeleton, _, converged = zhang_suen_skeletonize(np.pad(mask, 2))
+    if not converged:
+        raise ValueError("thinning did not converge")
+    skeleton = skeleton[2:-2, 2:-2]
+    radius = distance(mask)
+    h, w = radius.shape
+
+    def disc(point):
+        x, y = point
+        return float(radius[min(int(y), h - 1), min(int(x), w - 1)])
+
+    centers, chains = _trace(skeleton)
+    if len(chains) > max_strokes:
+        raise ValueError("stroke graph budget")
+    edges = []
+    for a, b, chain in chains:
+        pts = [(x + 0.5, y + 0.5) for y, x in chain]
+        # Chain ends meet at the shared junction center.
+        pts[0], pts[-1] = centers[a], centers[b]
+        widths = [max(1.0, 2 * float(radius[y, x]) - 1) for y, x in chain]
+        edges.append([a, b, pts, widths])
+    edges, spurs = _prune(edges, centers, disc)
+    edges, merged = _merge_close(edges, centers, disc)
+    bridges = []
+    if bridge > 0 and density is not None:
+        edges, bridges = _bridge(edges, centers, density, bridge, support)
+    edges = _join_through(edges)
+    order = {}
+    nodes = []
+    strokes = []
+    use = _degree(edges)
+    for a, b, pts, widths in edges:
+        closed = a == b
+        line = smooth(pts, smoothing, closed=closed)
+        if density is not None:
+            reach = max(1.0, min(3.0, float(np.median(widths)) / 2))
+            line = recenter(line, density, reach, closed=closed)
+            line = smooth(line, smoothing, closed=closed)
+        for k in (a, b):
+            if k not in order:
+                order[k] = len(nodes)
+                nodes.append(centers[k])
+        if closed:
+            # A free loop may move its entry. A shared junction may not.
+            if use[a] == 2:
+                nodes[order[a]] = tuple(line[0].tolist())
+            line[0] = line[-1] = nodes[order[a]]
+        strokes.append(
+            Stroke(order[a], order[b], tuple(map(tuple, line.tolist())), tuple(widths))
+        )
+    strokes = tuple(s for s in strokes if s.length > 1e-6)
+    notes = ()
+    if specks:
+        notes = (f"{len(specks)} specks below {minimum_pixels} px excluded",)
+    return StrokeGraph(
+        tuple(nodes), strokes, tuple(spurs), merged, notes, tuple(bridges)
+    )
+
+
+def _degree(edges):
+    degree = defaultdict(int)
+    for a, b, *_ in edges:
+        degree[a] += 1
+        degree[b] += 1
+    return degree
+
+
+def _prune(edges, centers, disc):
+    spurs = []
+    while True:
+        degree = _degree(edges)
+        kept = []
+        for edge in edges:
+            a, b = edge[:2]
+            tip = a if degree[a] == 1 else b if degree[b] == 1 else None
+            root = b if tip == a else a
+            if tip is not None and a != b and degree[root] >= 3:
+                r = disc(centers[root])
+                if math.dist(centers[tip], centers[root]) <= r + 1.0:
+                    spurs.append(dict(tip=centers[tip], junction=centers[root], disc=r))
+                    degree[tip] -= 1
+                    degree[root] -= 1
+                    continue
+            kept.append(edge)
+        done = len(kept) == len(edges)
+        edges = _join_through(kept)
+        if done:
+            return edges, spurs
+
+
+def _join_through(edges):
+    """Splice the two strokes left at every node of degree two."""
+    live = dict(enumerate(edges))
+    incident = defaultdict(list)
+    for i, (a, b, *_) in live.items():
+        incident[a].append(i)
+        incident[b].append(i)
+    for node in sorted(incident):
+        pair = incident[node]
+        if len(pair) != 2 or pair[0] == pair[1]:
+            continue
+        i, j = pair
+        a, b, p, w = live[i]
+        c, d, q, v = live.pop(j)
+        if a == node:
+            a, b, p, w = b, a, p[::-1], w[::-1]
+        if d == node:
+            c, d, q, v = d, c, q[::-1], v[::-1]
+        live[i] = [a, d, list(p) + list(q[1:]), list(w) + list(v[1:])]
+        incident[node] = []
+        incident[d] = [i if k == j else k for k in incident[d]]
+    return [live[i] for i in sorted(live)]
+
+
+def _merge_close(edges, centers, disc):
+    """Contract the short bridges thinning leaves inside one crossing.
+
+    Two junctions closer than the local line width are one crossing to the eye. The
+    merged node moves by at most half that width.
+    """
+    merged = 0
+    lengths = [math.fsum(map(math.dist, e[2], e[2][1:])) for e in edges]
+    while True:
+        degree = _degree(edges)
+        order = []
+        for i, (a, b, *_) in enumerate(edges):
+            if a != b and min(degree[a], degree[b]) >= 3:
+                r = max(disc(centers[a]), disc(centers[b]))
+                if lengths[i] <= 2.0 * r:
+                    order.append((lengths[i], i))
+        touched = set()
+        chosen = {}
+        for _, i in sorted(order):
+            a, b = edges[i][:2]
+            if a in touched or b in touched:
+                continue
+            touched.update((a, b))
+            chosen[b] = a
+            centers[a] = tuple((u + v) / 2 for u, v in zip(centers[a], centers[b]))
+            edges[i] = None
+            merged += 1
+        if not chosen:
+            return edges, merged
+        kept, sizes = [], []
+        for edge, size in zip(edges, lengths):
+            if edge is None:
+                continue
+            a, b, pts, w = edge
+            a, b = chosen.get(a, a), chosen.get(b, b)
+            pts = list(pts)
+            pts[0], pts[-1] = centers[a], centers[b]
+            if a == b and size <= 4.0 * disc(centers[a]):
+                continue
+            kept.append([a, b, pts, w])
+            sizes.append(size)
+        edges, lengths = kept, sizes
+
+
+def _bridge(edges, centers, density, reach, support):
+    """Close short interruptions that still show continuous faint ink."""
+    found = []
+    for _ in range(12):
+        degree = _degree(edges)
+        cloud = np.array([p for e in edges for p in e[2]])
+        sizes = [len(e[2]) for e in edges]
+        owner = np.repeat(np.arange(len(edges)), sizes)
+        index = np.concatenate([np.arange(n) for n in sizes])
+        proposals = []
+        for i, (a, b, pts, _) in enumerate(edges):
+            for node, line in ((a, pts), (b, pts[::-1])):
+                if a == b or degree[node] != 1 or len(line) < 3:
+                    continue
+                hit = _nearest_ahead(
+                    line, i, node == a, cloud, owner, index, density, reach, support
+                )
+                if hit:
+                    proposals.append((*hit, node))
+        touched = set()
+        for size, k, way, level, node in sorted(proposals, key=lambda p: (p[0], p[4])):
+            i, at = int(owner[k]), int(index[k])
+            a, b, pts, w = edges[i]
+            # Each pass edits a stroke once, so recorded positions stay valid.
+            if i in touched or node in touched or degree[node] != 1:
+                continue
+            own = next(j for j, e in enumerate(edges) if node in e[:2])
+            if own in touched:
+                continue
+            touched.update((i, own, node))
+            if at in (0, len(pts) - 1):
+                target = a if at == 0 else b
+            else:
+                target = len(centers)
+                centers.append(tuple(pts[at]))
+                edges[i] = [a, target, pts[: at + 1], w[: at + 1]]
+                edges.append([target, b, pts[at:], w[at:]])
+            line = [tuple(p) for p in way.tolist()]
+            line[0], line[-1] = centers[node], centers[target]
+            edges.append([node, target, line, [1.0] * len(line)])
+            degree[node] += 1
+            degree[target] += 1
+            found.append(
+                dict(start=centers[node], end=centers[target], gap=size, ink=level)
+            )
+        if not touched:
+            break
+        edges = _join_through(edges)
+    return edges, found
+
+
+def _nearest_ahead(line, i, forward, cloud, owner, index, density, reach, support):
+    tip = np.array(line[0])
+    out = tip - np.array(line[min(len(line) - 1, 6)])
+    size = np.hypot(*out)
+    if size < 1e-9:
+        return None
+    near = np.nonzero(np.abs(cloud - tip).max(axis=1) <= reach)[0]
+    gap = cloud[near] - tip
+    far = np.hypot(*gap.T)
+    ahead = (gap @ out) / size
+    ok = (far <= reach) & (far > 0.5) & (ahead >= 0.45 * far)
+    # Ignore the tip's own neighbourhood on the same stroke.
+    along = index[near] if forward else len(line) - 1 - index[near]
+    ok &= ~((owner[near] == i) & (along < 2 * reach))
+    for k in np.nonzero(ok)[0][np.argsort(far[ok], kind="stable")][:4]:
+        n = max(3, int(np.ceil(far[k])) + 1)
+        way = tip + np.linspace(0, 1, n)[:, None] * gap[k]
+        level = float(_sample(density, way).min())
+        if level >= support:
+            return float(far[k]), int(near[k]), way, level
+    return None

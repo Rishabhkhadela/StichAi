@@ -1,0 +1,619 @@
+"""Continuous line embroidery from a branched stroke graph.
+
+One connected drawing becomes one continuous needle path. Three routes are offered:
+
+* ``double_running`` sews every line exactly twice, out and back, ending where it
+  started. The return pass prefers holes between the outbound ones. This is not the
+  same as retracing a finished path over its own penetrations.
+* ``running`` sews every line once and retraces only what an odd junction forces.
+* ``bean`` follows the ``running`` route with three passes per stitch.
+
+Needle points are chosen on the 0.1 mm machine lattice, so later rounding cannot
+move a validated stitch.
+"""
+
+import heapq
+import math
+from collections import Counter
+from dataclasses import asdict, dataclass
+
+import numpy as np
+from shapely import buffer, covers, linestrings, prepare, union_all
+from shapely.geometry import LineString, MultiLineString, Point
+from shapely.ops import unary_union
+
+GRID = 10
+THREAD = 0.4
+
+
+@dataclass(frozen=True)
+class LineConfig:
+    technique: str = "double_running"
+    target: float = 1.8
+    minimum: float = 0.5
+    maximum: float = 3.0
+    deviation: float = 0.08
+    corridor: float = THREAD / 2
+    step: float = 0.1
+    spread: float = 0.0
+    max_stitches: int = 60000
+
+    def __post_init__(self):
+        if self.technique not in ("double_running", "running", "bean"):
+            raise ValueError("unknown line technique")
+        values = (
+            self.target,
+            self.minimum,
+            self.maximum,
+            self.deviation,
+            self.corridor,
+            self.step,
+            self.spread,
+        )
+        if not all(type(v) in (int, float) and math.isfinite(v) for v in values):
+            raise ValueError("finite line settings required")
+        if not (
+            0.3 <= self.minimum <= self.target <= self.maximum <= 7
+            and 0 < self.deviation < self.corridor <= 0.5
+            and 0.05 <= self.step <= 0.2
+            and 0 <= self.spread <= THREAD / 2
+            and type(self.max_stitches) is int
+            and self.max_stitches > 0
+        ):
+            raise ValueError("invalid line settings")
+
+
+def imprint(needles, *, width=THREAD):
+    """Area under the sewn thread, as one flat strip per stitch.
+
+    This is the same measure the DST audit applies to decoded stitches. An estimate
+    here can therefore not be more generous than the final check.
+    """
+    p = np.asarray(needles, dtype=float)
+    legs = linestrings(np.stack([p[:-1], p[1:]], axis=1))
+    return union_all(buffer(legs, width / 2, cap_style="flat"))
+
+
+@dataclass(frozen=True)
+class Line:
+    """A stroke in millimeters. `width` is the drawn width, not a stitch width."""
+
+    a: int
+    b: int
+    points: tuple[tuple[float, float], ...]
+    width: float
+
+    @property
+    def length(self):
+        return math.fsum(map(math.dist, self.points, self.points[1:]))
+
+
+def _heading(points, forward, *, leaving):
+    """Unit direction over the first or last half millimeter of a line."""
+    p = points if forward else points[::-1]
+    if not leaving:
+        p = p[::-1]
+    a = p[0]
+    walked = 0.0
+    b = p[-1]
+    for u, v in zip(p, p[1:]):
+        walked += math.dist(u, v)
+        if walked >= 0.5:
+            b = v
+            break
+    d = math.dist(a, b) or 1.0
+    x, y = (b[0] - a[0]) / d, (b[1] - a[1]) / d
+    return (x, y) if leaving else (-x, -y)
+
+
+def _turn(u, v):
+    if u is None:
+        return 0.0
+    return math.acos(max(-1.0, min(1.0, u[0] * v[0] + u[1] * v[1])))
+
+
+def _incident(lines):
+    table = {}
+    for i, s in enumerate(lines):
+        table.setdefault(s.a, []).append(i)
+        if s.b != s.a:
+            table.setdefault(s.b, []).append(i)
+    return table
+
+
+def double_route(lines, start):
+    """Depth-first out-and-back tour. Every line appears exactly twice."""
+    table = _incident(lines)
+    used = set()
+    reached = {start}
+    walk = []
+    # Frames hold (node, heading on arrival, line to return along).
+    stack = [(start, None, None)]
+    while stack:
+        node, heading, back = stack[-1]
+        options = []
+        for i in table.get(node, ()):
+            if i in used:
+                continue
+            s = lines[i]
+            forward = s.a == node
+            out = _heading(s.points, forward, leaving=True)
+            options.append((_turn(heading, out), i, forward))
+        if not options:
+            stack.pop()
+            if back is not None:
+                walk.append((back[0], not back[1], 2))
+            continue
+        _, i, forward = min(options)
+        used.add(i)
+        s = lines[i]
+        far = s.b if forward else s.a
+        walk.append((i, forward, 1))
+        if far in reached:
+            walk.append((i, not forward, 2))
+            continue
+        reached.add(far)
+        stack.append((far, _heading(s.points, forward, leaving=False), (i, forward)))
+    return walk
+
+
+def _shortest(lines, table, source, targets):
+    best = {source: (0.0, None)}
+    queue = [(0.0, source)]
+    left = set(targets)
+    while queue and left:
+        cost, node = heapq.heappop(queue)
+        if cost > best[node][0]:
+            continue
+        left.discard(node)
+        for i in table[node]:
+            s = lines[i]
+            far = s.b if s.a == node else s.a
+            total = cost + s.length
+            if far not in best or total < best[far][0]:
+                best[far] = (total, i)
+                heapq.heappush(queue, (total, far))
+    return best
+
+
+def single_route(lines, start=None):
+    """Few-retrace open route. Odd junctions are paired by nearest shortest paths."""
+    table = _incident(lines)
+    degree = Counter()
+    for s in lines:
+        degree[s.a] += 1
+        degree[s.b] += 1
+    odd = sorted(k for k, v in degree.items() if v % 2)
+    extra = Counter()
+    if len(odd) > 2:
+        pairs = []
+        reach = {k: _shortest(lines, table, k, odd) for k in odd}
+        for k in odd:
+            pairs.extend((reach[k][j][0], k, j) for j in odd if j > k and j in reach[k])
+        free = set(odd)
+        # Two odd nodes stay unpaired. They become the open ends.
+        for _, a, b in sorted(pairs):
+            if len(free) <= 2:
+                break
+            if a in free and b in free:
+                free -= {a, b}
+                node = b
+                while node != a:
+                    i = reach[a][node][1]
+                    extra[i] += 1
+                    s = lines[i]
+                    node = s.b if s.a == node else s.a
+        odd = sorted(free)
+    copies = {i: 1 + extra[i] % 2 for i in range(len(lines))}
+    # Removing even duplicate pairs keeps parity and shortens the route.
+    begin = odd[0] if odd else (start if start is not None else lines[0].a)
+    remaining = dict(copies)
+    stack = [(begin, None)]
+    out = []
+    while stack:
+        node, via = stack[-1]
+        choices = [i for i in table[node] if remaining[i]]
+        if not choices:
+            stack.pop()
+            if via is not None:
+                out.append(via)
+            continue
+        i = min(choices)
+        remaining[i] -= 1
+        s = lines[i]
+        forward = s.a == node
+        stack.append((s.b if forward else s.a, (i, forward)))
+    out.reverse()
+    seen = Counter()
+    walk = []
+    for i, forward in out:
+        seen[i] += 1
+        walk.append((i, forward, seen[i]))
+    return walk
+
+
+def _dense(line, step):
+    """Arc-length samples of one line, both end nodes included."""
+    p = np.asarray(line.points, dtype=float)
+    d = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(p, axis=0).T))])
+    n = max(1, math.ceil(d[-1] / step))
+    s = np.linspace(0, d[-1], n + 1)
+    return np.stack([np.interp(s, d, p[:, 0]), np.interp(s, d, p[:, 1])], axis=1), s
+
+
+def _trace(lines, walk, cfg, degree):
+    """Concatenate a walk. Returns points, landing cost, and line provenance."""
+    cache = {}
+    points, cost, owner = [], [], []
+    for order, (i, forward, turn) in enumerate(walk):
+        if i not in cache:
+            cache[i] = _dense(lines[i], cfg.step)
+        p, s = cache[i]
+        total = s[-1]
+        count = max(1, round(total / cfg.target))
+        phase = s / total * count if total else s
+        # The return pass aims between the holes of the outbound pass.
+        wish = 0.5 - 0.5 * np.cos(2 * np.pi * (phase + 0.5 * (turn - 1)))
+        near = np.zeros_like(s)
+        for node, away in ((lines[i].a, s), (lines[i].b, total - s)):
+            if degree[node] >= 3:
+                near = np.maximum(near, np.clip(1 - away / 0.25, 0, 1))
+        c = 0.12 * wish + 0.10 * near
+        if not forward:
+            p, c = p[::-1], c[::-1]
+        if cfg.spread:
+            p = p + _shift(p, s if forward else total - s, total, lines[i], turn, cfg)
+        first = 0 if order == 0 else 1
+        points.append(p[first:])
+        cost.append(c[first:])
+        owner.extend([i] * (len(p) - first))
+    return np.concatenate(points), np.concatenate(cost), np.array(owner)
+
+
+def _shift(p, along, total, line, turn, cfg):
+    """Sideways offset so two passes cover a line wider than one thread.
+
+    Both passes meet at the ends of the line. A line no wider than the thread stays
+    centered. Travel direction already mirrors the second pass, so one sign is enough.
+    """
+    room = min(cfg.spread, max(0.0, line.width / 2 - THREAD / 2))
+    if room < 0.03 or len(p) < 3:
+        return np.zeros_like(p)
+    t = np.gradient(p, axis=0)
+    t /= np.maximum(np.hypot(*t.T), 1e-9)[:, None]
+    ramp = np.clip(np.minimum(along, total - along) / max(0.4, room), 0, 1)
+    return np.stack([-t[:, 1], t[:, 0]], axis=1) * (room * ramp)[:, None]
+
+
+def place(points, landing, cfg, guard):
+    """Choose needle points by dynamic programming over one continuous walk.
+
+    Each candidate stitch joins two lattice points. It must meet the length limits
+    and stay inside the thread corridor of the walked line. The drawn line must stay
+    close to the stitch as well, which forces tips and corners to receive a landing.
+    Returns (indices, deviations). Deviation is the drawn detail lost by a stitch.
+    """
+    n = len(points)
+    q = np.round(points * GRID).astype(np.int64)
+    g = (q / GRID).astype(np.float32)
+    points = np.asarray(points, dtype=np.float32)
+    spacing = np.hypot(*np.diff(points, axis=0).T)
+    typical = float(np.median(spacing)) if n > 1 else cfg.step
+    reach = max(2, math.ceil(cfg.maximum / max(typical, 1e-6)) + 1)
+    slack = cfg.corridor - 0.02
+    inf = np.inf
+    table = np.full((n, reach + 1), inf)
+    loss = np.zeros((n, reach + 1), dtype=np.float32)
+    for k in range(1, min(reach, n - 1) + 1):
+        a, b = g[:-k], g[k:]
+        d = b - a
+        size = np.hypot(d[:, 0], d[:, 1])
+        ok = (size >= cfg.minimum - 1e-9) & (size <= cfg.maximum + 1e-9)
+        if not ok.any():
+            continue
+        idx = np.nonzero(ok)[0]
+        a, b, d, size = a[idx], b[idx], d[idx], size[idx]
+        worst = np.zeros(len(idx))
+        if k > 1:
+            # Long stitches test every second sample. The chosen path is measured
+            # exactly afterwards, against the full corridor and the drawn line.
+            inner = idx[:, None] + np.arange(1, k, 1 if k <= 12 else 2)[None]
+            p = points[inner] - a[:, None]
+            t = np.clip((p * d[:, None]).sum(axis=2) / (size**2)[:, None], 0, 1)
+            off = p - t[..., None] * d[:, None]
+            worst = np.hypot(off[..., 0], off[..., 1]).max(axis=1)
+        fine = worst <= slack
+        # A fold at a tip leaves the drawn tip outside, yet the stitch itself can
+        # still lie exactly on the line. Check that direction only where needed.
+        fold = np.nonzero(~fine & (worst <= cfg.minimum + 0.05))[0]
+        if len(fold) and k > 1:
+            inner = idx[fold, None] + np.arange(0, k + 1)[None]
+            p = points[inner]
+            keep = np.ones(len(fold), dtype=bool)
+            for t in (0.2, 0.4, 0.6, 0.8):
+                c = a[fold] + t * d[fold]
+                near = np.hypot(*np.moveaxis(p - c[:, None], 2, 0)).min(axis=1)
+                keep &= near <= slack
+            fine[fold[keep]] = True
+        rows = idx[fine]
+        w = worst[fine]
+        length = size[fine]
+        cost = ((length - cfg.target) / cfg.target) ** 2
+        cost += np.where(length < 0.8, 2.0 * (0.8 - length), 0)
+        cost += 0.6 * (w / cfg.deviation) ** 2
+        cost += np.where(w > slack, 40 * (w / cfg.corridor) ** 2, 0)
+        table[rows + k, k] = cost + landing[rows + k]
+        loss[rows + k, k] = w
+    span = np.arange(reach + 1)
+    for _ in range(12):
+        best = np.full(n, inf)
+        prior = np.zeros(n, dtype=np.int64)
+        best[0] = 0.0
+        for i in range(1, n):
+            lo = min(i, reach)
+            total = best[i - span[1 : lo + 1]] + table[i, 1 : lo + 1]
+            k = int(np.argmin(total))
+            if total[k] < inf:
+                best[i] = total[k]
+                prior[i] = i - (k + 1)
+        # The exact last sample can be closer than one stitch to its neighbours.
+        # Accept the nearest reachable landing and report the remainder.
+        end = n - 1
+        while end > 0 and not math.isfinite(best[end]):
+            end -= 1
+        if end == 0:
+            raise ValueError("line shorter than one stitch")
+        chain = [end]
+        while chain[-1] != 0:
+            chain.append(int(prior[chain[-1]]))
+        chain.reverse()
+        spots = q[chain] / GRID
+        legs = linestrings(np.stack([spots[:-1], spots[1:]], axis=1))
+        bad = np.nonzero(~covers(guard, legs))[0]
+        if not len(bad):
+            break
+        # The sampled test above is only a filter. Exact containment decides.
+        for m in bad.tolist():
+            table[chain[m + 1], chain[m + 1] - chain[m]] = inf
+    else:
+        raise ValueError("no stitch placement inside the thread corridor")
+    tail = float(np.hypot(*(points[end:] - spots[-1]).T).max())
+    lost = [float(loss[j, j - i]) for i, j in zip(chain, chain[1:])]
+    return chain, lost, tail
+
+
+def corridor(lines, cfg):
+    """The sewn thread's own footprint around the drawn lines, or the ink if wider."""
+    parts = [
+        LineString(s.points)
+        .simplify(0.01)
+        .buffer(max(cfg.corridor, s.width / 2) - 0.01, quad_segs=6)
+        for s in lines
+    ]
+    return unary_union(parts)
+
+
+def _start(lines, near):
+    """Prefer an open end, then the point closest to `near`."""
+    degree = Counter()
+    spot = {}
+    for s in lines:
+        degree[s.a] += 1
+        degree[s.b] += 1
+        spot[s.a], spot[s.b] = s.points[0], s.points[-1]
+    if near is None:
+        near = (min(p[0] for p in spot.values()), min(p[1] for p in spot.values()))
+    return min(spot, key=lambda k: (math.dist(spot[k], near), k)), degree
+
+
+def digitize(lines, cfg=None, *, near=None):
+    """Return the needle path, its permitted corridor and an honest detail report."""
+    cfg = cfg or LineConfig()
+    lines = [s for s in lines if s.length > 1e-6]
+    if not lines:
+        raise ValueError("no drawn lines")
+    total = math.fsum(s.length for s in lines)
+    if total < cfg.minimum:
+        raise ValueError(f"line of {total:.3f} mm is shorter than one stitch")
+    if 2 * total / cfg.minimum > cfg.max_stitches * 4:
+        raise ValueError("line budget")
+    start, degree = _start(lines, near)
+    table = _incident(lines)
+    seen, stack = {start}, [start]
+    while stack:
+        node = stack.pop()
+        for i in table[node]:
+            for far in (lines[i].a, lines[i].b):
+                if far not in seen:
+                    seen.add(far)
+                    stack.append(far)
+    if seen != set(table):
+        raise ValueError("separate drawings require separate objects")
+    if cfg.technique == "double_running":
+        walk = double_route(lines, start)
+    else:
+        walk = single_route(lines, start)
+    points, landing, owner = _trace(lines, walk, cfg, degree)
+    if len(points) > 400_000:
+        raise ValueError("line budget")
+    guard = corridor(lines, cfg)
+    prepare(guard)
+    chain, lost, tail = place(points, landing, cfg, guard)
+    needles = [tuple((np.round(points[i] * GRID) / GRID).tolist()) for i in chain]
+    if cfg.technique == "double_running" and needles[-1] != needles[0]:
+        # The tour returns to its first hole when the closing step is long enough.
+        closing = LineString((needles[-1], needles[0]))
+        if closing.length >= cfg.minimum and guard.covers(closing):
+            needles.append(needles[0])
+            lost.append(0.0)
+    if cfg.technique == "bean":
+        needles = [needles[0]] + [
+            p for a, b in zip(needles, needles[1:]) for p in (b, a, b)
+        ]
+    if len(needles) - 1 > cfg.max_stitches:
+        raise ValueError("stitch budget")
+    legs = linestrings([(a, b) for a, b in zip(needles, needles[1:])])
+    outside = int((~covers(guard, legs)).sum())
+    if outside:
+        raise ValueError(f"{outside} stitches leave the thread corridor")
+    footprint = imprint(needles)
+    missing = _missing(lines, footprint)
+    passes = Counter(i for i, *_ in walk)
+    drawn = math.fsum(lines[i].length * n for i, n in passes.items())
+    sizes = [math.dist(a, b) for a, b in zip(needles, needles[1:])]
+    cells = Counter((math.floor(x * 2), math.floor(y * 2)) for x, y in needles)
+    ends = [k for k, v in degree.items() if v == 1]
+    report = dict(
+        technique=cfg.technique,
+        settings=asdict(cfg),
+        lines=len(lines),
+        junctions=sum(v >= 3 for v in degree.values()),
+        open_ends=len(ends),
+        drawn_length_mm=total,
+        walked_length_mm=drawn,
+        retraced_length_mm=drawn - total,
+        uniform_passes=len(set(passes.values())) == 1,
+        stitches=len(sizes),
+        minimum_stitch_mm=min(sizes),
+        maximum_stitch_mm=max(sizes),
+        mean_stitch_mm=math.fsum(sizes) / len(sizes),
+        maximum_centerline_loss_mm=max([*lost, tail]),
+        lost_steps=sum(v > cfg.corridor for v in lost),
+        missing=missing,
+        missing_length_mm=math.fsum(m["length_mm"] for m in missing),
+        reused_holes=len(needles) - len(set(needles)),
+        peak_landings_per_half_mm=max(cells.values()),
+        outside_corridor=outside,
+        internal_jumps=0,
+        footprint_ratio=footprint.intersection(guard).area / guard.area,
+    )
+    return needles, guard, footprint, report
+
+
+def _missing(lines, footprint):
+    """Drawn centerline the sewn thread does not reach. Nothing is dropped silently."""
+    shield = footprint.buffer(0.05)
+    prepare(shield)
+    out = []
+    drawn = [LineString(s.points) for s in lines]
+    for i in np.nonzero(~covers(shield, drawn))[0].tolist():
+        rest = drawn[i].difference(shield)
+        for part in getattr(rest, "geoms", [rest]):
+            if part.is_empty or part.length < 0.05:
+                continue
+            c = part.interpolate(0.5, normalized=True)
+            out.append(dict(line=i, length_mm=part.length, at_mm=(c.x, c.y)))
+    return out
+
+
+def compare_techniques(lines, cfg=None, *, near=None):
+    """Measured tradeoffs for one drawing. No winner is assumed."""
+    base = asdict(cfg or LineConfig())
+    rows = {}
+    for name in ("double_running", "running", "bean"):
+        try:
+            *_, report = digitize(
+                lines, LineConfig(**dict(base, technique=name)), near=near
+            )
+        except ValueError as error:
+            rows[name] = dict(error=str(error))
+            continue
+        rows[name] = {
+            k: report[k]
+            for k in (
+                "stitches",
+                "walked_length_mm",
+                "retraced_length_mm",
+                "uniform_passes",
+                "maximum_centerline_loss_mm",
+                "missing_length_mm",
+                "peak_landings_per_half_mm",
+                "reused_holes",
+            )
+        }
+    return rows
+
+
+def counters(ink, footprint, *, minimum_area=0.0):
+    """How much of each enclosed open space survives the sewn thread width."""
+    from shapely.geometry import Polygon
+
+    rows = []
+    for part in getattr(ink, "geoms", [ink]):
+        for ring in part.interiors:
+            hole = Polygon(ring)
+            if hole.area <= minimum_area:
+                continue
+            open_area = hole.difference(footprint).area
+            rows.append(
+                dict(
+                    area_mm2=hole.area,
+                    open_ratio=open_area / hole.area,
+                    clearance_mm=_inscribed(hole),
+                    at_mm=tuple(hole.representative_point().coords[0]),
+                )
+            )
+    return rows
+
+
+def _inscribed(polygon):
+    from shapely import maximum_inscribed_circle
+
+    return 2 * float(maximum_inscribed_circle(polygon, tolerance=0.02).length)
+
+
+def minimum_width(design_width, details, *, share=1.0):
+    """Smallest overall width at which the given share of details becomes sewable.
+
+    Each detail is (current size, required size) in millimeters. Scaling is linear,
+    so this is a lower bound for that detail only. It never promises a clean result.
+    """
+    factors = sorted(max(1.0, need / have) for have, need in details if have > 0)
+    if not factors:
+        return design_width
+    index = min(len(factors) - 1, max(0, math.ceil(share * len(factors)) - 1))
+    return math.ceil(design_width * factors[index] * 10) / 10
+
+
+def mirror_pairs(groups, *, axis=None, tolerance=1.5):
+    """Report near-mirrored drawings about a vertical axis. Geometry is not changed."""
+    clouds = [np.concatenate([_dense(s, 0.5)[0] for s in lines]) for lines in groups]
+    if not clouds:
+        return None, []
+    everything = np.concatenate(clouds)
+    if axis is None:
+        axis = float((everything[:, 0].min() + everything[:, 0].max()) / 2)
+        # Refine by the best self-overlap of a coarse horizontal profile.
+        best = None
+        for shift in np.arange(-3, 3.01, 0.25):
+            c = axis + shift
+            hits = set(map(tuple, np.floor(everything).astype(int)))
+            flipped = everything.copy()
+            flipped[:, 0] = 2 * c - flipped[:, 0]
+            score = sum(tuple(v) in hits for v in np.floor(flipped).astype(int))
+            if best is None or score > best[0]:
+                best = (score, c)
+        axis = float(best[1])
+    pairs = []
+    for i, a in enumerate(clouds):
+        flipped = a.copy()
+        flipped[:, 0] = 2 * axis - flipped[:, 0]
+        for j in range(i, len(clouds)):
+            b = clouds[j]
+            if abs(len(a) - len(b)) > 0.35 * max(len(a), len(b)):
+                continue
+            tree = MultiLineString([LineString(s.points) for s in groups[j]])
+            sample = flipped[:: max(1, len(flipped) // 200)]
+            gaps = [tree.distance(Point(p)) for p in sample.tolist()]
+            typical = float(np.median(gaps))
+            if typical <= tolerance:
+                pairs.append(
+                    dict(
+                        a=i,
+                        b=j,
+                        axis_mm=axis,
+                        median_gap_mm=typical,
+                        p90_gap_mm=float(np.quantile(gaps, 0.9)),
+                    )
+                )
+    return axis, pairs

@@ -1,0 +1,440 @@
+"""Typed, versioned and editable description of what a design contains.
+
+The graph sits between artwork and stitches. It records what was seen, what was only
+inferred, how objects depend on each other, and which technique is proposed. It never
+stores stitches. A native STAI document can always be rebuilt from it.
+"""
+
+import hashlib
+import json
+import math
+import re
+from dataclasses import asdict, dataclass, field, fields, replace
+
+from shapely.geometry import mapping, shape
+
+FORMAT = "STAI-OBJECTS"
+VERSION = "1.0.0"
+KINDS = ("line_drawing", "column", "fill", "ring", "rosette", "lattice", "frame")
+TECHNIQUES = (
+    "double_running",
+    "running",
+    "bean",
+    "satin",
+    "radial_satin",
+    "directional_fill",
+    "none",
+)
+RELATIONS = ("above", "adjacent", "inside")
+EVIDENCE = ("visible", "inferred", "user")
+REVIEW = ("automatic", "needs_confirmation", "confirmed", "excluded")
+MAX_OBJECTS = 2000
+IDENT = re.compile(r"[a-z0-9][a-z0-9-]{0,79}")
+
+
+class GraphError(ValueError):
+    pass
+
+
+def _number(v, low=-math.inf, high=math.inf):
+    if type(v) not in (int, float) or not math.isfinite(v) or not low <= v <= high:
+        raise GraphError("invalid number in object graph")
+    return float(v)
+
+
+def _text(v, limit=400):
+    if not isinstance(v, str) or len(v) > limit:
+        raise GraphError("invalid text in object graph")
+    return v
+
+
+def _exact(cls, raw):
+    if not isinstance(raw, dict) or set(raw) != {f.name for f in fields(cls)}:
+        raise GraphError(f"invalid {cls.__name__} fields")
+    return raw
+
+
+@dataclass(frozen=True)
+class Stroke:
+    """Centerline with drawn widths, in millimeters."""
+
+    a: int
+    b: int
+    points: tuple[tuple[float, float], ...]
+    widths: tuple[float, ...]
+
+    def __post_init__(self):
+        if type(self.a) is not int or type(self.b) is not int:
+            raise GraphError("stroke nodes must be integers")
+        if len(self.points) < 2 or len(self.points) != len(self.widths):
+            raise GraphError("stroke needs matching points and widths")
+        for p in self.points:
+            if len(p) != 2:
+                raise GraphError("stroke point must be two numbers")
+            _number(p[0], -1e4, 1e4), _number(p[1], -1e4, 1e4)
+        for w in self.widths:
+            _number(w, 0, 1e3)
+
+
+@dataclass(frozen=True)
+class Evidence:
+    """What supports this object. Inferred area is never counted as visible."""
+
+    visible_area_mm2: float
+    inferred_area_mm2: float = 0.0
+    contrast: float = 1.0
+    basis: str = ""
+
+    def __post_init__(self):
+        _number(self.visible_area_mm2, 0)
+        _number(self.inferred_area_mm2, 0)
+        _number(self.contrast, 0, 1)
+        _text(self.basis)
+
+
+@dataclass(frozen=True)
+class Intent:
+    """Proposed technique. Alternatives stay available to the user."""
+
+    technique: str
+    angle_deg: float | None = None
+    spacing_mm: float = 0.4
+    foundation: bool = False
+    spread_mm: float = 0.0
+    alternatives: tuple[str, ...] = ()
+    reason: str = ""
+
+    def __post_init__(self):
+        if self.technique not in TECHNIQUES or set(self.alternatives) - set(TECHNIQUES):
+            raise GraphError("unknown technique")
+        if self.angle_deg is not None:
+            _number(self.angle_deg, -360, 360)
+        _number(self.spacing_mm, 0.3, 0.8)
+        _number(self.spread_mm, 0, 0.2)
+        if type(self.foundation) is not bool:
+            raise GraphError("foundation must be true or false")
+        _text(self.reason)
+
+
+@dataclass(frozen=True)
+class EmbroideryObject:
+    id: str
+    label: str
+    kind: str
+    color: str
+    geometry: dict | None
+    strokes: tuple[Stroke, ...]
+    evidence: Evidence
+    intent: Intent
+    parent: str | None = None
+    review: str = "automatic"
+    reasons: tuple[str, ...] = ()
+    minimum_design_width_mm: float | None = None
+
+    def __post_init__(self):
+        if not isinstance(self.id, str) or not IDENT.fullmatch(self.id):
+            raise GraphError("invalid object id")
+        if not isinstance(self.color, str) or not IDENT.fullmatch(self.color):
+            raise GraphError("invalid color id")
+        _text(self.label, 80)
+        if self.kind not in KINDS or self.review not in REVIEW:
+            raise GraphError("unknown object kind or review state")
+        for r in self.reasons:
+            _text(r)
+        if self.geometry is None and not self.strokes:
+            raise GraphError("object needs geometry or strokes")
+        if self.geometry is not None:
+            g = shape(self.geometry)
+            if g.geom_type != "Polygon" or g.is_empty or not g.is_valid:
+                raise GraphError("object geometry must be one valid polygon")
+        if self.minimum_design_width_mm is not None:
+            _number(self.minimum_design_width_mm, 0)
+
+    @property
+    def polygon(self):
+        return None if self.geometry is None else shape(self.geometry)
+
+
+@dataclass(frozen=True)
+class Relation:
+    """`a` relates to `b`. `above` means a is sewn after b and may cover it."""
+
+    kind: str
+    a: str
+    b: str
+    evidence: str = "visible"
+    note: str = ""
+
+    def __post_init__(self):
+        if self.kind not in RELATIONS or self.evidence not in EVIDENCE:
+            raise GraphError("unknown relation")
+        if self.a == self.b:
+            raise GraphError("an object cannot relate to itself")
+        _text(self.note)
+
+
+@dataclass(frozen=True)
+class ObjectGraph:
+    name: str
+    width_mm: float
+    height_mm: float
+    source: dict
+    colors: dict
+    objects: tuple[EmbroideryObject, ...]
+    relations: tuple[Relation, ...] = ()
+    notes: tuple[str, ...] = ()
+    metrics: dict = field(default_factory=dict)
+    revision: int = 1
+    parent_sha256: str | None = None
+    edits: tuple[dict, ...] = ()
+
+    def __post_init__(self):
+        _text(self.name, 200)
+        _number(self.width_mm, 0.1, 2000), _number(self.height_mm, 0.1, 2000)
+        if not 0 < len(self.objects) <= MAX_OBJECTS:
+            raise GraphError("object count outside limits")
+        ids = [o.id for o in self.objects]
+        if len(set(ids)) != len(ids):
+            raise GraphError("duplicate object id")
+        for rgb in self.colors.values():
+            if len(rgb) != 3 or any(
+                type(v) is not int or not 0 <= v <= 255 for v in rgb
+            ):
+                raise GraphError("invalid thread color")
+        known = set(ids)
+        for o in self.objects:
+            if o.color not in self.colors:
+                raise GraphError("object uses an unknown color")
+            if o.parent is not None and (o.parent not in known or o.parent == o.id):
+                raise GraphError("unknown parent object")
+        for r in self.relations:
+            if r.a not in known or r.b not in known:
+                raise GraphError("relation refers to an unknown object")
+        if type(self.revision) is not int or self.revision < 1:
+            raise GraphError("invalid revision")
+        if (self.revision == 1) != (self.parent_sha256 is None):
+            raise GraphError("revision history is incomplete")
+        self.order()
+
+    # --- lookup and ordering -------------------------------------------------
+
+    def get(self, key):
+        for o in self.objects:
+            if o.id == key:
+                return o
+        raise GraphError(f"unknown object {key}")
+
+    @property
+    def active(self):
+        return tuple(o for o in self.objects if o.review != "excluded")
+
+    def pending(self):
+        """Everything a person still has to decide."""
+        out = [
+            dict(object=o.id, reasons=list(o.reasons))
+            for o in self.active
+            if o.review == "needs_confirmation"
+        ]
+        alive = {o.id for o in self.active}
+        out += [
+            dict(relation=[r.kind, r.a, r.b], reasons=[r.note])
+            for r in self.relations
+            if r.evidence == "inferred" and {r.a, r.b} <= alive
+        ]
+        return out
+
+    def order(self):
+        """Bottom-to-top object order. A cycle is an error, never broken silently."""
+        below = {o.id: set() for o in self.objects}
+        for r in self.relations:
+            if r.kind == "above":
+                below[r.a].add(r.b)
+        rank = {o.id: i for i, o in enumerate(self.objects)}
+        out, left = [], dict(below)
+        while left:
+            ready = sorted((k for k, v in left.items() if not v), key=rank.get)
+            if not ready:
+                raise GraphError(
+                    "contradictory layer order: " + ", ".join(sorted(left))
+                )
+            out.extend(ready)
+            for k in ready:
+                del left[k]
+            for v in left.values():
+                v.difference_update(ready)
+        return out
+
+    def depths(self):
+        level = {}
+        above = {}
+        for r in self.relations:
+            if r.kind == "above":
+                above.setdefault(r.a, []).append(r.b)
+        for k in self.order():
+            level[k] = 1 + max((level[b] for b in above.get(k, ())), default=-1)
+        return level
+
+    # --- serialization -------------------------------------------------------
+
+    def to_dict(self):
+        body = json.loads(json.dumps(asdict(self), allow_nan=False))
+        return dict(format=FORMAT, version=VERSION, **body)
+
+    @property
+    def sha256(self):
+        data = json.dumps(self.to_dict(), sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(data.encode()).hexdigest()
+
+    @classmethod
+    def from_dict(cls, raw):
+        if not isinstance(raw, dict) or raw.get("format") != FORMAT:
+            raise GraphError("not an object graph")
+        if raw.get("version") != VERSION:
+            raise GraphError("unsupported object graph version")
+        body = _exact(
+            cls, {k: v for k, v in raw.items() if k not in ("format", "version")}
+        )
+        try:
+            objects = []
+            for o in body["objects"]:
+                o = dict(_exact(EmbroideryObject, o))
+                o["strokes"] = tuple(
+                    Stroke(
+                        s["a"],
+                        s["b"],
+                        tuple(tuple(p) for p in s["points"]),
+                        tuple(s["widths"]),
+                    )
+                    for s in (_exact(Stroke, s) for s in o["strokes"])
+                )
+                o["evidence"] = Evidence(**_exact(Evidence, o["evidence"]))
+                intent = dict(_exact(Intent, o["intent"]))
+                intent["alternatives"] = tuple(intent["alternatives"])
+                o["intent"] = Intent(**intent)
+                o["reasons"] = tuple(o["reasons"])
+                objects.append(EmbroideryObject(**o))
+            return cls(
+                **dict(
+                    body,
+                    objects=tuple(objects),
+                    relations=tuple(
+                        Relation(**_exact(Relation, r)) for r in body["relations"]
+                    ),
+                    notes=tuple(body["notes"]),
+                    edits=tuple(body["edits"]),
+                )
+            )
+        except (TypeError, KeyError, AttributeError) as error:
+            raise GraphError("malformed object graph") from error
+
+
+# --- user edits ---------------------------------------------------------------
+
+
+def apply_edits(graph, edits):
+    """Return a new revision. The input graph and its history stay untouched."""
+    if not isinstance(edits, (list, tuple)) or not 0 < len(edits) <= 500:
+        raise GraphError("one to 500 edits required")
+    objects = {o.id: o for o in graph.objects}
+    relations = list(graph.relations)
+    colors = {k: list(v) for k, v in graph.colors.items()}
+
+    def need(edit, *keys):
+        if set(edit) != {"op", *keys}:
+            raise GraphError(f"edit {edit.get('op')} needs exactly {', '.join(keys)}")
+
+    def target(edit):
+        if edit["object"] not in objects:
+            raise GraphError(f"unknown object {edit['object']}")
+        return objects[edit["object"]]
+
+    for edit in edits:
+        if not isinstance(edit, dict) or not isinstance(edit.get("op"), str):
+            raise GraphError("invalid edit")
+        op = edit["op"]
+        if op == "confirm":
+            need(edit, "object")
+            o = target(edit)
+            objects[o.id] = replace(o, review="confirmed")
+        elif op == "exclude":
+            need(edit, "object")
+            o = target(edit)
+            objects[o.id] = replace(o, review="excluded")
+        elif op == "include":
+            need(edit, "object")
+            o = target(edit)
+            if o.intent.technique == "none":
+                raise GraphError("choose a technique before including this object")
+            objects[o.id] = replace(o, review="confirmed")
+        elif op == "set_technique":
+            need(edit, "object", "technique")
+            o = target(edit)
+            if edit["technique"] not in (o.intent.technique, *o.intent.alternatives):
+                raise GraphError("technique is not available for this object")
+            others = {o.intent.technique, *o.intent.alternatives} - {edit["technique"]}
+            objects[o.id] = replace(
+                o,
+                intent=replace(
+                    o.intent,
+                    technique=edit["technique"],
+                    alternatives=tuple(sorted(others - {"none"})),
+                    reason="chosen by user",
+                ),
+            )
+        elif op == "set_angle":
+            need(edit, "object", "angle_deg")
+            o = target(edit)
+            objects[o.id] = replace(
+                o,
+                intent=replace(
+                    o.intent, angle_deg=_number(edit["angle_deg"], -360, 360)
+                ),
+            )
+        elif op == "set_color":
+            need(edit, "object", "color")
+            o = target(edit)
+            if edit["color"] not in colors:
+                raise GraphError("unknown color")
+            objects[o.id] = replace(o, color=edit["color"])
+        elif op == "set_thread":
+            need(edit, "color", "rgb")
+            if edit["color"] not in colors:
+                raise GraphError("unknown color")
+            colors[edit["color"]] = list(edit["rgb"])
+        elif op == "set_above":
+            need(edit, "a", "b")
+            for k in (edit["a"], edit["b"]):
+                if k not in objects:
+                    raise GraphError(f"unknown object {k}")
+            pair = {edit["a"], edit["b"]}
+            relations = [
+                r for r in relations if r.kind != "above" or {r.a, r.b} != pair
+            ]
+            relations.append(Relation("above", edit["a"], edit["b"], "user"))
+        elif op == "confirm_order":
+            need(edit)
+            relations = [
+                replace(r, evidence="user") if r.evidence == "inferred" else r
+                for r in relations
+            ]
+        else:
+            raise GraphError(f"unknown edit {op}")
+    return replace(
+        graph,
+        objects=tuple(objects[o.id] for o in graph.objects),
+        relations=tuple(relations),
+        colors=colors,
+        revision=graph.revision + 1,
+        parent_sha256=graph.sha256,
+        edits=(*graph.edits, *(dict(e, revision=graph.revision + 1) for e in edits)),
+    )
+
+
+def polygon_record(polygon, digits=4):
+    """GeoJSON polygon with bounded precision that stays valid."""
+    from shapely import set_precision
+
+    g = set_precision(polygon, 10**-digits)
+    if g.geom_type != "Polygon" or not g.is_valid or g.is_empty:
+        raise GraphError("polygon collapses at storage precision")
+    return json.loads(json.dumps(mapping(g)))
