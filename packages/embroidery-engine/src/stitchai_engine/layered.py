@@ -283,7 +283,13 @@ def plan(
                 )
             from .mixed import mixed_paths
 
-            if branch_axis is None:
+            if branch_axis == "section_fill":
+                from .section_fill import section_paths
+
+                original_paths, footprint, coverage["original"] = section_paths(
+                    source, region, color, tg
+                )
+            elif branch_axis is None:
                 original_paths, footprint, coverage["original"] = mixed_paths(
                     source, region, color, tg, satin
                 )

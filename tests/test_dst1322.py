@@ -89,7 +89,7 @@ def test_cross_sections_branch_and_ownership_replay():
         "satin",
         "tatami",
     }
-    d = make_document("junction", [q], settings=dict(search="contour-3", routed=True))
+    d = make_document("junction", [q], settings={"search": "contour-3", "routed": True})
     assert d["status"] == "supported" and d["commands"]
     q["coverage"]["top"]["ownership"][0]["paths"] = []
     with pytest.raises(ValueError):
@@ -153,3 +153,87 @@ def test_simulation_same_verified_bytes(tmp_path):
     assert load_scene(stai=native) == load_scene(stai=f)
     with pytest.raises(ValueError):
         load_scene(stai=native[:-2])
+
+
+def test_neck_recovery_preserves_counter_and_owns_every_path():
+    from shapely import union_all
+    from shapely.geometry import LineString, shape
+
+    report, files = run("fish")
+    doc = verify(parse(files["design.stai"]))
+    assert report["quality"] == "SUPPORTED" and "design.dst" not in files
+    assert len(doc["plans"]) == 4 and not doc["excluded"]
+    p = next(p for p in doc["plans"] if p["strategy"] == "mixed")
+    top = p["coverage"]["top"]
+    g = shape(p["original"])
+    assert len(g.interiors) == 1 and top["tip_covered"]
+    assert top["area_ratio"] > 0.99 and 0.36 <= top["seam_spacing_mm"] <= 0.4000001
+    assert 0 <= top["seam_overlap_mm2"] <= 0.005 * g.area
+    cells = [shape(o["polygon"]) for o in top["ownership"]]
+    assert len(cells) == 2 and union_all(cells).equals(g)
+    assert cells[0].intersection(cells[1]).area == 0
+    for path in p["layers"][-1]["paths"]:
+        line = LineString([(v["x_mm"], v["y_mm"]) for v in path["needle_positions"]])
+        assert g.covers(line)
+        assert sum(c.covers(line) for c in cells) == 1
+
+
+def test_neck_split_declines_two_large_lobes_and_other_pitches():
+    from stitchai_engine.section_fill import partitions, section_paths
+
+    g = box(0, 0, 5, 5).union(box(6, 0, 11, 5)).union(box(5, 2, 6, 2.15))
+    assert not list(partitions(g, 0.4)) and not list(partitions(g, 0.3))
+    with pytest.raises(ValueError, match="no complete"):
+        section_paths(g, "region-test", "color-test", TatamiFillConfig())
+
+
+@pytest.mark.parametrize(
+    "name,max_trims", [("monogram", 1), ("blossom", 5), ("toran", 6), ("ribbon", 2)]
+)
+def test_regional_search_keeps_mandatory_trims(name, max_trims):
+    from stitchai_engine.grid_planning import constrained
+    from stitchai_engine.machine_export import Profile
+
+    report, files = run(name)
+    d = verify(parse(files["design.stai"]))
+    assert d["status"] == "supported" and d["settings"]["search"] == (
+        "contour-3" if name == "ribbon" else "contour-6"
+    )
+    assert "design.dst" not in files and report["machine"] == "REJECTED"
+    v = d["validation"]
+    assert not v["errors"] and not d["excluded"]
+    counts = v["command_counts"]
+    assert 0 < counts["COLOR_CHANGE"] <= counts["TRIM"] <= max_trims
+    for i, c in enumerate(d["commands"]):
+        if c["op"] == "COLOR_CHANGE":
+            assert i and d["commands"][i - 1]["op"] == "TRIM"
+    if name != "toran":
+        assert "trim" in report["reason"]
+        assert "edges" in constrained(d, Profile(), diagnostic=True)
+    if name == "monogram":
+        assert run(name)[1]["design.stai"] == files["design.stai"]
+
+
+def test_private_input_collector_requires_both_exact_files(tmp_path, monkeypatch):
+    from zipfile import ZipFile
+
+    from scripts import collect_botanicals as collector
+
+    images = {"a.png": b"first", "b.png": b"second"}
+    monkeypatch.setattr(
+        collector,
+        "APPROVED",
+        {hashlib.sha256(data).hexdigest(): name for name, data in images.items()},
+    )
+    output = tmp_path / "bundle.zip"
+    (tmp_path / "b.png").write_bytes(b"wrong")
+    (tmp_path / "a.src").write_bytes(images["a.png"])
+    with pytest.raises(FileNotFoundError):
+        collector.collect(tmp_path, output)
+    assert not output.exists()
+    (tmp_path / "other.PNG").write_bytes(images["b.png"])
+    collector.collect(tmp_path, output)
+    with ZipFile(output) as archive:
+        assert {key: archive.read(key) for key in archive.namelist()} == images
+    with pytest.raises(FileExistsError):
+        collector.collect(tmp_path, output)

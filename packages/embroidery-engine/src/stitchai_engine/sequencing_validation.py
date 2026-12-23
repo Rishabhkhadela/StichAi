@@ -109,7 +109,7 @@ def _replay(nodes, edges, commands, order, cfg, groups):
             if (
                 not jumped
                 and not hidden
-                and cfg.search in ("contour-3", "contour-4", "contour-5")
+                and cfg.search in ("contour-3", "contour-4", "contour-5", "contour-6")
                 and not cfg.direct
             ):
                 if (
@@ -238,7 +238,7 @@ def _replay(nodes, edges, commands, order, cfg, groups):
                             and not (
                                 tag == "connector"
                                 and cfg.search
-                                in ("contour-3", "contour-4", "contour-5")
+                                in ("contour-3", "contour-4", "contour-5", "contour-6")
                                 and not cfg.direct
                             )
                             and not (
@@ -261,7 +261,8 @@ def _replay(nodes, edges, commands, order, cfg, groups):
                         errors.append("invalid hidden travel")
                     if tag == "connector" and not cfg.direct:
                         if (
-                            cfg.search not in ("contour-3", "contour-4", "contour-5")
+                            cfg.search
+                            not in ("contour-3", "contour-4", "contour-5", "contour-6")
                             or not n.future.buffer(1e-8).covers(line)
                             or (
                                 not n.holes.is_empty

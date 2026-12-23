@@ -49,6 +49,7 @@ class SequencingConfig:
             "contour-3",
             "contour-4",
             "contour-5",
+            "contour-6",
         ):
             raise PlanError("unknown optimizer")
         if self.trim_policy not in ("conservative", "distance", "explicit-only"):
@@ -195,15 +196,27 @@ def read_inputs(plans, cfg, constraints):
             if layer["order"] != i or not layer["paths"]:
                 raise PlanError("empty or unordered layer")
             guard = shape(layer["permitted_geometry"]).intersection(comp).buffer(1e-8)
-            if cfg.search in ("contour-2", "contour-3", "contour-4", "contour-5"):
+            if cfg.search in (
+                "contour-2",
+                "contour-3",
+                "contour-4",
+                "contour-5",
+                "contour-6",
+            ):
                 from shapely import prepare
 
                 prepare(guard)
             current = []
-            cells={}
-            if layer["strategy"].lower()=="mixed" and "partition_axis" in plan["coverage"]["top"]:
+            cells = {}
+            if (
+                layer["strategy"].lower() == "mixed"
+                and "partition_axis" in plan["coverage"]["top"]
+            ):
                 from .branches import validate_cells
-                cells=validate_cells(original,plan["coverage"]["top"],layer["paths"])
+
+                cells = validate_cells(
+                    original, plan["coverage"]["top"], layer["paths"]
+                )
             visibility = {}
             for p in layer["paths"]:
                 key = p["path_id"]
@@ -223,6 +236,7 @@ def read_inputs(plans, cfg, constraints):
                         "contour-3",
                         "contour-4",
                         "contour-5",
+                        "contour-6",
                     ):
                         raise PlanError("invalid mixed path")
                     owners = [
@@ -270,11 +284,14 @@ def read_inputs(plans, cfg, constraints):
                     "contour-3",
                     "contour-4",
                     "contour-5",
+                    "contour-6",
                 ):
                     if cells:
                         n.guard = cells[key].intersection(comp)
                     else:
-                        n.guard = guard.intersection(box(*owners[0]["bounds"]).buffer(1e-8))
+                        n.guard = guard.intersection(
+                            box(*owners[0]["bounds"]).buffer(1e-8)
+                        )
                 n.density_limit = profile.get("density_limit", 16)
                 n.rotatable = (
                     strategy == "running"
@@ -725,7 +742,13 @@ def optimize_entries(nodes, order, cfg):
                     + (
                         1000000
                         if cfg.search
-                        in ("contour-2", "contour-3", "contour-4", "contour-5")
+                        in (
+                            "contour-2",
+                            "contour-3",
+                            "contour-4",
+                            "contour-5",
+                            "contour-6",
+                        )
                         else cfg.trim_weight
                     )
                     * t["trim"]
@@ -865,6 +888,7 @@ def sequence(plans, cfg=SequencingConfig(), constraints=None):
                         "contour-3",
                         "contour-4",
                         "contour-5",
+                        "contour-6",
                     )
                     and len(order) <= 8
                     and len(variants[-1]["commands"]) <= 1000
@@ -885,13 +909,25 @@ def sequence(plans, cfg=SequencingConfig(), constraints=None):
                             order = trial
                 if (
                     cfg.search
-                    in ("orientation-1", "contour-2", "contour-3", "contour-4")
+                    in (
+                        "orientation-1",
+                        "contour-2",
+                        "contour-3",
+                        "contour-4",
+                        "contour-6",
+                    )
                     and 1
                     < len(nodes)
                     <= (
                         180
                         if cfg.search
-                        in ("contour-2", "contour-3", "contour-4", "contour-5")
+                        in (
+                            "contour-2",
+                            "contour-3",
+                            "contour-4",
+                            "contour-5",
+                            "contour-6",
+                        )
                         else 128
                     )
                     and len(variants[0]["commands"]) <= 4000
@@ -905,6 +941,7 @@ def sequence(plans, cfg=SequencingConfig(), constraints=None):
                             "contour-3",
                             "contour-4",
                             "contour-5",
+                            "contour-6",
                         ):
                             trials.extend(contour_orders(nodes))
                     tried = set()
@@ -914,6 +951,7 @@ def sequence(plans, cfg=SequencingConfig(), constraints=None):
                             "contour-3",
                             "contour-4",
                             "contour-5",
+                            "contour-6",
                         ):
                             if tuple(trial) in tried:
                                 continue
@@ -939,26 +977,30 @@ def sequence(plans, cfg=SequencingConfig(), constraints=None):
         if not valid or baseline not in valid:
             raise PlanError("baseline replay: " + str(baseline["validation"]["errors"]))
         if (
-            cfg.search in ("contour-2", "contour-3", "contour-4", "contour-5")
+            cfg.search
+            in ("contour-2", "contour-3", "contour-4", "contour-5", "contour-6")
             and cfg.optimized
         ):
             clean = [v for v in valid if not v["warnings"]]
             if (
-                cfg.search in ("contour-3", "contour-4", "contour-5")
+                cfg.search in ("contour-3", "contour-4", "contour-5", "contour-6")
                 and clean
                 and min(v["validation"]["command_counts"]["TRIM"] for v in clean)
             ):
                 from .bridges import bridge_order
 
                 if (
-                    cfg.search in ("contour-4", "contour-5")
+                    cfg.search in ("contour-4", "contour-5", "contour-6")
                     and not edges
                     and not groups
                     and len(baseline["commands"]) <= 3000
                 ):
-                    from .chain_search import alternatives
+                    from .chain_search import alternatives, regional_orders
 
-                    for trial in alternatives(nodes, clean, cfg):
+                    search = (
+                        regional_orders if cfg.search == "contour-6" else alternatives
+                    )
+                    for trial in search(nodes, clean, cfg):
                         if any(v["order"] == trial for v in clean):
                             continue
                         try:

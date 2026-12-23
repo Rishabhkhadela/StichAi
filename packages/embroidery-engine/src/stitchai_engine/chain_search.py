@@ -36,8 +36,8 @@ def alternatives(nodes, variants, cfg):
     )
     a, b = a[ok], b[ok]
     cost[a, b] = cost[b, a] = distances[a, b]
-    extended = cfg.search == "contour-5"
-    if extended:
+    extended = cfg.search in ("contour-5", "contour-6")
+    if cfg.search == "contour-5":
         # Visibility at both scales is a ranking hint only. All candidates
         # still undergo replay and the exact machine compiler.
         from .machine_export import grid
@@ -148,3 +148,38 @@ def relocate(seq, cost):
     a, b, c = move
     seq[a:c] = np.r_[seq[b:c], seq[a:b]]
     return True
+
+
+def regional_orders(nodes, variants, cfg):
+    """Optimize contiguous reversible fill blocks without changing region visits."""
+    from itertools import groupby
+
+    for variant in variants[:2]:
+        trial = []
+        for _, group in groupby(
+            variant["order"], key=lambda pair: nodes[pair[0]].region
+        ):
+            block = list(group)
+            local = {key: nodes[key] for key, _ in block}
+            candidate = next(alternatives(local, [{"order": block}], cfg), None)
+            if not candidate:
+                trial.extend(block)
+                continue
+            # The local graph has no boundary costs. Pick its orientation
+            # relative to the actual preceding exit, then replay the full route.
+            if trial:
+                k, rev = trial[-1]
+                if isinstance(rev, bool):
+                    import math
+
+                    point = nodes[k].points[0 if rev else -1]
+                    backward = [(key, not flip) for key, flip in reversed(candidate)]
+
+                    def gap(order, point=point):
+                        first, flip = order[0]
+                        return math.dist(point, nodes[first].points[-1 if flip else 0])
+
+                    candidate = min((candidate, backward), key=gap)
+            trial.extend(candidate)
+        if trial != variant["order"]:
+            yield trial

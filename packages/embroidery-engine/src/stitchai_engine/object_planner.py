@@ -95,7 +95,7 @@ def assess_trial(g, q):
     )
 
 
-def recover(doc, shapes, choices, profile, limit, satin_config):
+def recover_objects(doc, shapes, choices, profile, limit, satin_config):
     if doc["constraints"] or doc["settings"]["trim_before"] or len(shapes) > 96:
         return doc
     single = len(shapes) == 1
@@ -297,6 +297,34 @@ def recover(doc, shapes, choices, profile, limit, satin_config):
                     )
                     if not best or loss < best[0]:
                         best = (loss, q, count, option)
+        if (
+            not best
+            and not single
+            and native_budget
+            and any("corridor" in issue["message"] for issue in p["issues"])
+        ):
+            native_budget -= 1
+            entry = {"method": "section fill"}
+            record["trials"].append(entry)
+            q = plan(
+                g,
+                "mixed",
+                cfg=cfg,
+                region=p["region"],
+                color=p["color"],
+                neighbors=shapes[:i] + shapes[i + 1 :],
+                underlays=["NONE"],
+                satin=satin_config,
+                branch_axis="section_fill",
+            )
+            numbers = assess_trial(g, q)
+            if numbers:
+                entry.update(numbers)
+                count = sum(len(path["commands"]) for path in q["layers"][-1]["paths"])
+                if total - old_count + count <= limit:
+                    best = (1 - numbers["coverage"], q, count, entry)
+            else:
+                entry["declined"] = q["issues"] or "containment or coverage"
         if best:
             _, q, count, entry = best
             total += count - old_count
@@ -315,7 +343,9 @@ def recover(doc, shapes, choices, profile, limit, satin_config):
         cov = plans[i]["coverage"]["top"]
         strategy = plans[i]["strategy"]
         reason = (
-            "Verified cross-section ownership and rail coverage."
+            "Verified adjacent fill sections with checked seam density and coverage."
+            if entry.get("method") == "section fill"
+            else "Verified cross-section ownership and rail coverage."
             if "axis" in entry
             else "Complete native fill between edge events at %d degrees. Machine rounding pending."
             % entry["angle"]
@@ -336,3 +366,131 @@ def recover(doc, shapes, choices, profile, limit, satin_config):
         if ch["partition"]:
             ch["partition"]["production_strategy"] = strategy
     return candidate
+
+
+def grid_possible(doc, profile):
+    from .grid_planning import constrained
+
+    try:
+        constrained(doc, profile, diagnostic=True)
+    except ValueError:
+        return False
+    return True
+
+
+def grid_fills(doc, shapes, limit):
+    """One bounded substitution set. Retain every non-fill and all neighbors."""
+    plans = doc["plans"].copy()
+    budget = [48]
+    edits = {}
+    for i, (g, p) in enumerate(zip(shapes, plans, strict=True)):
+        if (
+            p["strategy"] != "tatami"
+            or p["strategies"] != ["NONE"]
+            or get_num_coordinates(g) > 512
+            or not g.equals(shape(p["original"]))
+        ):
+            continue
+        cfg = Settings(**p["profile"])
+        if cfg.left or cfg.right or cfg.fill_pitch != 0.4:
+            continue
+        previous = p["coverage"]["top"]["area_ratio"]
+        best = None
+        for _, phase, entry in origins(g, p, cfg, {"trials": []}, budget):
+            q = plan(
+                g,
+                "tatami",
+                cfg=replace(cfg, top_angle=entry["angle"]),
+                region=p["region"],
+                color=p["color"],
+                neighbors=shapes[:i] + shapes[i + 1 :],
+                underlays=["NONE"],
+                station_phase=phase,
+            )
+            score = assess_trial(g, q)
+            if not score or score["coverage"] < 0.9747:
+                continue
+            loss = (
+                1 - score["coverage"] + score["overrun"] + 0.2 * score["density_error"]
+            )
+            if best is None or loss < best[0]:
+                best = (loss, q, dict(entry, **score, previous_coverage=previous))
+        if best and best[1]["layers"] != p["layers"]:
+            _, plans[i], edits[i] = best
+    if (
+        not edits
+        # Maintain the decoded-sample reference floor on every proposed
+        # fill and limit area-weighted loss to one percentage point.
+        or sum(
+            shapes[i].area * (row["previous_coverage"] - row["coverage"])
+            for i, row in edits.items()
+        )
+        > 0.01 * sum(shapes[i].area for i in edits)
+        or sum(
+            len(path["commands"])
+            for p in plans
+            for layer in p["layers"]
+            for path in layer["paths"]
+        )
+        > limit
+    ):
+        return None
+    return plans, edits
+
+
+def recover(doc, shapes, choices, profile, limit, satin_config):
+    base = recover_objects(doc, shapes, choices, profile, limit, satin_config)
+    if (
+        base["status"] != "supported"
+        or base["constraints"]
+        or base["settings"]["trim_before"]
+        or len(base["threads"]) < 2
+        or len(shapes) > 8
+        or len(base["commands"]) > 3000
+        or not cuts(base)
+    ):
+        return base
+
+    def colors(d):
+        return [d["commands"][0]["color"]] + [
+            c["color"] for c in d["commands"] if c["op"] == "COLOR_CHANGE"
+        ]
+
+    def rank(d, ok):
+        v = d["validation"]
+        return not ok, v["command_counts"]["TRIM"], v["objective"]
+
+    feasible = grid_possible(base, profile)
+    best = rank(base, feasible)
+    chosen = base
+    changes = {}
+    trials = [(base["plans"], {})]
+    if not feasible:
+        fills = grid_fills(base, shapes, limit)
+        if fills:
+            trials.append(fills)
+    for plans, edits in trials:
+        candidate = build(
+            dict(base, settings=dict(base["settings"], search="contour-6")), plans
+        )
+        if (
+            candidate["status"] != "supported"
+            or candidate["excluded"]
+            or colors(candidate) != colors(base)
+            or len(cuts(candidate)) > len(cuts(base))
+        ):
+            continue
+        ok = grid_possible(candidate, profile)
+        if edits and not ok:
+            continue
+        score = rank(candidate, ok)
+        if score < best:
+            best, chosen, changes = score, candidate, edits
+    for i, entry in changes.items():
+        choices[i].update(
+            grid_recovery=entry,
+            coverage=entry["coverage"],
+            residual=chosen["plans"][i]["coverage"]["top"]["uncovered_area_mm2"],
+            reason="Complete grid-aligned fill. Thread controls still require strict export validation.",
+        )
+    return chosen
