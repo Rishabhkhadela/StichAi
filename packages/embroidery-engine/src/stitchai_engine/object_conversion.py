@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 
 from .fabric import prepare
 from .interpret import InterpretConfig, interpret
+from .linework import _inscribed, visible
 from .object_digitizer import digitize, hold_for_review
 from .object_graph import GraphError, ObjectGraph, apply_edits
 from .source_audit import audit
@@ -63,10 +64,18 @@ def decisions(graph):
     marks = [o for o in graph.active if o.kind == "mark"]
     if marks:
         need = max(o.minimum_design_width_mm or 0 for o in marks)
+        pixel = graph.metrics.get("mm_per_source_pixel", 0)
+        specks = sum(_inscribed(visible(o)) < pixel for o in marks)
+        advice = f"All of them fit from a design width of {need:g} mm."
+        if specks:
+            advice = (
+                f"{specks} of them are narrower than one picture pixel. "
+                "A larger design does not make them clear."
+            )
         out.append(
             dict(
                 question=f"{len(marks)} small marks cannot be sewn at this size.",
-                advice=f"All of them fit from a design width of {need:g} mm.",
+                advice=advice,
                 objects=[o.id for o in marks],
                 edit=dict(op="accept_omissions"),
             )

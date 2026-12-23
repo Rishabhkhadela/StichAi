@@ -329,6 +329,83 @@ def _even_lines(owner, black, field, inks, line):
     return np.where(paint >= 0, paint, owner)
 
 
+# Lines vary around their usual width. Up to this share more is still the same pen.
+PEN = 1.3
+
+
+def _pen(mask):
+    """Usual width of the lines in a drawing, in samples. Zero without a drawing."""
+    graph = stroke_graph.build(mask, smoothing=2.0, minimum_pixels=20)
+    widths = [w for s in graph.strokes for w in s.widths]
+    return float(np.median(widths)) if len(widths) > 50 else 0.0
+
+
+# One satin network up to this length stays easy to route, to check and to edit.
+LONGEST_SATIN = 420.0
+
+
+def _portions(strokes, longest):
+    """Divide a connected drawing at its junctions into connected parts.
+
+    Complete side branches stay together, so a part ends where it started and the
+    next part can go on from the same junction.
+    """
+    size = [math.fsum(map(math.dist, s.points, s.points[1:])) for s in strokes]
+    if sum(size) <= longest:
+        return [list(range(len(strokes)))]
+    at = {}
+    for n, s in enumerate(strokes):
+        for k in {s.a, s.b}:
+            at.setdefault(k, []).append(n)
+    out, used, seen = [], set(), set()
+
+    def walk(root):
+        """Sizes of all branches, without recursion. Full ones leave as a part."""
+        order, stack, seen_ = [], [(root, None)], {root}
+        while stack:
+            node, via = stack.pop()
+            order.append((node, via))
+            for n in at[node]:
+                if n in used or n == via:
+                    continue
+                used.add(n)
+                other = strokes[n].b if strokes[n].a == node else strokes[n].a
+                if other in seen_:
+                    loose.setdefault(node, []).append(n)
+                    continue
+                seen_.add(other)
+                above[other] = (node, n)
+                stack.append((other, n))
+        seen.update(seen_)
+        return order
+
+    for root in at:
+        if root in seen:
+            continue
+        above, loose = {}, {}
+        held = {}
+        for node, _ in reversed(walk(root)):
+            mine = held.pop(node, [])
+            mine.append(loose.get(node, []))
+            group, total = [], 0.0
+            for branch in sorted(mine, key=lambda b: sum(size[n] for n in b)):
+                length = sum(size[n] for n in branch)
+                if group and total + length > longest:
+                    out.append(group)
+                    group, total = [], 0.0
+                group = group + branch
+                total += length
+            if node in above:
+                up, n = above[node]
+                if total + size[n] > longest and group:
+                    out.append(group)
+                    group = []
+                held.setdefault(up, []).append([*group, n])
+            elif group:
+                out.append(group)
+    return [sorted(v) for v in out]
+
+
 def _chains(strokes, turn=20.0):
     """For every stroke, the strokes that continue it straight across junctions."""
     ends = {}
@@ -551,6 +628,23 @@ def _strokes(graph, frame, x0, y0, members=None):
     return tuple(out)
 
 
+def _steady(stroke, reach):
+    """Widths of a drawn line without the grain of the picture.
+
+    The median over `reach` millimeters to both sides ignores single rough spots. A
+    line that really grows wider or narrower keeps doing so.
+    """
+    points = np.array(stroke.points, dtype=float)
+    widths = np.array(stroke.widths, dtype=float)
+    along = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(points, axis=0).T))])
+    lo = np.searchsorted(along, along - reach, "left")
+    hi = np.searchsorted(along, along + reach, "right")
+    # Equal room on both sides. Otherwise a taper would be cut short at its end.
+    here = np.arange(len(along))
+    room = np.minimum(here - lo, hi - 1 - here)
+    return np.array([np.median(widths[i - r : i + r + 1]) for i, r in zip(here, room)])
+
+
 def _girth(strokes):
     """Length-weighted width quantiles of a stroke network in millimeters."""
     widths, weight = [], []
@@ -654,6 +748,7 @@ def _soft_shade(g, density, center, r):
 def interpret(raw, cfg=None, *, name="Artwork"):
     """Return an ObjectGraph for image bytes. Deterministic for equal input."""
     cfg = cfg or InterpretConfig()
+    sewn_line = cfg.line_width
     notes, metrics = [], {}
     im = _open(raw)
     size = im.size
@@ -709,6 +804,12 @@ def interpret(raw, cfg=None, *, name="Artwork"):
             )
             rough = cfg.width_mm / max(1, xs.max() - xs.min())
         if black is not None and len(names) > 2:
+            # What is a line in the picture does not depend on the wanted size. How a
+            # line is sewn does, and that is decided later from its real width.
+            pen = float(PEN * _pen(owner == black) * rough)
+            if pen > cfg.line_width:
+                metrics["picture_line_mm"] = round(pen, 3)
+                cfg = replace(cfg, line_width=pen)
             owner = _even_lines(
                 owner, black, field, [inks[i] for i in names], cfg.line_width / rough
             )
@@ -837,6 +938,7 @@ def interpret(raw, cfg=None, *, name="Artwork"):
         round(box[1] + frame.cy / (UP * k), 6),
     ]
     b = _Builder(cfg, frame, density, layers, ids, metrics, notes)
+    b.thread_line = sewn_line
     b.drawn, b.hidden = drawn, hidden
     b.nets = [(g, {k: inks[i] for k, i in enumerate(names)}) for g in nets]
     b.circles = [(f, {k: inks[i] for k, i in enumerate(names)}) for f in circles]
@@ -943,6 +1045,7 @@ class _Builder:
             )
 
     scraps = 0
+    thread_line = InterpretConfig.line_width
 
     def add_grid(self, grid, inks):
         """Every thread of a regular grid as one connected drawing."""
@@ -1471,10 +1574,10 @@ class _Builder:
         s = self.frame.scale
         if g.area * s * s < self.cfg.smallest_area:
             mark = self.frame.shape(g)
+            if self.short_mark(ink, mark):
+                return
             c = mark.centroid
-            need = self.cfg.width_mm * math.sqrt(
-                self.cfg.smallest_area / (g.area * s * s)
-            )
+            need = self.cfg.width_mm * linework.mark_scale(mark)
             self.push_mark(ink, mark, (), g.area * s * s, need)
             self.tiny.append(
                 dict(
@@ -1796,8 +1899,14 @@ class _Builder:
                 math.fsum(map(math.dist, s.points, s.points[1:])) for s in chosen
             )
             if length < 0.6:
+                dot = unary_union(
+                    [LineString(v.points).buffer(max(v.widths) / 2) for v in chosen]
+                )
+                if dot.geom_type == "Polygon" and self.short_mark(ink, dot):
+                    continue
                 c = chosen[0].points[0]
-                need = self.cfg.width_mm * 0.6 / max(length, 1e-3)
+                shape_ = dot if dot.geom_type == "Polygon" else dot.convex_hull
+                need = self.cfg.width_mm * linework.mark_scale(shape_)
                 self.push_mark(ink, None, chosen, sum(map(_ink_area, chosen)), need)
                 self.tiny.append(
                     dict(
@@ -1807,6 +1916,9 @@ class _Builder:
                         minimum_design_width_mm=round(need, 1),
                     )
                 )
+                continue
+            if _girth(chosen)["p50"] > self.thread_line:
+                self.push_wide_line(ink, chosen, evidence, parent, label)
                 continue
             alternatives = ["running", "bean"]
             if girth["p50"] >= self.cfg.satin_floor and len(groups) == 1:
@@ -1829,6 +1941,72 @@ class _Builder:
                 parent,
                 need=_line_width_needed(chosen, poly, self.cfg.width_mm),
             )
+
+    def push_wide_line(self, ink, strokes, evidence, parent, label):
+        """A line that is wider than running stitches cover becomes satin."""
+        # The trace pinches where another color crosses. The pen itself does not.
+        usual = _girth(strokes)["p50"]
+        strokes = tuple(
+            replace(
+                s,
+                widths=tuple(
+                    round(float(min(max(w, 0.75 * usual), 1.3 * usual)), 4)
+                    for w in _steady(s, 3 * usual)
+                ),
+            )
+            for s in strokes
+        )
+        for members in _portions(strokes, LONGEST_SATIN):
+            part = tuple(strokes[i] for i in members)
+            poly = unary_union(
+                [
+                    LineString((p, q)).buffer((u + v) / 4, quad_segs=6)
+                    for s in part
+                    for p, q, u, v in zip(
+                        s.points, s.points[1:], s.widths, s.widths[1:]
+                    )
+                    if p != q
+                ]
+            ).simplify(0.02)
+            if poly.geom_type != "Polygon":
+                poly = max(poly.geoms, key=lambda g: g.area)
+            self.push(
+                ink,
+                "column",
+                label or "wide line",
+                poly,
+                part,
+                Evidence(round(poly.area, 3), basis=evidence.basis),
+                Intent(
+                    "satin",
+                    alternatives=("directional_fill",),
+                    reason=f"line width {usual:.2f} mm is too wide for running stitch",
+                ),
+                parent,
+            )
+
+    def short_mark(self, ink, shape):
+        """Sew a very small mark as one line where a full stitch fits inside it."""
+        found = linework.holds_a_stitch(shape)
+        if not found:
+            return False
+        points, widths = found
+        self.push(
+            ink,
+            "line_drawing",
+            "small mark",
+            None,
+            (Stroke(0, 1, points, widths),),
+            Evidence(round(shape.area, 4), basis="visible small mark"),
+            Intent(
+                "double_running",
+                spread_mm=round(max(0.0, min(0.2, (widths[0] - 0.4) / 2)), 3),
+                alternatives=("bean",),
+                reason="one short line fills this small mark",
+            ),
+            None,
+        )
+        return True
 
     def push_mark(self, ink, poly, strokes, area, need):
         """A visible mark below one stitch stays listed until the user decides."""

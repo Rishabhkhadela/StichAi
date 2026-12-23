@@ -30,6 +30,12 @@ class Stop:
     after: set = field(default_factory=set)
 
 
+# Eight full jumps. No documented marker sequence travels further after a cut.
+FAR = 96.0
+# Three full jumps. A longer first move can already be read as a cut.
+OPENING = 36.0
+
+
 def _hop(a, b):
     """Per-axis move, because jump records are limited per axis."""
     return np.abs(a[:, None] - b[None]).max(axis=2)
@@ -42,6 +48,7 @@ def _price(h):
         + np.where(h > 1e-9, CUT, 0)
         + np.where(h > SHORT, 60 + 12 * (h - SHORT), 0)
         + np.where(h > LONG, 200, 0)
+        + np.where(h > FAR, 5000, 0)
     )
 
 
@@ -89,7 +96,7 @@ def arrange(stops, blocks, *, start=None, rounds=6, kicks=12):
         group = [s for s in stops if s.color == color]
         if not group:
             continue
-        order, slots = _block(group, here, rounds, kicks)
+        order, slots = _block(group, here, rounds, kicks, opening=not result)
         for i, k in zip(order, slots):
             result.append(group[i].key)
             picks.append(tuple(map(float, group[i].entries[k])))
@@ -117,7 +124,7 @@ def arrange(stops, blocks, *, start=None, rounds=6, kicks=12):
     )
 
 
-def _block(group, here, rounds, kicks):
+def _block(group, here, rounds, kicks, opening=False):
     n = len(group)
     keys = {s.key: i for i, s in enumerate(group)}
     for s in group:
@@ -125,6 +132,11 @@ def _block(group, here, rounds, kicks):
     cost = [[_price(_hop(a.exits, b.entries)) for b in group] for a in group]
     # Reaching the first object follows a thread change, which has the same limit.
     first = [_price(_hop(here, s.entries))[0] for s in group]
+    if opening:
+        first = [
+            f + np.where(_hop(here, s.entries)[0] > OPENING, 500, 0)
+            for f, s in zip(first, group)
+        ]
     near = np.array([[c.min() for c in row] for row in cost])
     begun = []
     seeds = sorted(range(n), key=lambda i: (first[i].min(), i))[:4]

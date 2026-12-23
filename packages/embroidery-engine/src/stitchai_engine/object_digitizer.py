@@ -14,6 +14,8 @@ from .travel import Travel
 
 TARGET = 0.95
 LINES = ("double_running", "running", "bean")
+# Below this area in square millimeters more row directions are tried.
+SMALL = 12.0
 FILLED = ("satin", "radial_satin", "directional_fill")
 # How often one exact segment may repeat within a declared technique.
 REPEATS = dict(running=2, double_running=2, bean=6, satin=3, tatami=3)
@@ -320,6 +322,13 @@ def plan_object(o, *, near=None, fabric=None):
             order += [(technique, 0.34, 0.0), (technique, 0.3, 0.0)]
         if technique == "directional_fill":
             order += [(technique, 0.34, 90.0), (technique, 0.34, 45.0)]
+            if o.polygon is not None and o.polygon.area < SMALL:
+                # On a few square millimeters the ends of the rows decide.
+                order += [
+                    (technique, pitch, float(turn))
+                    for turn in range(15, 180, 15)
+                    for pitch in (0.4, 0.3)
+                ]
     seen = {}
     for technique, pitch, turn in order:
         line = technique in LINES

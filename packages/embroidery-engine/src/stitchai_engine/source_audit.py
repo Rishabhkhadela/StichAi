@@ -19,6 +19,10 @@ THREAD = 0.4
 COLOR_LIMIT = 30.0
 
 
+# Smallest opening, in source pixels, for a count that does not depend on the size.
+OPENING_PX = 6
+
+
 def _paper(rgb):
     """Bare tone at every pixel. A photo is lit unevenly, so the tone may drift."""
     base = _tone(rgb)
@@ -280,6 +284,9 @@ def audit(raw, graph, document, seen=None):
             ys, xs = np.nonzero(labels == j)
             x, y = place(xs.mean() + 0.5, ys.mean() + 0.5)
             closed.append([round(float(x), 2), round(float(y), 2)])
+    # A larger design has more openings above 1 mm². This set is the same at any size.
+    same = counts >= OPENING_PX * k * k
+    same[edge] = same[0] = False
     lost = _lost(ink, to_thread <= slack, graph, unit, pixel, place)
     return dict(
         method="source-pixels-3",
@@ -301,6 +308,11 @@ def audit(raw, graph, document, seen=None):
         openings=opened,
         openings_kept=kept,
         openings_closed_at_mm=closed,
+        openings_in_picture=dict(
+            minimum_px=OPENING_PX,
+            found=int(same.sum()),
+            kept=int((same & (covered <= 0.5 * counts)).sum()),
+        ),
         # An opening may stay open and still get smaller. This share shows that.
         open_area_kept=round(clear / room, 5) if room else None,
         excluded_mm2=round(float(outside.sum()) * unit**2, 2),

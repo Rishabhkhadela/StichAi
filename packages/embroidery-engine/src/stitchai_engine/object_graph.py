@@ -11,7 +11,10 @@ import math
 import re
 from dataclasses import asdict, dataclass, field, fields, replace
 
-from shapely.geometry import mapping, shape
+from shapely import affinity
+from shapely.geometry import LineString, Polygon, mapping, shape
+
+from . import linework
 
 FORMAT = "STAI-OBJECTS"
 VERSION = "1.0.0"
@@ -399,6 +402,16 @@ def apply_edits(graph, edits):
                     o.intent, angle_deg=_number(edit["angle_deg"], -360, 360)
                 ),
             )
+        elif op == "set_spacing":
+            # Distance between rows or satin stitches. The same range as the planner.
+            need(edit, "object", "spacing_mm")
+            o = target(edit)
+            objects[o.id] = replace(
+                o,
+                intent=replace(
+                    o.intent, spacing_mm=_number(edit["spacing_mm"], 0.3, 0.8)
+                ),
+            )
         elif op == "set_color":
             need(edit, "object", "color")
             o = target(edit)
@@ -420,6 +433,19 @@ def apply_edits(graph, edits):
                 r for r in relations if r.kind != "above" or {r.a, r.b} != pair
             ]
             relations.append(Relation("above", edit["a"], edit["b"], "user"))
+        elif op == "grow_mark":
+            # The user accepts a mark that is visibly larger than in the artwork.
+            need(edit, "object")
+            o = target(edit)
+            if o.kind != "mark":
+                raise GraphError("only a mark below stitch size can grow")
+            objects[o.id], over = _grown(o, objects.values())
+            relations += [r for r in over if _new(r, relations)]
+        elif op == "widen_opening":
+            # The user accepts that an opening is larger than in the artwork.
+            need(edit, "object", "outline")
+            o = target(edit)
+            objects[o.id] = _opened(o, edit["outline"])
         elif op == "accept_omissions":
             # Marks too small to sew stay listed. Leaving them out is a user decision.
             need(edit)
@@ -449,6 +475,77 @@ def apply_edits(graph, edits):
         parent_sha256=graph.sha256,
         edits=(*graph.edits, *(dict(e, revision=graph.revision + 1) for e in edits)),
     )
+
+
+LARGEST_OPENING = 12.0
+
+
+def _new(relation, relations):
+    pair = {relation.a, relation.b}
+    return not any(r.kind == "above" and {r.a, r.b} == pair for r in relations)
+
+
+def _grown(o, others):
+    """A mark as the smallest line that can be sewn, on top of what it touches."""
+    shape = linework.visible(o)
+    scale = linework.mark_scale(shape)
+    larger = affinity.scale(shape, scale, scale, origin="centroid")
+    found = linework.holds_a_stitch(larger)
+    if not found:
+        raise GraphError("this mark cannot hold a stitch")
+    points, widths = found
+    done = replace(
+        o,
+        kind="line_drawing",
+        label="enlarged small mark",
+        geometry=None,
+        strokes=(Stroke(0, 1, points, widths),),
+        intent=Intent(
+            "double_running",
+            spread_mm=round(max(0.0, min(0.2, (widths[0] - 0.4) / 2)), 3),
+            alternatives=("bean",),
+            reason=f"enlarged {scale:.2f} times so that it holds one stitch",
+        ),
+        review="confirmed",
+        reasons=(f"enlarged {scale:.2f} times by the user",),
+        minimum_design_width_mm=None,
+    )
+    line = LineString(points)
+    over = [
+        Relation("above", o.id, v.id, "user", "small mark on top")
+        for v in others
+        if v.id != o.id
+        and v.kind != "mark"
+        and v.review != "excluded"
+        and v.polygon is not None
+        and v.polygon.intersects(line)
+    ]
+    return done, over
+
+
+def _opened(o, outline):
+    """Cut a larger opening into one filled object."""
+    if o.polygon is None:
+        raise GraphError("only a filled object can have a larger opening")
+    if (
+        not isinstance(outline, (list, tuple))
+        or not 3 <= len(outline) <= 400
+        or any(not isinstance(p, (list, tuple)) or len(p) != 2 for p in outline)
+    ):
+        raise GraphError("an opening needs a closed outline")
+    hole = Polygon(
+        [(_number(x, -2000, 2000), _number(y, -2000, 2000)) for x, y in outline]
+    )
+    if not hole.is_valid or not 0 < hole.area <= LARGEST_OPENING:
+        raise GraphError("the outline of the opening is not usable")
+    left = o.polygon.difference(hole)
+    parts = [g for g in getattr(left, "geoms", [left]) if g.geom_type == "Polygon"]
+    if not parts:
+        raise GraphError("the opening would remove the complete object")
+    main = max(parts, key=lambda g: g.area)
+    if main.area < o.polygon.area - hole.area - 0.35:
+        raise GraphError("the opening would divide this object")
+    return replace(o, geometry=polygon_record(main), review="confirmed")
 
 
 def polygon_record(polygon, digits=4):

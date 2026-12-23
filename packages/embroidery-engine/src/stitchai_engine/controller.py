@@ -151,6 +151,27 @@ def audit(data, doc, steps, profile, limits):
     )
 
 
+def _travel_first(commands, steps, count):
+    """Order of records in which long travel comes before the color change.
+
+    Only for a controller that reads a run of `count` or more jumps as one trim. After
+    a color change, such a run would ask for a second trim. In front of it, the marker
+    and the travel are the same single run: cut, move, then change the thread. Cuts,
+    colors, their order and every needle point stay the same.
+    """
+    order = list(range(len(commands)))
+    for i in range(1, len(commands) - 1):
+        if (
+            commands[i]["op"] == "COLOR_CHANGE"
+            and commands[i - 1]["op"] == "TRIM"
+            and commands[i + 1]["op"] == "JUMP"
+            and steps[i + 1]["record_count"] >= count
+            and commands[i + 2]["op"] == "STITCH"
+        ):
+            order[i], order[i + 1] = i + 1, i
+    return order
+
+
 def compile_controller(doc, profile, limits=Profile()):
     if profile not in PROFILES or limits.trim != "reject":
         raise ValueError("explicit experimental controller required")
@@ -178,6 +199,17 @@ def compile_controller(doc, profile, limits=Profile()):
         _, reference, steps, chart, _ = compile_planned(doc, limits)
     rows = []
     adjusted = []
+    moved = 0
+    if profile in AT_LEAST:
+        order = _travel_first(doc["commands"], steps, count)
+        moved = sum(a > b for a, b in pairwise(order))
+        if moved:
+            doc = dict(doc, commands=[doc["commands"][i] for i in order])
+            steps = [steps[i] for i in order]
+            for i, s in enumerate(steps):
+                if order[i] < i:
+                    # The thread changes where the travel ended.
+                    steps[i] = dict(s, position_units=steps[i - 1]["position_units"])
     for i, (c, s) in enumerate(zip(doc["commands"], steps, strict=True)):
         start = s["first_record"]
         fragment = reference["rows"][start : start + s["record_count"]]
@@ -216,6 +248,7 @@ def compile_controller(doc, profile, limits=Profile()):
             analysis,
             profile=profile,
             settings=settings,
+            travel_before_color_change=moved,
             experimental=True,
             production_eligible=False,
             warning=WARNING,

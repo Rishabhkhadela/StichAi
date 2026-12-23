@@ -202,10 +202,39 @@ def test_long_move_after_a_cut_uses_only_documented_counts():
 def test_long_move_after_a_color_change_is_not_read_as_a_second_cut():
     room = Profile(width=130, height=100)
     doc = two_blocks(44, ("one", "two"))
-    with pytest.raises(ValueError, match="unintended controller cut"):
-        compile_controller(doc, "melco-summit-j4", room)
-    report = compile_controller(doc, "brother-pr1050x-j8", room)[4]
+    plain, _, _, _, report = compile_controller(doc, "brother-pr1050x-j8", room)
     assert len(report["cut_starts"]) == len(report["color_records"]) == 1
+    assert report["travel_before_color_change"] == 0
+    # Melco reads any run of four or more jumps as one cut. The marker and the long
+    # travel share that run, and the thread changes at the destination.
+    data, decoded, _, _, report = compile_controller(doc, "melco-summit-j4", room)
+    assert report["travel_before_color_change"] == 1
+    assert len(report["cut_starts"]) == len(report["color_records"]) == 1
+    change = report["color_records"][0]
+    start = report["cut_starts"][0]
+    assert {r[0] for r in decoded["rows"][start:change]} == {"JUMP"}
+    assert change - start >= 4
+    assert decoded["rows"][change + 1][0] == "STITCH"
+    # The same needle points in the same order and the same thread.
+    assert needles(decode(data)) == needles(decode(plain))
+
+
+def needles(decoded):
+    out, color = [], 0
+    for row, point in zip(decoded["rows"], decoded["points"][1:], strict=True):
+        color += row[0] == "COLOR_CHANGE"
+        if row[0] == "STITCH":
+            out.append((color, tuple(point)))
+    return out
+
+
+def test_short_move_after_a_color_change_keeps_the_usual_order():
+    room = Profile(width=130, height=100)
+    doc = two_blocks(20, ("one", "two"))
+    for key in ("melco-summit-j4", "brother-pr1050x-j5"):
+        report = compile_controller(doc, key, room)[4]
+        assert report["travel_before_color_change"] == 0
+        assert len(report["cut_starts"]) == len(report["color_records"]) == 1
 
 
 @pytest.mark.parametrize("name", ["buta", "vine"])

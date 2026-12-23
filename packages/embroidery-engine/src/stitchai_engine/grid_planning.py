@@ -154,7 +154,16 @@ def constrained(doc, cfg, *, diagnostic=False, control_grid=False):
     """
     from collections import Counter
 
-    if cfg.trim != "reject" or len(doc["commands"]) > min(20000, cfg.records):
+    # A design planned on the machine grid has one choice per point, so the search is
+    # a plain walk. Every segment is still checked, and the record limit still holds.
+    ready = all(
+        abs(v * 10 - round(v * 10)) < 1e-9
+        for c in doc["commands"]
+        if c["point"] is not None
+        for v in c["point"]
+    )
+    most = cfg.records if ready else min(20000, cfg.records)
+    if cfg.trim != "reject" or len(doc["commands"]) > most:
         raise ValueError("grid command budget")
     nodes, *_ = read_inputs(
         doc["plans"], SequencingConfig(**doc["settings"]), doc["constraints"]

@@ -86,6 +86,7 @@ def settle(objects, relations, cfg, metrics, notes):
         base = shapes[o.id]
         reach = base.buffer(cfg.tuck, quad_segs=4).intersection(cover.buffer(0.15))
         merged = unary_union([base, reach.buffer(0.02)]).buffer(0.02).buffer(-0.02)
+        merged = _close_seam(base, merged, cover)
         merged = max(_parts(merged), key=lambda g: g.area)
         merged = _keep_holes(base, merged).simplify(0.02)
         inside = [v for v in above if shapes[v.id].intersection(merged).area > 1e-8]
@@ -269,6 +270,24 @@ def _turns(ring, other, touch, arm, skip):
         if den > 1e-9:
             out.append(math.degrees(math.acos(np.clip(u @ v / den, -1, 1))))
     return out
+
+
+def _close_seam(base, merged, cover, gap=0.3):
+    """Join a tuck to its object across the hairline between two traced edges.
+
+    Edges of touching colors can lie up to `gap` apart when one picture pixel is large.
+    That is less than one thread. Left open, the tuck would be a loose strip and the
+    crack would stop every satin stitch.
+    """
+    closed = merged.buffer(gap / 2, quad_segs=4).buffer(-gap / 2, quad_segs=4)
+    seam = closed.difference(merged).intersection(
+        base.buffer(gap, quad_segs=4).intersection(cover.buffer(gap, quad_segs=4))
+    )
+    # Rounded corners leave crumbs. A real crack is much longer than it is wide.
+    cracks = [g for g in _parts(seam) if g.area > 0.05]
+    if not cracks:
+        return merged
+    return unary_union([merged, *(g.buffer(0.01) for g in cracks)])
 
 
 def _keep_holes(base, merged):

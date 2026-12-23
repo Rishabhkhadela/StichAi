@@ -24,6 +24,12 @@ from shapely.ops import unary_union
 
 GRID = 10
 THREAD = 0.4
+# A line needs two penetrations. Shorter stitches break thread or tie knots.
+STITCH = 0.5
+# Needle points move to the machine grid. One grid step more survives that rounding.
+ROOM = STITCH + 1 / GRID
+# Thread covers more than this line shows. A little more is honest, much is not.
+NARROW = 0.55 * THREAD
 
 
 @dataclass(frozen=True)
@@ -345,11 +351,13 @@ def place(points, landing, cfg, guard):
         table[rows + k, k] = cost + landing[rows + k]
         loss[rows + k, k] = w
     span = np.arange(reach + 1)
+    best = np.full(n, inf)
+    prior = np.zeros(n, dtype=np.int64)
+    best[0] = 0.0
+    first = 1
     for _ in range(12):
-        best = np.full(n, inf)
-        prior = np.zeros(n, dtype=np.int64)
-        best[0] = 0.0
-        for i in range(1, n):
+        for i in range(first, n):
+            best[i], prior[i] = inf, 0
             lo = min(i, reach)
             total = best[i - span[1 : lo + 1]] + table[i, 1 : lo + 1]
             k = int(np.argmin(total))
@@ -375,6 +383,8 @@ def place(points, landing, cfg, guard):
         # The sampled test above is only a filter. Exact containment decides.
         for m in bad.tolist():
             table[chain[m + 1], chain[m + 1] - chain[m]] = inf
+        # Landings before the first refused stitch keep their best way.
+        first = chain[int(bad[0]) + 1]
     else:
         raise ValueError("no stitch placement inside the thread corridor")
     tail = float(np.hypot(*(points[end:] - spots[-1]).T).max())
@@ -554,6 +564,55 @@ def counters(ink, footprint, *, minimum_area=0.0):
                 )
             )
     return rows
+
+
+def visible(o):
+    """Visible outline of an object. A dot may be traced as a point with a width."""
+    if o.polygon is not None:
+        return o.polygon
+    if not o.strokes:
+        return None
+    whole = unary_union(
+        [LineString(s.points).buffer(max(s.widths) / 2, quad_segs=6) for s in o.strokes]
+    )
+    return whole if whole.geom_type == "Polygon" else whole.convex_hull
+
+
+def bar(polygon):
+    """A compact shape as one line along its longer axis: ends, length and width."""
+    ring = list(polygon.minimum_rotated_rectangle.exterior.coords)
+    sides = [(ring[0], ring[1], ring[2], ring[3]), (ring[1], ring[2], ring[3], ring[0])]
+    a, b, c, d = max(sides, key=lambda s: math.dist(s[0], s[1]))
+    p = ((a[0] + d[0]) / 2, (a[1] + d[1]) / 2)
+    q = ((b[0] + c[0]) / 2, (b[1] + c[1]) / 2)
+    return p, q, math.dist(a, b), math.dist(b, c)
+
+
+def short_line(p, q, inset, wide):
+    """Points and widths of the line from p to q, `inset` shorter on both ends."""
+    long = math.dist(p, q)
+    inset = min(inset, 0.45 * long)
+    points = tuple(
+        tuple(round(u + f * (v - u), 4) for u, v in zip(p, q))
+        for f in np.linspace(inset / long, 1 - inset / long, 5).tolist()
+    )
+    return points, (round(wide, 4),) * 5
+
+
+def holds_a_stitch(polygon):
+    """The line that sews a very small mark inside its outline, or None."""
+    p, q, long, short = bar(polygon)
+    wide = min(short, 1.15 * _inscribed(polygon))
+    if long - THREAD < ROOM - 1e-9 or wide < NARROW:
+        return None
+    return short_line(p, q, THREAD / 2, wide)
+
+
+def mark_scale(polygon):
+    """How much larger a very small mark must be to hold one stitch."""
+    _, _, long, short = bar(polygon)
+    wide = min(short, 1.15 * _inscribed(polygon))
+    return max(1.0, (THREAD + ROOM + 1e-6) / long, NARROW / max(wide, 1e-6))
 
 
 def _inscribed(polygon):

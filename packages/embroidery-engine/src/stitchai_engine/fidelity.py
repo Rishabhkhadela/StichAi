@@ -222,6 +222,7 @@ def measure(raw, graph, document):
         openings=dict(
             found=found["openings"],
             kept=found["openings_kept"],
+            in_picture=found["openings_in_picture"],
             open_area_kept=found["open_area_kept"],
         ),
         centerline=_centerlines(v, legs),

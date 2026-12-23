@@ -10,10 +10,18 @@ All needle points are chosen on the 0.1 mm machine lattice inside the artwork.
 
 import math
 from collections import Counter, defaultdict
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 
 import numpy as np
-from shapely import covers, intersection, linestrings, prepare
+from shapely import (
+    box,
+    covers,
+    get_num_coordinates,
+    intersection,
+    linestrings,
+    prepare,
+    total_bounds,
+)
 from shapely import points as as_points
 from shapely.geometry import LineString, Point, Polygon
 
@@ -442,6 +450,19 @@ def divide(path, guard, *, target=2.0, minimum=0.5):
     return [tuple((np.round(dense[i] * GRID) / GRID).tolist()) for i in chain]
 
 
+def _across_shape(polygon, rays, size=48):
+    """Rays inside a shape. A very detailed shape is first cut to the place of each."""
+    if get_num_coordinates(polygon) < 3000:
+        return intersection(polygon, rays)
+    out = []
+    for i in range(0, len(rays), size):
+        part = rays[i : i + size]
+        x0, y0, x1, y1 = total_bounds(part)
+        near = polygon.intersection(box(x0 - 1, y0 - 1, x1 + 1, y1 + 1))
+        out.append(intersection(near, part))
+    return np.concatenate(out)
+
+
 class _Sections:
     """Cross sections of one column with rails kept inside the artwork."""
 
@@ -466,7 +487,7 @@ class _Sections:
         rays = linestrings(
             np.stack([q - reach[:, None] * n, q + reach[:, None] * n], axis=1)
         )
-        cut = intersection(polygon, rays)
+        cut = _across_shape(polygon, rays)
         left, right = np.zeros(len(q)), np.zeros(len(q))
         centers = as_points(q)
         for i, g in enumerate(cut):
@@ -553,9 +574,16 @@ class _Sewer:
         try:
             chain, _, _ = place(dense, np.zeros(len(dense)), self.line, self.guard)
         except ValueError:
-            if not self.detour(path[-1]):
+            if self.detour(path[-1]):
+                return
+            # Satin covers this walk, so it may leave the center line at a corner. It
+            # still may not leave the shape.
+            loose = replace(self.line, corridor=0.5)
+            try:
+                chain, _, _ = place(dense, np.zeros(len(dense)), loose, self.guard)
+            except ValueError:
                 self.gaps.append(("walk", tuple(path[0]), tuple(path[-1])))
-            return
+                return
         spots = [tuple((np.round(dense[i] * GRID) / GRID).tolist()) for i in chain]
         if self.here is None:
             self._start(spots[0])
