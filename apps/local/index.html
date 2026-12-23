@@ -103,6 +103,37 @@
           <div id="layers"></div>
           <small id="threadOrder"></small>
           <p id="help"></p>
+          <div id="decisions"></div>
+          <form id="objectForm" hidden>
+            <h2 id="objectName"></h2>
+            <div id="objectFacts"></div>
+            <p id="objectWhy"></p>
+            <label>Stitch technique<select id="technique"></select></label>
+            <label id="angleRow"
+              >Row direction · °<input
+                id="objectAngle"
+                type="number"
+                min="-180"
+                max="180"
+                step="any"
+            /></label>
+            <label
+              >Place in front of<select id="front"></select
+            ></label>
+            <label
+              >Thread · RGB<input type="color" id="objectThread"
+            /></label>
+            <label class="check"
+              ><input type="checkbox" id="keep" /> Sew this object</label
+            >
+            <button id="applyObject" class="primary" disabled>
+              Save new version
+            </button>
+            <button id="discardObject" type="button" hidden>
+              Discard draft
+            </button>
+            <p id="objectDraft" role="status"></p>
+          </form>
           <form id="regionForm">
             <h2 id="regionName"></h2>
             <div id="facts"></div>
@@ -186,6 +217,25 @@
                 required
             /></label>
           </div>
+          <label
+            >Read artwork as<select name="interpretation">
+              <option value="auto">Automatic</option>
+              <option value="objects">Objects and layers</option>
+              <option value="regions">Color regions</option>
+            </select></label
+          >
+          <small
+            >Automatic keeps the color region result when it is complete.
+            Otherwise it reads lines, columns, fills and layers.</small
+          >
+          <label
+            >Artwork in screenshot · optional<input
+              name="artwork"
+              type="number"
+              min="1"
+              max="16"
+              placeholder="1 = first from the left"
+          /></label>
           <label
             >Strategy<select name="strategy">
               <option value="auto">Automatic</option>

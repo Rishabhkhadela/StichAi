@@ -230,6 +230,10 @@ def _measure(needles, polygon, report):
 def plan_object(o, *, near=None):
     """Digitize one object. Fallbacks and refusals are always recorded."""
     tries = []
+    if o.kind == "mark":
+        need = o.minimum_design_width_mm
+        size = f" It needs a design at least {need:g} mm wide." if need else ""
+        return _refused(o, [dict(error="smaller than one stitch." + size)])
     best = None
     spacing = o.intent.spacing_mm
     order = []
@@ -599,13 +603,17 @@ def _enter(o, plan, entry):
     return dict(plan, layers=[asdict(layer)], statistics=stats, object=info)
 
 
-def digitize(graph, *, settings=None):
+def digitize(graph, *, settings=None, progress=lambda *_: None):
     """Return (native document, travel report). Every active object is listed in it."""
     from .object_order import Stop, arrange
     from .stai import make_document
 
     objects = {o.id: o for o in graph.active}
-    plans = {o.id: plan_object(o) for o in graph.active}
+    plans = {}
+    for o in graph.active:
+        # A caller may stop the work here. Nothing is published before the end.
+        progress("sewing " + o.id)
+        plans[o.id] = plan_object(o)
     sewn = {k for k, p in plans.items() if p["layers"]}
     below = {k: set() for k in sewn}
     pairs = set()
@@ -629,6 +637,7 @@ def digitize(graph, *, settings=None):
         ]
         order, entries, travel = arrange(stops, blocks)
         for k, entry in zip(order, entries):
+            progress("joining " + k)
             if plans[k]["strategy"] == "running":
                 if plans[k]["object"]["technique"] == "double_running":
                     moved = plan_object(objects[k], near=entry)
@@ -646,9 +655,41 @@ def digitize(graph, *, settings=None):
     }
     options = dict(search="contour-7", candidates=4, include_review=True, partial=True)
     options.update(settings or {})
-    document = make_document(graph.name, listed, options, constraints, threads)
+    artwork = None
+    if graph.source.get("sha256"):
+        artwork = dict(reference="source", sha256=graph.source["sha256"])
+    document = make_document(graph.name, listed, options, constraints, threads, artwork)
     # Kept outside the signed document. It is a planning estimate, not evidence.
     return document, travel
 
 
-__all__ = ["digitize", "plan_object", "sequence_hint", "region_id", "color_id"]
+def hold_for_review(document, code, message):
+    """Same stitches, but no plan counts as ready. Exports then refuse the file."""
+    from .stai import make_document
+
+    plans = [
+        dict(
+            p, status="review", issues=[*p["issues"], dict(code=code, message=message)]
+        )
+        if p["status"] == "supported"
+        else p
+        for p in document["plans"]
+    ]
+    return make_document(
+        document["name"],
+        plans,
+        document["settings"],
+        document["constraints"],
+        {k: tuple(v) for k, v in document["threads"].items()},
+        document.get("artwork"),
+    )
+
+
+__all__ = [
+    "digitize",
+    "hold_for_review",
+    "plan_object",
+    "sequence_hint",
+    "region_id",
+    "color_id",
+]

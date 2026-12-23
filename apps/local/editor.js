@@ -21,6 +21,38 @@ export function guidance(report) {
     return "A required cut cannot be encoded by strict DST. A jump cannot guarantee a cut. Inspect disconnected shapes and color order.";
   return "Review the validation details below before revising this design.";
 }
+const WORDS = {
+  double_running: "Double running line",
+  running: "Single running line",
+  bean: "Bean line (three passes)",
+  satin: "Satin",
+  radial_satin: "Radial satin",
+  directional_fill: "Row fill",
+  none: "Not sewn",
+};
+// Turn the form state of one object into the smallest list of saved edits.
+export function objectEdits(row, item, form) {
+  const key = item.object,
+    out = [];
+  if (form.technique !== item.technique && form.technique !== "none")
+    out.push({ op: "set_technique", object: key, technique: form.technique });
+  if (
+    form.technique === "directional_fill" &&
+    Number.isFinite(form.angle) &&
+    Math.abs(form.angle - (item.angle_deg ?? 0)) > 1e-9
+  )
+    out.push({ op: "set_angle", object: key, angle_deg: form.angle });
+  if (form.front) out.push({ op: "set_above", a: key, b: form.front });
+  if (form.rgb && form.rgb.toLowerCase() !== hex(row.source_rgb))
+    out.push({
+      op: "set_thread",
+      color: row.source_color.replace(/^color-/, ""),
+      rgb: [1, 3, 5].map((i) => parseInt(form.rgb.slice(i, i + 2), 16)),
+    });
+  if (form.keep !== (item.review !== "excluded"))
+    out.push({ op: form.keep ? "include" : "exclude", object: key });
+  return out;
+}
 const fields = {
   tatami: [
     "tatami_angle",
@@ -70,9 +102,15 @@ export function mount({
     foundation = $("foundation"),
     amount = $("amount"),
     thread = $("thread");
+  const objects = data.mode === "objects",
+    settled = (q) => ["supported", "excluded"].includes(q.status);
   let active = Math.max(
       0,
-      rows.findIndex((r) => r.region === data.change?.region),
+      rows.findIndex(
+        (r) =>
+          r.region === data.change?.region ||
+          (objects && r.object === data.change?.edits?.[0]?.object),
+      ),
     ),
     hover = -1,
     view = "thread",
@@ -137,7 +175,7 @@ export function mount({
     c.restore();
     for (const [i, p] of paths.entries()) {
       if (hidden.has(i)) continue;
-      const bad = report.regions[i].status !== "supported",
+      const bad = !settled(report.regions[i]),
         selected = i === active;
       if (view === "vector") {
         c.fillStyle = hex(data.threads[rows[i].thread]);
@@ -259,7 +297,7 @@ export function mount({
       ));
       b.dataset.region = i;
       b.title = r.region;
-      b.classList.toggle("warning", report.regions[i].status !== "supported");
+      b.classList.toggle("warning", !settled(report.regions[i]));
       const chip = document.createElement("canvas");
       chip.width = chip.height = 16;
       const ctx = chip.getContext("2d");
@@ -280,7 +318,35 @@ export function mount({
           .map((id) => "T" + (Object.keys(data.threads).indexOf(id) + 1))
           .join(" → ")
       : "No validated order") + " · visibility is preview only";
-  $("help").textContent = guidance(report);
+  $("help").textContent = objects ? "" : guidance(report);
+  $("regionForm").hidden = objects;
+  $("objectForm").hidden = !objects;
+  $("decisions").replaceChildren();
+  for (const item of (objects && data.decisions) || []) {
+    const box = text($("decisions"), "div", "");
+    box.className = "decision";
+    text(box, "p", item.question + " " + item.advice);
+    const bar = text(box, "div", "");
+    bar.className = "bar";
+    const show = text(bar, "button", "Show");
+    show.type = "button";
+    let turn = 0;
+    listen(show, "click", () => {
+      const key = item.objects[turn++ % item.objects.length];
+      select(rows.findIndex((r) => r.object === key));
+    });
+    const accept = text(
+      bar,
+      "button",
+      { accept_omissions: "Leave them out", confirm_order: "Order is right" }[
+        item.edit.op
+      ] || "Confirm",
+    );
+    accept.type = "button";
+    listen(accept, "click", () => {
+      if (!dirty) save({ edits: [item.edit], expected: data.native });
+    });
+  }
   function controls() {
     const f = fields[method.value];
     $("parameter").hidden = amount.disabled = !f;
@@ -299,9 +365,69 @@ export function mount({
     if ([...foundation.options].some((o) => o.value === value))
       foundation.value = value;
   }
+  function draft() {
+    const r = rows[active];
+    return objectEdits(r, report.regions[active], {
+      technique: $("technique").value,
+      angle: $("objectAngle").valueAsNumber,
+      front: $("front").value,
+      rgb: $("objectThread").value,
+      keep: $("keep").checked,
+    });
+  }
+  function selectObject(r, q) {
+    $("objectName").textContent = "R" + (active + 1) + " · " + q.label;
+    $("objectFacts").replaceChildren();
+    for (const [k, v] of [
+      ["State", q.status],
+      ["Seen as", q.evidence],
+      ["Stitches", r.stitches],
+      ["Cuts", r.cuts],
+      [
+        "Modeled area",
+        q.coverage == null ? "—" : (100 * q.coverage).toFixed(1) + "%",
+      ],
+      ["Holes", q.features.holes],
+    ])
+      text(text($("objectFacts"), "div", k), "b", v);
+    $("objectWhy").textContent = [
+      q.reason,
+      ...q.issues.map((a) => a.message),
+    ].join(" ");
+    const kinds = [...new Set([q.technique, ...q.alternatives])];
+    $("technique").replaceChildren(
+      ...kinds.map((k) => new Option(WORDS[k] || k, k)),
+    );
+    $("technique").value = q.technique;
+    $("technique").disabled = kinds.length < 2;
+    $("objectAngle").value = q.angle_deg ?? 0;
+    $("angleRow").hidden = q.technique !== "directional_fill";
+    $("front").replaceChildren(
+      new Option("Keep the current order", ""),
+      ...rows.flatMap((o, i) =>
+        o.object !== r.object &&
+        o.thread !== r.thread &&
+        report.regions[i].status !== "excluded"
+          ? [new Option("R" + (i + 1) + " · " + report.regions[i].label, o.object)]
+          : [],
+      ),
+    );
+    $("objectThread").value = hex(r.source_rgb);
+    $("keep").checked = q.review !== "excluded";
+    // Nothing can be sewn here, so the only choice is to accept leaving it out.
+    $("keep").disabled = q.technique === "none" && q.review === "excluded";
+  }
   function mark(value) {
     dirty = value;
     onDirty(value);
+    if (objects) {
+      $("applyObject").disabled = !value;
+      $("discardObject").hidden = !value;
+      $("objectDraft").textContent = value
+        ? "Unsaved draft. Previews show the saved version."
+        : "";
+      return;
+    }
     $("apply").disabled = !value;
     $("discard").hidden = !value;
     $("draft").textContent = value
@@ -317,6 +443,12 @@ export function mount({
       b.classList.toggle("active", i === j);
       b.setAttribute("aria-pressed", String(i === j));
     });
+    if (objects) {
+      selectObject(r, q);
+      mark(false);
+      draw();
+      return;
+    }
     $("regionName").textContent =
       "R" + (i + 1) + " · " + q.strategy + " / " + q.status;
     $("facts").replaceChildren();
@@ -397,6 +529,16 @@ export function mount({
       options[fields[method.value][0]] = amount.valueAsNumber;
     await save({ region: rows[active].region, options, expected: data.native });
   });
+  listen($("objectForm"), "input", () => {
+    $("angleRow").hidden = $("technique").value !== "directional_fill";
+    mark(draft().length > 0);
+  });
+  listen($("discardObject"), "click", () => select(active, true));
+  listen($("objectForm"), "submit", async (e) => {
+    e.preventDefault();
+    const edits = draft();
+    if (edits.length) await save({ edits, expected: data.native });
+  });
   $("undo").disabled = !data.parent;
   $("redo").disabled = !child;
   listen($("undo"), "click", () => navigate(data.parent, job.id));
@@ -425,6 +567,7 @@ export function mount({
       controller.abort();
       $("workbench").hidden = $("inspector").hidden = true;
       $("layers").replaceChildren();
+      $("decisions").replaceChildren();
       $("prior").removeAttribute("src");
       $("now").removeAttribute("src");
       map.width = map.width;

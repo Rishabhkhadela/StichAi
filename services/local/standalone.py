@@ -17,10 +17,17 @@ from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    model_serializer,
+    model_validator,
+)
 from starlette.concurrency import run_in_threadpool
 from stitchai_api.config import ENGINE, Design, Problem, Settings
 from stitchai_api.pipeline import digest, png, process, validate
+from stitchai_engine.object_graph import GraphError, ObjectGraph, apply_edits
 from stitchai_engine.palette_review import analyze
 from stitchai_engine.stai import canonical
 
@@ -54,6 +61,8 @@ PUBLIC = {
     "validation.json",
     "design.stai",
     "design.dst",
+    "object_graph.json",
+    "source_audit.json",
     "configuration.json",
     "thread_chart.csv",
     "roundtrip.json",
@@ -94,7 +103,45 @@ class Edit(BaseModel):
     expected: str = Field(pattern="^[a-f0-9]{64}$")
 
 
-class Revision(Design):
+class LocalDesign(Design):
+    """Studio settings. The object fields are local and leave no trace when unused."""
+
+    interpretation: Literal["regions", "objects", "auto"] = "regions"
+    artwork: int | None = Field(None, ge=0, le=15)
+    crop: tuple[int, int, int, int] | None = None
+    exclude: list[tuple[int, int, int, int]] = Field(default=[], max_length=8)
+    object_revisions: list[dict] = Field(default=[], max_length=200)
+
+    @model_serializer(mode="wrap")
+    def compact(self, handler):
+        # Versions saved before these fields existed must keep their exact hash.
+        out = handler(self)
+        for key, empty in (
+            ("interpretation", "regions"),
+            ("artwork", None),
+            ("crop", None),
+            ("exclude", []),
+            ("object_revisions", []),
+        ):
+            if key in out and out[key] == empty:
+                del out[key]
+        return out
+
+
+class ObjectRevision(LocalDesign):
+    """A version made by editing objects instead of traced regions."""
+
+    parent: str
+    change: dict
+
+
+class ObjectEdit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    edits: list[dict] = Field(min_length=1, max_length=200)
+    expected: str = Field(pattern="^[a-f0-9]{64}$")
+
+
+class Revision(LocalDesign):
     parent: str
     change: dict
     source_palette: dict[str, list[int]]
@@ -102,13 +149,86 @@ class Revision(Design):
 
 
 def settings_model(raw):
-    return (Revision if "overrides" in json.loads(raw) else Design).model_validate_json(
-        raw
+    saved = json.loads(raw)
+    kind = LocalDesign
+    if "overrides" in saved:
+        kind = Revision
+    elif "parent" in saved:
+        kind = ObjectRevision
+    return kind.model_validate_json(raw)
+
+
+def object_record(config, report, files):
+    """Inspector data for object interpretation, from published bytes only."""
+    from collections import Counter
+
+    doc = json.loads(files["design.stai"])
+    graph = json.loads(files["object_graph.json"])
+    plans = {p["region"]: p for p in doc["plans"]}
+    source = {o["id"]: o for o in graph["objects"]}
+    counts = Counter((cmd["region"], cmd["op"]) for cmd in doc["commands"])
+    order = []
+    for cmd in doc["commands"]:
+        if cmd["op"] == "STITCH" and (not order or order[-1] != cmd["color"]):
+            order.append(cmd["color"])
+    rows = []
+    for item in report["regions"]:
+        plan = plans.get(item["region"])
+        o = source[item["object"]]
+        color = "color-" + o["color"]
+        geometry = plan["original"] if plan else o["geometry"]
+        rows.append(
+            dict(
+                region=item["region"],
+                object=item["object"],
+                source_color=color,
+                source_rgb=graph["colors"][o["color"]],
+                thread=color,
+                geometry=geometry or dict(type="Polygon", coordinates=[]),
+                stitches=counts[item["region"], "STITCH"],
+                cuts=counts[item["region"], "TRIM"],
+                options=None,
+                foundation=[],
+                angle=item["angle_deg"],
+                length=None,
+                pitch=o["intent"]["spacing_mm"],
+            )
+        )
+    mm = graph["metrics"]["mm_per_source_pixel"]
+    x, y = graph["metrics"]["center_source_px"]
+    width, height = graph["source"]["size_px"]
+    return dict(
+        mode="objects",
+        parent=getattr(config, "parent", None),
+        change=getattr(config, "change", None),
+        planner=report["diagnostics"]["algorithm"],
+        engine=report["engine"],
+        source=report["source"],
+        settings=report["config_hash"],
+        native=digest(files["design.stai"]),
+        dst=digest(files["design.dst"]) if "design.dst" in files else None,
+        quality=report["quality"],
+        machine=report["machine"],
+        reason=report["reason"],
+        threads={f"color-{k}": v for k, v in graph["colors"].items()},
+        order=order,
+        transform=dict(
+            mm_per_pixel=mm,
+            source_bounds_px=[0, 0, 2 * x, 2 * y],
+            canvas_width_px=width,
+            canvas_height_px=height,
+        ),
+        regions=rows,
+        regeneration="full",
+        graph=report["interpretation"]["graph_sha256"],
+        decisions=report["interpretation"]["decisions"],
     )
 
 
 def editing_record(config, report, files):
     """Build the inspector from published commands and source vectors only."""
+    if "object_graph.json" in files:
+        return object_record(config, report, files)
     from collections import Counter
 
     doc = json.loads(files["design.stai"])
@@ -451,6 +571,8 @@ class Store:
                 satin_spacing=config.satin_spacing,
                 tatami_angle=config.tatami_angle,
             )
+            if record.get("mode") == "objects":
+                raise HTTPException(409, "This version is edited by object")
             settings = Revision(
                 **config.model_dump(include=set(Design.model_fields)),
                 parent=key,
@@ -467,6 +589,55 @@ class Store:
                     **getattr(config, "overrides", {}),
                     edit.region: edit.options,
                 },
+            )
+            return self.enqueue(
+                row["name"], self.read(key, "source"), settings, row["project"]
+            )
+
+    def approved_settings(self, width):
+        """Approved artwork keeps the region path where that path completes it."""
+        return LocalDesign(width_mm=width, interpretation="auto")
+
+    def edit_objects(self, key, edit):
+        """Save object edits as a new version. The parent version never changes."""
+        with self.lock:
+            row = self.get(key)
+            if row["engine"] != ENGINE or row["status"] != "done":
+                raise HTTPException(
+                    409, "Reconvert this version with the current engine"
+                )
+            record = json.loads(self.read(key, "editing.json"))
+            config = settings_model(row["config"])
+            if record.get("mode") != "objects":
+                raise HTTPException(409, "This version is edited by region")
+            if (
+                record["native"] != edit.expected
+                or digest(self.read(key, "design.stai")) != edit.expected
+                or record["source"] != row["hash"]
+            ):
+                raise HTTPException(
+                    409, "The parent or settings changed. Reopen this version."
+                )
+            graph = ObjectGraph.from_dict(
+                json.loads(self.read(key, "object_graph.json"))
+            )
+            try:
+                apply_edits(graph, edit.edits)
+            except GraphError as error:
+                raise HTTPException(422, str(error)) from error
+            keep = set(LocalDesign.model_fields) - {
+                "object_revisions",
+                "interpretation",
+            }
+            settings = ObjectRevision(
+                **config.model_dump(include=keep),
+                interpretation="objects",
+                object_revisions=[
+                    *config.object_revisions,
+                    dict(parent_sha256=graph.sha256, edits=edit.edits),
+                ],
+                parent=key,
+                change=dict(edits=edit.edits, parent_native=edit.expected),
             )
             return self.enqueue(
                 row["name"], self.read(key, "source"), settings, row["project"]
@@ -653,7 +824,7 @@ class Store:
 class Submission(BaseModel):
     name: str = Field(min_length=1, max_length=90)
     project: UUID | None = None
-    config: Design
+    config: LocalDesign
 
 
 def create_local(store, token, port, shutdown=lambda: None):
@@ -787,6 +958,20 @@ def create_local(store, token, port, shutdown=lambda: None):
         except ValueError:
             raise HTTPException(422, "Check strategy, physical ranges and foundation.")
         return await run_in_threadpool(store.edit, key.hex, request)
+
+    @app.post("/api/jobs/{key}/objects")
+    async def edit_objects(key: UUID, req: Request):
+        payload = bytearray()
+        async with asyncio.timeout(10):
+            async for part in req.stream():
+                if len(payload) + len(part) > 65536:
+                    raise HTTPException(413)
+                payload.extend(part)
+        try:
+            request = ObjectEdit.model_validate_json(bytes(payload))
+        except ValueError:
+            raise HTTPException(422, "Invalid object edit") from None
+        return await run_in_threadpool(store.edit_objects, key.hex, request)
 
     @app.post("/api/jobs/{key}/cancel")
     def cancel(key: UUID):

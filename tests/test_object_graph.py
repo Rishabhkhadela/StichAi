@@ -15,9 +15,11 @@ from stitchai_engine import (
     direction_fill,
     imaging,
     linework,
+    ruling,
     stroke_graph,
 )
 from stitchai_engine.controller import compile_controller
+from stitchai_engine.geometry_analysis import zhang_suen_skeletonize
 from stitchai_engine.interpret import InterpretConfig, interpret
 from stitchai_engine.object_digitizer import digitize, plan_object
 from stitchai_engine.object_graph import (
@@ -72,6 +74,20 @@ def test_distance_matches_brute_force():
     assert not got[~mask].any()
 
 
+def test_wide_areas_use_an_exact_distance_too():
+    yy, xx = np.mgrid[0:150, 0:170] + 0.5
+    mask = np.hypot(xx - 80, yy - 75) < 62
+    mask[70:80, 100:104] = False
+    got = imaging.distance(mask)
+    off = np.argwhere(~mask)
+    for y, x in np.argwhere(mask)[::37]:
+        best = np.sqrt(((off - (y, x)) ** 2).sum(axis=1)).min()
+        assert got[y, x] == pytest.approx(best, abs=1e-4)
+    assert got.max() > 24
+    capped = imaging.distance(mask, limit=30)
+    assert np.array_equal(capped, np.minimum(got, 31).astype(capped.dtype))
+
+
 def test_outline_keeps_a_hole_and_its_area():
     yy, xx = np.mgrid[0:120, 0:120] + 0.5
     r = np.hypot(xx - 60, yy - 60)
@@ -89,15 +105,44 @@ def test_removed_specks_are_reported():
     assert removed == [1] and kept.sum() == 100
 
 
-def test_shaded_antialiased_threads_stay_two_colors():
-    def draw(d, k):
-        d.rectangle([10 * k, 10 * k, 60 * k, 90 * k], fill=(30, 50, 110))
-        d.rectangle([20 * k, 20 * k, 40 * k, 60 * k], fill=(60, 82, 140))
-        d.rectangle([80 * k, 10 * k, 130 * k, 90 * k], fill=(196, 150, 70))
+def shades(d, k):
+    d.rectangle([10 * k, 10 * k, 60 * k, 90 * k], fill=(30, 50, 110))
+    d.rectangle([20 * k, 20 * k, 40 * k, 60 * k], fill=(60, 82, 140))
+    d.rectangle([80 * k, 10 * k, 130 * k, 90 * k], fill=(196, 150, 70))
 
-    im = Image.open(io.BytesIO(png((140, 100), draw)))
-    inks = imaging.separate_inks(imaging.ink_field(im))
-    assert len(inks) == 2
+
+def test_flat_shades_are_chosen_colors():
+    art = imaging.flat_art(Image.open(io.BytesIO(png((140, 100), shades))))
+    assert art.palette[0] == (255, 255, 255) and len(art.palette) == 4
+    assert np.allclose(art.coverage.sum(axis=0), 1, atol=1e-5)
+
+
+def test_shaded_thread_in_a_photo_is_one_color():
+    # Relief and grain, as in a photo of real stitches.
+    im = Image.open(io.BytesIO(png((140, 100), shades))).convert("RGB")
+    rng = np.random.default_rng(5)
+    grain = rng.normal(0, 6, (100, 140, 1)) + rng.normal(0, 2, (100, 140, 3))
+    noisy = np.clip(np.asarray(im) + grain, 0, 255).astype(np.uint8)
+    photo = Image.fromarray(noisy)
+    assert imaging.flat_art(photo) is None
+    assert len(imaging.separate_inks(imaging.ink_field(photo))) == 2
+
+
+def test_soft_small_mark_is_listed_with_the_size_it_needs():
+    def draw(d, k):
+        shades(d, k)
+        d.rectangle([68 * k, 20 * k, 71 * k - 1, 23 * k - 1], fill=(196, 150, 70))
+
+    graph = interpret(png((140, 100), draw), InterpretConfig(width_mm=24))
+    (mark,) = [o for o in graph.objects if o.kind == "mark"]
+    assert mark.review == "needs_confirmation"
+    assert mark.minimum_design_width_mm > 24
+    document, _ = digitize(graph)
+    assert document["status"] != "supported"
+    accepted = apply_edits(graph, [dict(op="accept_omissions")])
+    assert digitize(accepted)[0]["status"] == "supported"
+    with pytest.raises(GraphError):
+        apply_edits(accepted, [dict(op="accept_omissions")])
 
 
 # --- centerlines ---------------------------------------------------------------
@@ -112,6 +157,21 @@ def test_circle_centerline_is_subpixel_and_closed():
     assert ring.closed
     p = np.array(ring.points)
     assert np.abs(np.hypot(p[:, 0] - 100, p[:, 1] - 100) - 70).max() < 0.45
+
+
+def test_fast_thinning_equals_the_reference_method():
+    rng = np.random.default_rng(11)
+    masks = [rng.random((40, 57)) > p for p in (0.2, 0.5, 0.8)]
+    im = Image.new("L", (150, 110), 0)
+    d = ImageDraw.Draw(im)
+    d.ellipse([8, 8, 90, 100], fill=255)
+    d.ellipse([30, 30, 60, 62], fill=0)
+    d.line([80, 50, 149, 5], fill=255, width=17)
+    masks += [np.asarray(im) > 0, np.ones((9, 14), bool), np.zeros((5, 5), bool)]
+    for mask in masks:
+        expected = zhang_suen_skeletonize(mask)
+        got = stroke_graph.thin(mask)
+        assert np.array_equal(got[0], expected[0]) and got[1:] == expected[1:]
 
 
 def test_crossing_lines_share_one_junction():
@@ -181,6 +241,32 @@ def test_line_spread_cannot_leave_a_bare_middle():
         linework.LineConfig(spread=0.35)
 
 
+def test_ruled_lines_become_straight_and_curves_do_not():
+    rng = np.random.default_rng(2)
+
+    def wobbly(a, b, points):
+        p = np.array(points) + rng.normal(0, 0.05, (len(points), 2))
+        return Stroke(a, b, tuple(map(tuple, p.tolist())), (0.4,) * len(p))
+
+    x = np.linspace(0, 20, 60)
+    cross = [
+        wobbly(0, 1, np.stack([x[:30], 0 * x[:30]], axis=1)),
+        wobbly(1, 2, np.stack([x[29:], 0 * x[29:]], axis=1)),
+        wobbly(1, 3, np.stack([0 * x + x[29], x], axis=1)),
+    ]
+    fixed, report = ruling.straighten(cross, 0.3)
+    assert report["applied"] and report["largest_shift_mm"] <= 1.6 * 0.3 + 1e-6
+    joint = {s.points[0 if s.a == 1 else -1] for s in fixed}
+    assert len(joint) == 1, "the lines still meet in one point"
+    for s in fixed:
+        p = np.array(s.points)
+        v = (p[-1] - p[0]) / np.hypot(*(p[-1] - p[0]))
+        assert np.abs((p - p[0]) @ [-v[1], v[0]]).max() < 1e-3
+    t = np.linspace(0, 5, 90)
+    round_ = [wobbly(0, 1, np.stack([4 * np.cos(t), 4 * np.sin(t)], axis=1))]
+    assert ruling.straighten(round_, 0.3)[0] == tuple(round_)
+
+
 # --- satin columns ----------------------------------------------------------------
 
 
@@ -203,6 +289,18 @@ def test_branch_is_one_path_that_covers_its_joint():
     assert report["columns"] == 2 and report["unreached_columns"] == 0
     assert report["area_ratio"] > 0.93 and report["internal_jumps"] == 0
     assert kinds.count("satin") > 60
+
+
+def test_square_ends_and_corners_are_filled():
+    # An L with square ends. Its outer corner belongs to one of the two columns.
+    g = box(0, 0, 3, 14).union(box(0, 0, 13, 3))
+    parts = [ribbon(0, 1, [(1.5, 12.6), (1.5, 1.5), (11.6, 1.5)], 3)]
+    needles, _, report = column_satin.digitize(parts, g)
+    check_path(needles, g)
+    sewn = LineString(needles).buffer(0.2)
+    for corner in ((0.3, 0.3), (0.3, 13.7), (2.7, 13.7), (12.7, 0.3), (12.7, 2.7)):
+        assert sewn.distance(Point(corner)) < 0.15
+    assert report["area_ratio"] > 0.95
 
 
 def flower(petals=6, radius=3.6):

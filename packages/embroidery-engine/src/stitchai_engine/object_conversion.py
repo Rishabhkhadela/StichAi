@@ -1,0 +1,127 @@
+"""One entry point from artwork bytes to an audited native document.
+
+Studio, the command line and the benchmarks all call `convert`, so they share the same
+gates. A result is ready only when every object is sewn or deliberately left out, and
+an independent comparison with the source pixels agrees.
+"""
+
+from dataclasses import dataclass, field
+
+from .interpret import InterpretConfig, interpret
+from .object_digitizer import digitize, hold_for_review
+from .object_graph import GraphError, ObjectGraph, apply_edits
+from .source_audit import audit
+
+# Shares of drawn or sewn area. They match about one pixel along every edge of the
+# coarsest accepted picture, and reject a lost object or a merged color.
+MISSING = 0.02
+EXTRA = 0.02
+WRONG_COLOR = 0.05
+
+
+@dataclass
+class Conversion:
+    graph: ObjectGraph
+    document: dict
+    audit: dict
+    travel: dict | None
+    quality: str
+    reasons: list = field(default_factory=list)
+
+
+def differences(result):
+    """Plain sentences for every failed comparison with the picture."""
+    out = []
+    if result["missing_share"] > MISSING:
+        out.append(f"{result['missing_share']:.1%} of the drawn area has no thread")
+    if result["lost_marks"]:
+        x, y = result["lost_marks"][0]["at_mm"]
+        out.append(
+            f"{len(result['lost_marks'])} separate marks were not recognized, "
+            f"the largest near {x:g}, {y:g} mm"
+        )
+    if result["extra_share"] > EXTRA:
+        out.append(f"{result['extra_share']:.1%} of the thread lies on bare ground")
+    if (result["wrong_color_share"] or 0) > WRONG_COLOR:
+        out.append(
+            f"{result['wrong_color_share']:.1%} of the drawn area has another color"
+        )
+    return out
+
+
+def decisions(graph):
+    """Open questions for the user, with the edit that answers each one."""
+    out = []
+    marks = [o for o in graph.active if o.kind == "mark"]
+    if marks:
+        need = max(o.minimum_design_width_mm or 0 for o in marks)
+        out.append(
+            dict(
+                question=f"{len(marks)} small marks cannot be sewn at this size.",
+                advice=f"All of them fit from a design width of {need:g} mm.",
+                objects=[o.id for o in marks],
+                edit=dict(op="accept_omissions"),
+            )
+        )
+    inferred = [
+        r for r in graph.relations if r.kind == "above" and r.evidence == "inferred"
+    ]
+    if inferred:
+        out.append(
+            dict(
+                question=f"The order of {len(inferred)} overlaps is a guess.",
+                advice="Check the front colors, then confirm or swap them.",
+                objects=sorted({k for r in inferred for k in (r.a, r.b)}),
+                edit=dict(op="confirm_order"),
+            )
+        )
+    for o in graph.active:
+        if o.review == "needs_confirmation" and o.kind != "mark":
+            out.append(
+                dict(
+                    question=f"{o.label}: {'; '.join(o.reasons) or 'please check'}.",
+                    advice="Confirm it, or leave it out.",
+                    objects=[o.id],
+                    edit=dict(op="confirm", object=o.id),
+                )
+            )
+    return out
+
+
+def replay(graph, revisions):
+    """Apply saved revisions. Each one names the exact graph it was made for."""
+    for item in revisions:
+        if not isinstance(item, dict) or set(item) != {"parent_sha256", "edits"}:
+            raise GraphError("invalid saved revision")
+        if item["parent_sha256"] != graph.sha256:
+            raise GraphError("the saved edit belongs to another interpretation")
+        graph = apply_edits(graph, item["edits"])
+    return graph
+
+
+def convert(raw, cfg=None, *, name="Artwork", revisions=(), progress=lambda *_: None):
+    """Interpret, edit, digitize and audit. Deterministic for equal input."""
+    progress("reading artwork")
+    graph = interpret(raw, cfg or InterpretConfig(), name=name)
+    graph = replay(graph, revisions)
+    document, travel = digitize(graph, progress=progress)
+    progress("comparing with source")
+    result = audit(raw, graph, document)
+    reasons = differences(result)
+    if not document["commands"]:
+        return Conversion(graph, document, result, travel, "UNSUPPORTED", reasons)
+    if reasons and document["status"] == "supported":
+        document = hold_for_review(document, "source_difference", "; ".join(reasons))
+    reasons += [d["question"] for d in decisions(graph)]
+    held = {}
+    for p in document["plans"]:
+        if p["status"] == "supported" or p["object"]["kind"] == "mark":
+            continue
+        for issue in p["issues"]:
+            if issue["code"] != "source_difference":
+                held.setdefault(issue["message"], []).append(p["object"]["id"])
+    reasons += [f"{', '.join(ids[:4])}: {text}" for text, ids in held.items()]
+    quality = "SUPPORTED" if document["status"] == "supported" else "REVIEW"
+    if document["excluded"] and quality == "SUPPORTED":
+        quality = "REVIEW"
+    return Conversion(graph, document, result, travel, quality, reasons)

@@ -12,7 +12,7 @@ from dataclasses import asdict, dataclass
 import numpy as np
 from PIL import Image
 from shapely import affinity, contains_xy
-from shapely.geometry import MultiPolygon, Point, Polygon
+from shapely.geometry import LineString, MultiPolygon, Point, Polygon
 from shapely.ops import unary_union
 
 from . import imaging, linework, stroke_graph
@@ -25,6 +25,7 @@ from .object_graph import (
     Stroke,
     polygon_record,
 )
+from .ruling import straighten
 
 UP = 4
 
@@ -58,7 +59,7 @@ class InterpretConfig:
             v = getattr(self, k)
             if type(v) not in (int, float) or not math.isfinite(v) or v <= 0:
                 raise ValueError("invalid " + k)
-        if not 10 <= self.width_mm <= 400 or not 0 <= self.tuck <= 1:
+        if not 2 <= self.width_mm <= 400 or not 0 <= self.tuck <= 1:
             raise ValueError("invalid interpretation size")
 
 
@@ -170,7 +171,25 @@ def _masks(field, inks):
         if seam is None:
             break
         names.pop(seam)
-    return up, density, drawn, owner, names
+    return density, drawn, owner, names
+
+
+def _flat_masks(flat):
+    """One mask per exact color, with subpixel edges from the color coverage."""
+    cover = np.stack([imaging.resize(v, UP) for v in flat.coverage])
+    drawn = cover[0] < 0.5
+    owner = np.where(drawn, cover[1:].argmax(axis=0), -1)
+    total = float(flat.coverage[1:].sum())
+    inks = tuple(
+        imaging.Ink(
+            "ink-%02d" % i,
+            rgb,
+            None,
+            round(float(flat.coverage[i + 1].sum()) / total, 6),
+        )
+        for i, rgb in enumerate(flat.palette[1:])
+    )
+    return inks, np.clip(1 - cover[0], 0, 1), drawn, owner
 
 
 def _clean(mask, up, opening_px):
@@ -303,6 +322,16 @@ def _hoop(parts):
     return best
 
 
+def _hugs(g, center, r):
+    """A thin arc that follows the ring closely is its shadow on the cloth."""
+    p = np.array(g.exterior.segmentize(4).coords) - center
+    d = np.hypot(*p.T)
+    if d.min() < 0.78 * r or np.ptp(d) > 0.16 * r:
+        return False
+    turn = np.unique((np.degrees(np.arctan2(p[:, 1], p[:, 0])) // 3).astype(int))
+    return len(turn) >= 4
+
+
 def interpret(raw, cfg=None, *, name="Artwork"):
     """Return an ObjectGraph for image bytes. Deterministic for equal input."""
     cfg = cfg or InterpretConfig()
@@ -314,11 +343,22 @@ def interpret(raw, cfg=None, *, name="Artwork"):
     skip = [
         tuple(round(v * k) for v in (x - 0, y - 0, w, h)) for x, y, w, h in cfg.exclude
     ]
-    field = imaging.ink_field(im, exclude=skip)
-    inks = imaging.separate_inks(field, max_inks=cfg.max_inks)
-    if not inks:
-        raise ValueError("no artwork was found on the background")
-    up, density, drawn, owner, names = _masks(field, inks)
+    flat = imaging.flat_art(im, exclude=skip, max_colors=cfg.max_inks)
+    if flat:
+        inks, density, drawn, owner = _flat_masks(flat)
+        names = list(range(len(inks)))
+        metrics["color_reading"] = "exact flat colors"
+        metrics["flat_share"] = flat.flat_share
+        if not flat.ground_is_pale:
+            notes.append("the background color was read as cloth and is not sewn")
+    else:
+        field = imaging.ink_field(im, exclude=skip)
+        inks = imaging.separate_inks(field, max_inks=cfg.max_inks)
+        if not inks:
+            raise ValueError("no artwork was found on the background")
+        density, drawn, owner, names = _masks(field, inks)
+        metrics["color_reading"] = "hue of shaded thread or print"
+        notes.append("shades of one hue were read as light on a single thread")
     metrics["threads_found"] = len(inks)
     metrics["threads_kept"] = len(names)
     layers = []
@@ -343,13 +383,23 @@ def interpret(raw, cfg=None, *, name="Artwork"):
     if hoop:
         # The clasp and the shadow outside the ring belong to the hoop as well.
         (cx, cy), r, ring = hoop
+        rim = np.hypot(*(np.array(ring.exterior.coords) - (cx, cy)).T)
+        # The clear inside of the ring. Its shadow reaches a little further in.
+        clear = min(0.955 * r, float(np.quantile(rim[rim > 0.8 * r], 0.1)) - UP)
         disc = Point(cx, cy).buffer(0.955 * r, quad_segs=48)
         frames = [
             g
             for g in everything
-            if g is ring or g.intersection(disc).area < 0.5 * g.area
+            if g is ring
+            or g.intersection(disc).area < 0.5 * g.area
+            or _hugs(g, (cx, cy), r)
         ]
         ids = {id(g) for g in frames}
+        metrics["frame_disc_source_px"] = [
+            round(box[0] + cx / (UP * k), 3),
+            round(box[1] + cy / (UP * k), 3),
+            round(clear / (UP * k), 3),
+        ]
         notes.append("an embroidery hoop was found around the design and left out")
     body = [g for g in everything if id(g) not in ids]
     pad = 0.5 * linework.THREAD
@@ -362,6 +412,15 @@ def interpret(raw, cfg=None, *, name="Artwork"):
         cfg.height_mm and cfg.height_mm - 2 * pad,
     )
     metrics["mm_per_source_pixel"] = frame.scale * UP * k
+    if metrics["mm_per_source_pixel"] > 0.3:
+        notes.append(
+            f"the picture is coarse: one pixel covers {metrics['mm_per_source_pixel']:.2f}"
+            " mm. A larger picture would keep finer detail"
+        )
+    metrics["center_source_px"] = [
+        round(box[0] + frame.cx / (UP * k), 6),
+        round(box[1] + frame.cy / (UP * k), 6),
+    ]
     b = _Builder(cfg, frame, density, layers, ids, metrics, notes)
     b.run()
     objects, relations = b.objects, b.relations
@@ -417,7 +476,8 @@ class _Builder:
         self.metrics["too_small"] = self.tiny
         if self.tiny:
             self.notes.append(
-                f"{len(self.tiny)} marks are smaller than one stitch at this size"
+                f"{len(self.tiny)} marks are smaller than one stitch at this size. "
+                "Enlarge the design or accept leaving them out"
             )
 
     def add_frame(self, ink, g):
@@ -489,10 +549,12 @@ class _Builder:
     def add(self, ink, g):
         s = self.frame.scale
         if g.area * s * s < self.cfg.smallest_area:
-            c = self.frame.shape(g).centroid
+            mark = self.frame.shape(g)
+            c = mark.centroid
             need = self.cfg.width_mm * math.sqrt(
                 self.cfg.smallest_area / (g.area * s * s)
             )
+            self.push_mark(ink, mark, (), g.area * s * s, need)
             self.tiny.append(
                 dict(
                     color=ink.name,
@@ -712,6 +774,10 @@ class _Builder:
             )
 
     def push_lines(self, ink, poly, strokes, girth, evidence, parent, label):
+        pixel = self.metrics["mm_per_source_pixel"]
+        strokes, ruled = straighten(_reach_ends(strokes, poly), pixel)
+        if ruled["applied"]:
+            self.metrics.setdefault("ruled", []).append(dict(ruled, color=ink.name))
         groups = _connected(strokes)
         spread = (
             max(0.0, min(0.2, girth["p50"] / 2 - 0.2)) if girth["p50"] > 0.6 else 0.0
@@ -723,14 +789,14 @@ class _Builder:
             )
             if length < 0.6:
                 c = chosen[0].points[0]
+                need = self.cfg.width_mm * 0.6 / max(length, 1e-3)
+                self.push_mark(ink, None, chosen, sum(map(_ink_area, chosen)), need)
                 self.tiny.append(
                     dict(
                         color=ink.name,
                         at_mm=[round(c[0], 2), round(c[1], 2)],
                         length_mm=round(length, 3),
-                        minimum_design_width_mm=round(
-                            self.cfg.width_mm * 0.6 / max(length, 1e-3), 1
-                        ),
+                        minimum_design_width_mm=round(need, 1),
                     )
                 )
                 continue
@@ -755,6 +821,24 @@ class _Builder:
                 parent,
                 need=_line_width_needed(chosen, poly, self.cfg.width_mm),
             )
+
+    def push_mark(self, ink, poly, strokes, area, need):
+        """A visible mark below one stitch stays listed until the user decides."""
+        self.objects.append(
+            EmbroideryObject(
+                self.name("mark"),
+                "mark below stitch size",
+                "mark",
+                ink.name,
+                None if poly is None else polygon_record(poly),
+                tuple(strokes),
+                Evidence(round(float(area), 4), basis="visible small mark"),
+                Intent("none", reason="shorter than one stitch at this size"),
+                review="needs_confirmation",
+                reasons=("too small to sew at this size",),
+                minimum_design_width_mm=round(float(need), 1),
+            )
+        )
 
     def push(
         self, ink, kind, label, poly, strokes, evidence, intent, parent, need=None
@@ -793,6 +877,53 @@ class _Builder:
         self.objects, self.relations = settle(
             self.objects, self.relations, self.cfg, self.metrics, self.notes
         )
+
+
+def _reach_ends(strokes, poly):
+    """Extend free line ends to the artwork edge, less half a thread.
+
+    Thinning stops about half a line width before the end of a line.
+    """
+    degree = {}
+    for s in strokes:
+        for node in (s.a, s.b):
+            degree[node] = degree.get(node, 0) + 1
+    out = []
+    for s in strokes:
+        points, widths = list(s.points), list(s.widths)
+        for front in (True, False):
+            if degree[s.a if front else s.b] != 1 or len(points) < 2:
+                continue
+            line = points if front else points[::-1]
+            tip = np.array(line[0])
+            back = next((q for q in line[1:] if math.dist(q, line[0]) >= 0.6), line[-1])
+            v = tip - np.array(back)
+            size = float(np.hypot(*v))
+            if size < 0.1:
+                continue
+            wide = widths[0] if front else widths[-1]
+            end = tip + v / size * (0.8 * wide + 0.3)
+            ray = poly.intersection(LineString((tip, end)))
+            room = max(
+                (
+                    g.length
+                    for g in getattr(ray, "geoms", [ray])
+                    if g.geom_type == "LineString" and g.distance(Point(tip)) < 1e-6
+                ),
+                default=0.0,
+            )
+            room -= 0.5 * linework.THREAD
+            if room < 0.05:
+                continue
+            spot = tuple(round(float(x), 4) for x in tip + v / size * room)
+            if front:
+                points.insert(0, spot)
+                widths.insert(0, wide)
+            else:
+                points.append(spot)
+                widths.append(wide)
+        out.append(Stroke(s.a, s.b, tuple(points), tuple(widths)))
+    return tuple(out)
 
 
 def _ink_area(s):

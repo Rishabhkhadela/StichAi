@@ -325,20 +325,23 @@ summary {
   border-radius: 12px;
   margin: 12px 0;
 }
-#facts {
+#facts,
+#objectFacts {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 7px;
   margin: 10px 0;
   font-size: 12px;
 }
-#facts div {
+#facts div,
+#objectFacts div {
   background: #f0f6f5;
   border-radius: 7px;
   padding: 8px;
   overflow-wrap: anywhere;
 }
-#facts b {
+#facts b,
+#objectFacts b {
   display: block;
   font-size: 14px;
 }
@@ -371,10 +374,12 @@ summary {
   color: #794603;
   border-radius: 8px;
 }
-#draft {
+#draft,
+#objectDraft {
   color: #a34e1c;
 }
-#discard {
+#discard,
+#discardObject {
   width: 100%;
   margin-top: 6px;
 }
@@ -391,4 +396,22 @@ summary {
   .settings {
     order: 1;
   }
+}
+.decision {
+  background: #fff3df;
+  border-radius: 8px;
+  color: #794603;
+  margin-bottom: 8px;
+  padding: 10px;
+}
+.decision p {
+  margin: 0 0 8px;
+}
+.check {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+}
+.check input {
+  width: auto;
 }

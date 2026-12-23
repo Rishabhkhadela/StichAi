@@ -714,15 +714,34 @@ class _Sewer:
         return True
 
 
-def _extend(column, polygon, cfg, degree):
-    """Reach the artwork edge at free tips. Thinning stops one radius short."""
+def _hosts(columns):
+    """At a sharp corner two columns end. One of them must fill the outer corner."""
+    ends = defaultdict(list)
+    for c, col in enumerate(columns):
+        for i, node in col.nodes:
+            ends[node].append((c, col.closed or 0 < i < len(col.points) - 1))
+    out = defaultdict(set)
+    for node, members in ends.items():
+        if len(members) == 2 and members[0][0] != members[1][0]:
+            if not any(through for _, through in members):
+                c = max((m[0] for m in members), key=lambda c: (columns[c].length, -c))
+                out[c].add(node)
+    return out
+
+
+def _extend(column, polygon, cfg, degree, corners=()):
+    """Reach the artwork edge at free tips. Thinning stops one radius short.
+
+    A node in `corners` stays where it is. The column then passes over it, and the
+    column that turns off there starts below this one.
+    """
     if column.closed:
         return column
     p, r = column.points, column.radii
     nodes = list(column.nodes)
     for front in (True, False):
         node = column.ends[0] if front else column.ends[1]
-        if degree[node] != 1:
+        if degree[node] != 1 and node not in corners:
             continue
         line = p if front else p[::-1]
         radius = r if front else r[::-1]
@@ -748,14 +767,17 @@ def _extend(column, polygon, cfg, degree):
         if n < 1:
             continue
         tip = line[0] + np.outer(np.arange(n, 0, -1) * 0.1, v)
-        fade = np.linspace(0.2, float(radius[0]), n)
+        # The artwork edge limits the rails. A square end keeps its full width.
+        full = np.full(n, float(radius[: k + 1].max()))
         if front:
-            p, r = np.vstack([tip, p]), np.concatenate([fade, r])
+            p, r = np.vstack([tip, p]), np.concatenate([full, r])
             nodes = [(i + n, k2) for i, k2 in nodes]
-            nodes[0] = (0, nodes[0][1])
+            if node not in corners:
+                nodes[0] = (0, nodes[0][1])
         else:
-            p, r = np.vstack([p, tip[::-1]]), np.concatenate([r, fade[::-1]])
-            nodes[-1] = (len(p) - 1, nodes[-1][1])
+            p, r = np.vstack([p, tip[::-1]]), np.concatenate([r, full])
+            if node not in corners:
+                nodes[-1] = (len(p) - 1, nodes[-1][1])
     return Column(p, r, False, nodes, column.ends)
 
 
@@ -776,7 +798,12 @@ def digitize(ribbons, polygon, cfg=None, *, near=None):
     for v in ribbons:
         degree[v.a] += 1
         degree[v.b] += 1
-    columns = [_extend(c, polygon, cfg, degree) for c in join(ribbons, cfg)]
+    columns = join(ribbons, cfg)
+    corners = _hosts(columns)
+    columns = [
+        _extend(col, polygon, cfg, degree, corners.get(c, ()))
+        for c, col in enumerate(columns)
+    ]
     if len(columns) > 1500:
         raise ValueError("column budget")
     # Which columns pass through each node, and which only end there.
@@ -811,7 +838,9 @@ def digitize(ribbons, polygon, cfg=None, *, near=None):
                     for d, j in passing[node]
                     if through(d, j)
                 ]
-                if node in centers:
+                if i not in (0, last):
+                    cut = 0
+                elif node in centers:
                     cut = int(0.75 * centers[node].radius / 0.1)
                 elif hosts:
                     # Start under the host's edge. The host covers this overlap.

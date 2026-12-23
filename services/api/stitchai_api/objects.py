@@ -1,0 +1,271 @@
+"""Object interpretation behind the same report, files and gates as the region path."""
+
+import json
+from time import perf_counter
+
+from PIL import Image, ImageDraw
+from shapely.geometry import shape
+from stitchai_engine.decomposition import cuts
+from stitchai_engine.grid_planning import capability
+from stitchai_engine.interpret import InterpretConfig
+from stitchai_engine.machine_export import Profile
+from stitchai_engine.object_conversion import convert, decisions
+from stitchai_engine.object_graph import GraphError
+from stitchai_engine.simulation import load_scene
+from stitchai_engine.simulation_cli import viewer
+from stitchai_engine.simulation_render import render
+from stitchai_engine.stai import canonical, parse, verify
+
+from .config import ENGINE, Problem
+
+RANK = {"INVALID": 0, "UNSUPPORTED": 1, "REVIEW": 2, "SUPPORTED": 3}
+# These region-path refusals say nothing about whether the artwork can be sewn.
+RECOVERABLE = {"RESOURCE_LIMIT_EXCEEDED", "UNSUPPORTED_GEOMETRY", "INVALID_GEOMETRY"}
+
+
+def _picture(graph, size):
+    """Interpreted colors on the source canvas. Left-out areas stay clear."""
+    im = Image.new("RGBA", size)
+    pen = ImageDraw.Draw(im)
+    mm = graph.metrics["mm_per_source_pixel"]
+    cx, cy = graph.metrics["center_source_px"]
+
+    def px(p):
+        return cx + p[0] / mm, cy - p[1] / mm
+
+    byid = {o.id: o for o in graph.objects}
+    for key in graph.order():
+        o = byid[key]
+        if o.review == "excluded":
+            continue
+        rgb = (*graph.colors[o.color], 255)
+        if o.polygon is None:
+            for s in o.strokes:
+                w = max(1, round(max(s.widths) / mm))
+                pen.line([px(p) for p in s.points], fill=rgb, width=w)
+            continue
+        layer = Image.new("L", size)
+        brush = ImageDraw.Draw(layer)
+        g = o.polygon
+        brush.polygon([px(p) for p in g.exterior.coords], fill=255)
+        for ring in g.interiors:
+            brush.polygon([px(p) for p in ring.coords], fill=0)
+        im.paste(Image.new("RGBA", size, rgb), (0, 0), layer)
+    return im
+
+
+def _rows(result):
+    """One review row per object. Omitted marks and frames are listed too."""
+    plans = {p["object"]["id"]: p for p in result.document["plans"]}
+    rows = []
+    for o in result.graph.objects:
+        p = plans.get(o.id)
+        sewn = p["object"] if p else {}
+        ratio = p["coverage"].get("top", {}).get("area_ratio") if p else None
+        technique = sewn.get("technique", "none")
+        holes = len(o.polygon.interiors) if o.polygon is not None else 0
+        text = f"{o.label}. {o.intent.reason}".strip().rstrip(".") + "."
+        if o.minimum_design_width_mm:
+            text += f" Full detail needs a width of {o.minimum_design_width_mm:g} mm."
+        rows.append(
+            dict(
+                region=p["region"] if p else "region-" + o.id,
+                object=o.id,
+                kind=o.kind,
+                label=o.label,
+                strategy="left out"
+                if o.review == "excluded"
+                else technique.replace("_", " "),
+                reason=text,
+                status="excluded" if o.review == "excluded" else p["status"],
+                issues=p["issues"] if p else [],
+                features=dict(holes=holes, branches=0),
+                partition=None,
+                coverage=ratio,
+                residual=None
+                if ratio is None
+                else round((1 - ratio) * shape(p["original"]).area, 4),
+                technique=o.intent.technique,
+                alternatives=list(o.intent.alternatives),
+                angle_deg=o.intent.angle_deg,
+                review=o.review,
+                evidence=o.evidence.basis,
+                minimum_design_width_mm=o.minimum_design_width_mm,
+                attempts=sewn.get("attempts", []),
+            )
+        )
+    return rows
+
+
+def process_objects(data, c, s, stage, export, *, why="chosen by user"):
+    from .pipeline import digest, limit, machine, png, validate
+
+    files, times, marks = {}, {}, {}
+    start, prev = perf_counter(), None
+
+    def tick(name, sample=b""):
+        nonlocal prev, start
+        if prev:
+            times[prev] = round((perf_counter() - start) * 1000, 3)
+            marks[prev] = digest(sample)
+        stage(name)
+        start, prev = perf_counter(), name
+
+    tick("validating_source")
+    pre = validate(data, s)
+    files["normalized.png"] = files["processed.png"] = png(pre.image)
+    tick("interpreting_artwork", data)
+    count = 0
+
+    def progress(message):
+        # Every step can be cancelled. The job log keeps only the broad stages.
+        nonlocal count
+        count += 1
+        if message == "comparing with source":
+            tick("comparing_with_source")
+        elif message.startswith("sewing") and prev != "sewing_objects":
+            tick("sewing_objects")
+        elif count % 12 == 0:
+            stage(prev)
+
+    cfg = InterpretConfig(
+        width_mm=c.width_mm,
+        panel=getattr(c, "artwork", None),
+        crop=getattr(c, "crop", None),
+        exclude=tuple(getattr(c, "exclude", ()) or ()),
+    )
+    try:
+        result = convert(
+            data,
+            cfg,
+            name="logo",
+            revisions=getattr(c, "object_revisions", ()),
+            progress=progress,
+        )
+    except GraphError as error:
+        raise Problem("STALE_REGION_SELECTION") from error
+    except ValueError as error:
+        text = str(error)
+        if "separate artworks" in text:
+            raise Problem("CHOOSE_ONE_ARTWORK") from error
+        if any(k in text for k in ("budget", "limit", "more than", "too many")):
+            raise Problem("RESOURCE_LIMIT_EXCEEDED", 413) from error
+        raise Problem("UNSUPPORTED_GEOMETRY") from error
+    graph, doc = result.graph, result.document
+    limit(len(doc["commands"]) <= s.events)
+    tick("validating_geometry", canonical(doc["commands"]))
+    native = canonical(doc)
+    limit(len(native) <= s.artifact_bytes)
+    verify(parse(native))
+    files["design.stai"] = native
+    files["object_graph.json"] = canonical(graph.to_dict())
+    files["source_audit.json"] = canonical(result.audit)
+    files["segmented.png"] = png(_picture(graph, pre.image.size))
+    tick("validating_export", native)
+    status, reason = "NOT_REQUESTED", None
+    if export:
+        status, reason = (
+            machine(doc, c, s, files, planned=True)
+            if result.quality == "SUPPORTED"
+            else ("REJECTED", "EXPORT_NOT_ELIGIBLE")
+        )
+    files["export_validation.json"] = canonical(
+        dict(status=status.lower(), reason=reason)
+    )
+    tick("rendering", files["export_validation.json"])
+    scene = load_scene(stai=native, limit=s.events)
+    steps = json.loads(files.get("quantization.json", b"[]"))
+    previous = [0.0, 0.0]
+    for event, step in zip(scene["events"], steps, strict=True) if steps else ():
+        point = [n / 10 for n in step["position_units"]]
+        if event["op"] == "STITCH":
+            event.update(
+                quantized=[previous, point], invalid=False, error=step["error_mm"]
+            )
+        previous = point
+    scene["export_status"] = status.lower()
+    if reason:
+        scene["warnings"].append(reason)
+    scene["engine_version"] = ENGINE
+    files["simulation_scene.json"] = canonical(scene)
+    limit(len(files["simulation_scene.json"]) <= s.artifact_bytes)
+    files["simulator.html"] = viewer(scene).encode()
+    for name, kind, fabric in (
+        ("technical", "technical", c.fabric),
+        ("realistic", "realistic", c.fabric),
+        ("transparent", "realistic", "transparent"),
+    ):
+        files[name + ".png"] = png(render(scene, kind, size=c.size, fabric=fabric))
+    files["technical.svg"] = render(scene, "technical", size=c.size, svg=True)
+    tick("publishing", files["simulation_scene.json"])
+    profile = Profile(width=c.hoop_width, height=c.hoop_height, records=s.records)
+    files["machine_profile.json"] = canonical(capability(profile))
+    colors = {f"color-{k}": v for k, v in graph.colors.items()}
+    report = dict(
+        diagnostics=dict(
+            preprocessing="Object interpretation: " + graph.metrics["color_reading"],
+            grid="Planned on the 0.1 mm grid",
+            adjustments=sum(bool(x.get("adjusted")) for x in steps),
+            profile="generic-dst-1",
+            algorithm="objects-1 / " + doc["settings"]["search"],
+            trims=cuts(doc),
+            palette=colors,
+        ),
+        interpretation=dict(
+            used="objects",
+            why=why,
+            revision=graph.revision,
+            graph_sha256=graph.sha256,
+            size_mm=[round(graph.width_mm, 2), round(graph.height_mm, 2)],
+            decisions=decisions(graph),
+            audit={k: v for k, v in result.audit.items() if not isinstance(v, list)},
+            moves=result.travel,
+        ),
+        engine=ENGINE,
+        source=digest(data),
+        config_hash=digest(canonical(c.model_dump())),
+        quality=result.quality,
+        machine=status,
+        physical="UNVERIFIED",
+        reason=reason,
+        regions=_rows(result),
+        stitches=scene["stats"]["penetrations"],
+        warnings=[*graph.notes, *result.reasons, *doc["reasons"], *scene["warnings"]],
+        stage_ms=times,
+        stage_hashes=marks,
+        stage_inputs=dict(zip(times, [digest(data), *marks.values()])),
+        limits={k: getattr(s, k) for k in ("stitches", "events", "records")},
+    )
+    files["configuration.json"] = canonical(c.model_dump())
+    files["validation.json"] = canonical(report)
+    files["artifact_manifest.json"] = canonical(
+        {k: dict(size=len(b), sha256=digest(b)) for k, b in files.items()}
+    )
+    limit(
+        sum(map(len, files.values())) <= s.temp_bytes
+        and max(map(len, files.values())) <= s.artifact_bytes
+    )
+    return report, files
+
+
+def process_auto(regions, data, c, s, stage, export):
+    """Keep every result the region path already completes. Try objects otherwise."""
+    problem = first = None
+    try:
+        first = regions()
+        if first[0]["quality"] == "SUPPORTED":
+            return first
+        why = "the region path left this artwork in " + first[0]["quality"].lower()
+    except Problem as error:
+        if error.code not in RECOVERABLE:
+            raise
+        problem, why = error, "the region path refused this artwork: " + error.code
+    try:
+        second = process_objects(data, c, s, stage, export, why=why)
+    except Problem:
+        if first is None:
+            raise problem from None
+        return first
+    if first is None or RANK[second[0]["quality"]] > RANK[first[0]["quality"]]:
+        return second
+    return first

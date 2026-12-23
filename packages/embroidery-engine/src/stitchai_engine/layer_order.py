@@ -25,7 +25,11 @@ def _shape_of(o):
 
 def settle(objects, relations, cfg, metrics, notes):
     """Add color relations and tuck lower objects slightly under upper ones."""
-    solid = [o for o in objects if o.review != "excluded" and o.polygon is not None]
+    solid = [
+        o
+        for o in objects
+        if o.review != "excluded" and o.kind != "mark" and o.polygon is not None
+    ]
     colors = sorted({o.color for o in solid})
     area = {c: unary_union([o.polygon for o in solid if o.color == c]) for c in colors}
     front, votes = {}, {}
@@ -156,7 +160,11 @@ def _color_rank(colors, chosen, solid):
 
 def _leftovers(objects, relations, rank):
     """Traced edges may overlap by a hair. One global thread order settles them."""
-    solid = [o for o in objects if o.review != "excluded" and o.polygon is not None]
+    solid = [
+        o
+        for o in objects
+        if o.review != "excluded" and o.kind != "mark" and o.polygon is not None
+    ]
     shapes = [o.polygon for o in solid]
     known = {frozenset((r.a, r.b)) for r in relations if r.kind == "above"}
     out = []

@@ -18,7 +18,7 @@ from fastapi import HTTPException, Request, Response
 from PIL import Image, ImageFilter, ImageOps
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.concurrency import run_in_threadpool
-from stitchai_api.config import Design, Problem
+from stitchai_api.config import Problem
 from stitchai_api.pipeline import digest, png, validate
 from stitchai_engine.segmentation import (
     SegmentationComplexityError,
@@ -692,7 +692,7 @@ def install(app, s, limits, upload):
             return s.enqueue(
                 project(s, p)["name"],
                 row["art"],
-                Design(width_mm=width),
+                s.approved_settings(width),
                 c,
                 approved_art=True,
             )

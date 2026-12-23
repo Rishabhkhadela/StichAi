@@ -11,7 +11,6 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .geometry_analysis import zhang_suen_skeletonize
 from .imaging import components, distance
 
 
@@ -82,6 +81,62 @@ class StrokeGraph:
     @property
     def length(self):
         return math.fsum(s.length for s in self.strokes)
+
+
+def _tables():
+    """Removal rule of each Zhang-Suen phase for all 256 neighborhoods."""
+    code = np.arange(256)
+    p = [(code >> k & 1).astype(bool) for k in range(8)]
+    count = sum(v.astype(int) for v in p)
+    turns = sum((~a & b).astype(int) for a, b in zip(p, p[1:] + p[:1]))
+    base = (count >= 2) & (count <= 6) & (turns == 1)
+    n, e, south, w = p[0], p[2], p[4], p[6]
+    return (
+        base & ~(n & e & south) & ~(e & south & w),
+        base & ~(n & e & w) & ~(n & south & w),
+    )
+
+
+_REMOVE = _tables()
+
+
+def thin(mask, *, max_iterations=1000):
+    """Zhang-Suen thinning that only revisits pixels whose neighborhood changed.
+
+    The result equals the full-image method in `geometry_analysis`. A pixel keeps its
+    earlier verdict for a phase until a neighbor is removed, so nothing else is read.
+    """
+    mask = np.asarray(mask, dtype=bool)
+    wide = mask.shape[1] + 2
+    field = np.pad(mask, 1).ravel()
+    # Clockwise from north, matching the bit order of the tables.
+    around = np.array([-wide, 1 - wide, 1, 1 + wide, wide, wide - 1, -1, -1 - wide])
+    bits = 1 << np.arange(8)
+    body = np.flatnonzero(field)
+    start = body[~field[body[:, None] + around].all(axis=1)]
+    recent = [None, None]
+    for iteration in range(1, max_iterations + 1):
+        changed = False
+        for phase in (0, 1):
+            if recent[0] is None:
+                active = start[field[start]]
+                if recent[1] is not None:
+                    near = (recent[1][:, None] + around).ravel()
+                    active = np.union1d(active, near[field[near]])
+            else:
+                gone = np.concatenate(recent)
+                near = np.unique((gone[:, None] + around).ravel())
+                active = near[field[near]]
+            code = field[active[:, None] + around] @ bits
+            gone = active[_REMOVE[phase][code]]
+            field[gone] = False
+            changed |= bool(len(gone))
+            recent = [recent[1], gone]
+        if not changed:
+            break
+    else:
+        return field.reshape(-1, wide)[1:-1, 1:-1], max_iterations, False
+    return field.reshape(-1, wide)[1:-1, 1:-1], iteration, True
 
 
 def _links(pixels):
@@ -286,7 +341,7 @@ def build(
         keep = counts >= minimum_pixels
         keep[0] = False
         mask = keep[labels]
-    skeleton, _, converged = zhang_suen_skeletonize(np.pad(mask, 2))
+    skeleton, _, converged = thin(np.pad(mask, 2))
     if not converged:
         raise ValueError("thinning did not converge")
     skeleton = skeleton[2:-2, 2:-2]

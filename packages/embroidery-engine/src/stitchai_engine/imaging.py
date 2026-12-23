@@ -34,9 +34,14 @@ def gaussian(values, sigma):
         total = np.zeros_like(out)
         n = out.shape[axis]
         for i, weight in enumerate(taps):
-            total += weight * np.take(wide, range(i, i + n), axis=axis)
+            total += weight * _along(wide, axis, i, n)
         out = total
     return out
+
+
+def _along(a, axis, start, count):
+    """View of `count` entries along one axis. No copy."""
+    return a[(slice(None),) * axis + (slice(start, start + count),)]
 
 
 def window_max(values, radius):
@@ -45,11 +50,14 @@ def window_max(values, radius):
     for axis in (0, 1):
         pad = [(radius, radius) if k == axis else (0, 0) for k in range(out.ndim)]
         wide = np.pad(out, pad, mode="edge")
-        n = out.shape[axis]
-        best = np.take(wide, range(n), axis=axis)
-        for i in range(1, 2 * radius + 1):
-            best = np.maximum(best, np.take(wide, range(i, i + n), axis=axis))
-        out = best
+        # Doubling. `wide` holds the maximum of `span` entries at every start.
+        size, span = 2 * radius + 1, 1
+        while span < size:
+            step = min(span, size - span)
+            n = wide.shape[axis] - step
+            wide = np.maximum(_along(wide, axis, 0, n), _along(wide, axis, step, n))
+            span += step
+        out = wide
     return out
 
 
@@ -100,8 +108,10 @@ def distance(mask, limit=None):
         run = np.where(inner[y], run + 1, 0)
         column[y] = np.minimum(column[y], run)
     squared = np.minimum(column, cap) ** 2
-    best = squared.copy()
     reach = int(min(cap, max(1.0, float(column.max()))))
+    if reach > 24:
+        return np.sqrt(_envelope(squared, cap))[1:-1, 1:-1]
+    best = squared.copy()
     for d in range(1, reach + 1):
         cost = d * d
         # No farther column can improve on a value already this small.
@@ -110,6 +120,47 @@ def distance(mask, limit=None):
         best[:, d:] = np.minimum(best[:, d:], squared[:, :-d] + cost)
         best[:, :-d] = np.minimum(best[:, :-d], squared[:, d:] + cost)
     return np.sqrt(best[1:-1, 1:-1])
+
+
+def _envelope(squared, cap):
+    """Lower envelope of one parabola per column, for all rows at once.
+
+    Felzenszwalb and Huttenlocher's exact distance transform. The cost no longer
+    grows with the width of the widest solid area.
+    """
+    f = squared.astype(np.float64)
+    h, w = f.shape
+    rows = np.arange(h)
+    seat = np.zeros((h, w), dtype=np.int32)
+    edge = np.full((h, w + 1), np.inf)
+    edge[:, 0] = -np.inf
+    top = np.zeros(h, dtype=np.int64)
+    for q in range(1, w):
+        lift = f[:, q] + q * q
+        last = seat[rows, top]
+        cut = (lift - f[rows, last] - last.astype(np.float64) ** 2) / (2.0 * (q - last))
+        todo = np.flatnonzero(cut <= edge[rows, top])
+        while len(todo):
+            top[todo] -= 1
+            last = seat[todo, top[todo]].astype(np.float64)
+            cut[todo] = (lift[todo] - f[todo, seat[todo, top[todo]]] - last**2) / (
+                2.0 * (q - last)
+            )
+            todo = todo[cut[todo] <= edge[todo, top[todo]]]
+        top += 1
+        seat[rows, top] = q
+        edge[rows, top] = cut
+        edge[rows, top + 1] = np.inf
+    out = np.empty_like(squared)
+    top[:] = 0
+    for q in range(w):
+        todo = np.flatnonzero(edge[rows, top + 1] < q)
+        while len(todo):
+            top[todo] += 1
+            todo = todo[edge[todo, top[todo] + 1] < q]
+        last = seat[rows, top]
+        out[:, q] = (q - last) ** 2 + f[rows, last]
+    return np.minimum(out, float(cap) ** 2)
 
 
 def dilate(mask, radius):
@@ -508,9 +559,19 @@ def separate_inks(
     cloth = np.array(field.substrate_rgb) / 255
 
     def tone(members):
-        chosen = vectors[members]
+        # Read the color inside the thread. A thin line has no inside, and blending
+        # with the cloth makes it pale, so only its darkest samples count.
+        place = np.zeros(solid.shape, dtype=bool)
+        place[solid] = members
+        inside = (window_min(place.astype(np.uint8), 1) > 0)[solid]
+        chosen = field.absorbance[solid][members]
+        if inside.sum() >= 0.5 * members.sum():
+            chosen = vectors[inside]
+            level = 0.4
+        else:
+            level = 0.9
         depth = chosen.max(axis=1)
-        chosen = chosen[depth >= np.quantile(depth, 0.4)]
+        chosen = chosen[depth >= np.quantile(depth, level)]
         value = np.clip(cloth * (1 - np.median(chosen, axis=0)), 0, 1)
         return tuple(int(round(255 * float(v))) for v in value)
 
@@ -549,11 +610,26 @@ def separate_inks(
     )
 
 
+def _purity(rgb):
+    a = 1 - np.asarray(rgb, dtype=np.float32) / 255
+    return float((a.max() - a.min()) / max(float(a.max()), 1e-6))
+
+
 def ink_layers(absorbance, inks, *, softness=5.0):
     """Split density between threads. Returns an array (inks, height, width)."""
     hue, tint = _tint(absorbance)
     plain = any(v.hue is None for v in inks)
-    gray = 1 / (1 + np.exp((tint - NEUTRAL - 0.03) / 0.03)) if plain else 0 * tint
+    limit = np.full(tint.shape, NEUTRAL + 0.03, dtype=np.float32)
+    colored = [v for v in inks if v.hue is not None]
+    if plain and colored:
+        # Black beside a color blends into a dark shade of that color. Half of the
+        # color's own purity marks the middle of the blend, so the edge stays put.
+        off = np.stack(
+            [np.abs((hue - v.hue + 180) % 360 - 180) for v in colored]
+        ).argmin(axis=0)
+        own = [_purity(v.rgb) for v in colored]
+        limit = np.maximum(limit, 0.5 * np.array(own, dtype=np.float32)[off])
+    gray = 1 / (1 + np.exp((tint - limit) / 0.03)) if plain else 0 * tint
     score = []
     for ink in inks:
         if ink.hue is None:
@@ -564,3 +640,126 @@ def ink_layers(absorbance, inks, *, softness=5.0):
     score = np.stack(score)
     score /= score.sum(axis=0, keepdims=True)
     return score * np.asarray(absorbance).max(axis=2)[None]
+
+
+@dataclass(frozen=True)
+class FlatArt:
+    """Artwork drawn with a few exact colors. `coverage[0]` is the bare ground."""
+
+    palette: tuple[tuple[int, int, int], ...]
+    coverage: np.ndarray
+    flat_share: float
+    ground_is_pale: bool
+
+
+def flat_art(image, *, exclude=(), max_colors=12, step=14, minimum=0.45):
+    """Recognize flat color artwork, or return None.
+
+    In a photo of thread, two shades of one hue are light and shadow. In flat artwork
+    they are two chosen colors. The test is whether solid blocks of a few exact colors
+    explain most of the drawing. Edge pixels are then split between the solid colors
+    beside them, so a blended edge never becomes a color of its own.
+    """
+    rgb = np.asarray(image.convert("RGB")).astype(np.int32)
+    h, w = rgb.shape[:2]
+    if min(h, w) < 4:
+        return None
+    ignored = np.zeros((h, w), dtype=bool)
+    for x, y, bw, bh in exclude:
+        ignored[y : y + bh, x : x + bw] = True
+    # A solid pixel belongs to some 2 by 2 block of one color.
+    corner = np.stack([rgb[:-1, :-1], rgb[1:, :-1], rgb[:-1, 1:], rgb[1:, 1:]])
+    block = (corner.max(axis=0) - corner.min(axis=0)).max(axis=2) <= 6
+    solid = np.zeros((h, w), dtype=bool)
+    for dy in (0, 1):
+        for dx in (0, 1):
+            solid[dy : h - 1 + dy, dx : w - 1 + dx] |= block
+    solid &= ~ignored
+    if not solid.any():
+        return None
+    packed = rgb[..., 0] << 16 | rgb[..., 1] << 8 | rgb[..., 2]
+    tones, inverse, counts = np.unique(
+        packed[solid], return_inverse=True, return_counts=True
+    )
+    if len(tones) > 60000:
+        return None
+    values = np.stack([tones >> 16, tones >> 8 & 255, tones & 255], axis=1)
+    centers, sizes = [], []
+    member = np.full(len(tones), -1)
+    for i in np.argsort(-counts, kind="stable"):
+        if centers:
+            gap = np.abs(np.array(centers) - values[i]).max(axis=1)
+            k = int(gap.argmin())
+            if gap[k] <= step:
+                member[i] = k
+                sizes[k] += int(counts[i])
+                continue
+        if len(centers) >= 256:
+            return None
+        member[i] = len(centers)
+        centers.append(values[i])
+        sizes.append(int(counts[i]))
+    border = np.zeros((h, w), dtype=bool)
+    border[0] = border[-1] = border[:, 0] = border[:, -1] = True
+    label = np.full((h, w), -1)
+    label[solid] = member[inverse]
+    rim = label[border & solid]
+    if len(rim) < 0.5 * border.sum():
+        return None
+    ground = int(np.bincount(rim).argmax())
+    if (rim == ground).sum() < 0.5 * border.sum():
+        return None
+    names = [ground] + [
+        k
+        for k in sorted(range(len(centers)), key=lambda k: (-sizes[k], k))
+        if k != ground and sizes[k] >= 8
+    ]
+    ink = (np.abs(rgb - centers[ground]).max(axis=2) > 24) & ~ignored
+    total = int(ink.sum())
+    if not total:
+        return None
+    kept = names[: max_colors + 1]
+    share = float((ink & np.isin(label, kept[1:])).sum()) / total
+    lost = sum(sizes[k] for k in names[max_colors + 1 :])
+    if share < minimum or lost > 0.01 * total:
+        return None
+    colors = np.array([centers[k] for k in kept], dtype=np.float32)
+    slot = np.full(len(centers), -1)
+    slot[kept] = np.arange(len(kept))
+    owner = np.where(label >= 0, slot[label], -1)
+    owner[ignored] = 0
+    n = len(kept)
+    cover = np.zeros((n, h, w), dtype=np.float32)
+    for k in range(n):
+        cover[k][owner == k] = 1
+    near = np.stack([window_max((owner == k).astype(np.uint8), 2) for k in range(n)])
+    ys, xs = np.nonzero(owner < 0)
+    if len(ys):
+        p = rgb[ys, xs].astype(np.float32)
+        beside = near[:, ys, xs].astype(bool)
+        # A small soft mark has no solid pixel of its own. With fewer than two solid
+        # colors around it, every color stays possible, so the mark is not lost.
+        beside[:, beside.sum(axis=0) < 2] = True
+        best = np.full(len(ys), np.inf, dtype=np.float32)
+        first = np.zeros(len(ys), dtype=np.int64)
+        second = np.zeros(len(ys), dtype=np.int64)
+        mix = np.zeros(len(ys), dtype=np.float32)
+        for a in range(n):
+            for b in range(a + 1, n):
+                line = colors[b] - colors[a]
+                t = np.clip((p - colors[a]) @ line / float(line @ line), 0, 1)
+                off = np.linalg.norm(p - colors[a] - t[:, None] * line, axis=1)
+                off = np.where(beside[a] & beside[b], off, np.inf)
+                better = off < best - 1e-4
+                best = np.where(better, off, best)
+                first = np.where(better, a, first)
+                second = np.where(better, b, second)
+                mix = np.where(better, t, mix)
+        cover[first, ys, xs] += 1 - mix
+        cover[second, ys, xs] += mix
+    return FlatArt(
+        tuple(tuple(int(v) for v in c) for c in colors),
+        cover,
+        round(share, 4),
+        bool(colors[0].min() >= 200),
+    )

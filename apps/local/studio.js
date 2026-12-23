@@ -120,10 +120,15 @@ el("play").onclick = () => {
 function showConfig(j) {
   const cfg = JSON.parse(j.config);
   for (const f of form.elements) if (f.name) f.value = cfg[f.name] ?? f.defaultValue ?? "";
+  // Versions from before this choice existed used color regions.
+  form.elements.namedItem("interpretation").value =
+    cfg.interpretation ?? "regions";
+  form.elements.namedItem("artwork").value =
+    cfg.artwork == null ? "" : cfg.artwork + 1;
   el("name").value = j.name;
   el("name").readOnly = true;
   el("upload").value = "";
-  el("submit").textContent = cfg.overrides
+  el("submit").textContent = cfg.overrides || cfg.object_revisions
     ? "Reconvert with global settings only"
     : "Convert new version";
 }
@@ -141,12 +146,12 @@ function lock(value) {
     el(id).inert = value || (id === "form" && dirty);
 }
 async function saveEdit(payload) {
-  if (busy || !dirty) return;
+  if (busy || (!dirty && !payload.edits)) return;
   lock(true);
   const key = current.id;
   try {
     const row = await (
-      await api("/" + key + "/edit", {
+      await api("/" + key + (payload.edits ? "/objects" : "/edit"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -347,6 +352,28 @@ async function openJob(j, select = true, internal = false) {
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 3000);
       });
+  if (r.interpretation) {
+    const a = r.interpretation.audit,
+      share = (v) => (100 * (v ?? 0)).toFixed(1) + "%";
+    add(
+      "details",
+      "p",
+      "Read as objects and layers · " +
+        r.interpretation.size_mm.join(" × ") +
+        " mm. Compared with the source: " +
+        share(a.missing_share) +
+        " missing, " +
+        share(a.extra_share) +
+        " outside the drawing, " +
+        share(a.wrong_color_share) +
+        " in another color, " +
+        a.openings_kept +
+        " of " +
+        a.openings +
+        " open spaces kept.",
+    );
+    for (const w of r.warnings) add("details", "p", w);
+  }
   const d = r.diagnostics;
   add(
     "details",
@@ -518,9 +545,10 @@ form.onsubmit = async (e) => {
   if (busy || dirty) return;
   if (
     current &&
-    JSON.parse(current.config).overrides &&
+    (JSON.parse(current.config).overrides ||
+      JSON.parse(current.config).object_revisions) &&
     !confirm(
-      "This creates a global version without region overrides. Your saved region edits remain in history. Continue?",
+      "This creates a global version without your region or object edits. They remain in history. Continue?",
     )
   )
     return;
@@ -541,6 +569,10 @@ form.onsubmit = async (e) => {
             : f.type === "number" || f.name === "size"
               ? Number(f.value)
               : f.value;
+    // The page counts artworks from 1. An empty field means there is only one.
+    if (el("form").elements.namedItem("artwork").value === "")
+      delete config.artwork;
+    else config.artwork -= 1;
     const meta = JSON.stringify({
       name: el("name").value,
       config,

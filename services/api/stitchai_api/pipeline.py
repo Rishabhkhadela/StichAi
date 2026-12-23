@@ -135,6 +135,27 @@ def machine(doc, c, s, files, *, planned=False):
 
 def process(data, c, s, stage=lambda *args: None, *, export=True, recovery=False):
     limit(c.size <= s.preview)
+    # Only the local Studio settings carry this field. Every other caller, saved
+    # version and benchmark keeps the region path unchanged.
+    mode = getattr(c, "interpretation", "regions")
+    if mode != "regions":
+        from .objects import process_auto, process_objects
+
+        with verification_scope():
+            if mode == "objects":
+                return process_objects(data, c, s, stage, export)
+            return process_auto(
+                lambda: _regions(data, c, s, stage, export, recovery),
+                data,
+                c,
+                s,
+                stage,
+                export,
+            )
+    return _regions(data, c, s, stage, export, recovery)
+
+
+def _regions(data, c, s, stage, export, recovery):
     try:
         with verification_scope():
             return _process(data, c, s, stage, export, recovery)

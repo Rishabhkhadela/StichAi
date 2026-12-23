@@ -15,7 +15,16 @@ from shapely.geometry import mapping, shape
 
 FORMAT = "STAI-OBJECTS"
 VERSION = "1.0.0"
-KINDS = ("line_drawing", "column", "fill", "ring", "rosette", "lattice", "frame")
+KINDS = (
+    "line_drawing",
+    "column",
+    "fill",
+    "ring",
+    "rosette",
+    "lattice",
+    "frame",
+    "mark",
+)
 TECHNIQUES = (
     "double_running",
     "running",
@@ -411,6 +420,18 @@ def apply_edits(graph, edits):
                 r for r in relations if r.kind != "above" or {r.a, r.b} != pair
             ]
             relations.append(Relation("above", edit["a"], edit["b"], "user"))
+        elif op == "accept_omissions":
+            # Marks too small to sew stay listed. Leaving them out is a user decision.
+            need(edit)
+            marks = [
+                o
+                for o in objects.values()
+                if o.kind == "mark" and o.review != "excluded"
+            ]
+            if not marks:
+                raise GraphError("no unsewable marks are waiting for a decision")
+            for o in marks:
+                objects[o.id] = replace(o, review="excluded")
         elif op == "confirm_order":
             need(edit)
             relations = [
