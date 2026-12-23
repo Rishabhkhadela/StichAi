@@ -119,7 +119,7 @@ el("play").onclick = () => {
 };
 function showConfig(j) {
   const cfg = JSON.parse(j.config);
-  for (const f of form.elements) if (f.name) f.value = cfg[f.name];
+  for (const f of form.elements) if (f.name) f.value = cfg[f.name] ?? f.defaultValue ?? "";
   el("name").value = j.name;
   el("name").readOnly = true;
   el("upload").value = "";
@@ -305,7 +305,7 @@ async function openJob(j, select = true, internal = false) {
       r.stitches +
       " stitches · " +
       result.seconds.toFixed(2) +
-      " s" +
+      " s · Digital check only. Verify hoop, threads and sew-out." +
       (r.reason ? " · " + r.reason : ""),
   );
   el("placeholder").hidden = true;

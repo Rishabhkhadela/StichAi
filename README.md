@@ -1,5 +1,9 @@
 # StitchAI
 
+## 13.2.2 release qualification · launch blocked
+
+[Release measurements and limitations](docs/RELEASE_1322.md) · [Windows verification](docs/WINDOWS_VERIFY_1322.md) · [Private beta checks](docs/PRIVATE_STAGING_GUIDE.md) · [Frozen evaluation protocol](docs/RELEASE_PROTOCOL.md). The existing sketch and approval workflow remains in place. Studio keeps strict DST compatibility checks. Controller experiments require separate supervision.
+
 ## Phase 12.9 · Creative workspace
 
 Start with an idea, save a brief, compare sketches, refine one and explicitly approve it before digitizing. Direct import remains available. Use the [Windows setup and interruption guide](docs/WINDOWS_TROUBLESHOOTING.md) in a new folder. Native Windows acceptance is blocked. Real generation requires a separately installed provider. The local dashboard and existing embroidery editor share the same strict engine. Hosted creative projects remain planned.

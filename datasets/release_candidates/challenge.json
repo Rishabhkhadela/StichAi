@@ -1,0 +1,205 @@
+[
+  {
+    "id": "crest",
+    "category": "logo",
+    "file": "datasets/release_candidates/crest.png",
+    "sha256": "4e0e0db0fd2ed715f04f767a4ac2ce86d9348598a6ccc862b29914d1f5e3d1bf",
+    "config": {
+      "schema_version": 1,
+      "width_mm": 48.0,
+      "max_colors": 2,
+      "merge_delta": 0,
+      "bounds": "artwork",
+      "strategy": "auto",
+      "running_max_mm": 0.9,
+      "satin_max_mm": 6,
+      "running_length": 2.5,
+      "satin_spacing": 0.4,
+      "tatami_angle": 0,
+      "underlays": [
+        "NONE"
+      ],
+      "compensation_mm": 0,
+      "optimized": true,
+      "machine": "strict-dst",
+      "hoop_width": 100,
+      "hoop_height": 100,
+      "size": 384,
+      "fabric": "linen"
+    }
+  },
+  {
+    "id": "loom",
+    "category": "lettering",
+    "file": "datasets/release_candidates/loom.png",
+    "sha256": "1b57dc79d82f3df8b003907a55648c4df95ee3aa493d3470335dd662af914b81",
+    "config": {
+      "schema_version": 1,
+      "width_mm": 70.0,
+      "max_colors": 1,
+      "merge_delta": 0,
+      "bounds": "artwork",
+      "strategy": "auto",
+      "running_max_mm": 0.9,
+      "satin_max_mm": 6,
+      "running_length": 2.5,
+      "satin_spacing": 0.4,
+      "tatami_angle": 0,
+      "underlays": [
+        "NONE"
+      ],
+      "compensation_mm": 0,
+      "optimized": true,
+      "machine": "strict-dst",
+      "hoop_width": 100,
+      "hoop_height": 100,
+      "size": 384,
+      "fabric": "linen"
+    }
+  },
+  {
+    "id": "rk",
+    "category": "monogram",
+    "file": "datasets/release_candidates/rk.png",
+    "sha256": "277b84bb1d4364e78d2f4bd4dd526486990400922732e37a5cb0e622e58341f7",
+    "config": {
+      "schema_version": 1,
+      "width_mm": 40.0,
+      "max_colors": 1,
+      "merge_delta": 0,
+      "bounds": "artwork",
+      "strategy": "auto",
+      "running_max_mm": 0.9,
+      "satin_max_mm": 6,
+      "running_length": 2.5,
+      "satin_spacing": 0.4,
+      "tatami_angle": 0,
+      "underlays": [
+        "NONE"
+      ],
+      "compensation_mm": 0,
+      "optimized": true,
+      "machine": "strict-dst",
+      "hoop_width": 100,
+      "hoop_height": 100,
+      "size": 384,
+      "fabric": "linen"
+    }
+  },
+  {
+    "id": "hibiscus",
+    "category": "floral",
+    "file": "datasets/release_candidates/hibiscus.png",
+    "sha256": "04d80685c920694cd1b00a0664869dc245f61d82814484eb00b51b2bafd20417",
+    "config": {
+      "schema_version": 1,
+      "width_mm": 55.0,
+      "max_colors": 8,
+      "merge_delta": 0,
+      "bounds": "artwork",
+      "strategy": "auto",
+      "running_max_mm": 0.9,
+      "satin_max_mm": 6,
+      "running_length": 2.5,
+      "satin_spacing": 0.4,
+      "tatami_angle": 0,
+      "underlays": [
+        "NONE"
+      ],
+      "compensation_mm": 0,
+      "optimized": true,
+      "machine": "strict-dst",
+      "hoop_width": 100,
+      "hoop_height": 100,
+      "size": 384,
+      "fabric": "linen"
+    }
+  },
+  {
+    "id": "border",
+    "category": "decorative border",
+    "file": "datasets/release_candidates/border.png",
+    "sha256": "c9c9294c12e8ed07fba1a0c30802d6d48b3871e4a78f4c69de51e5b93f01d277",
+    "config": {
+      "schema_version": 1,
+      "width_mm": 82.0,
+      "max_colors": 2,
+      "merge_delta": 0,
+      "bounds": "artwork",
+      "strategy": "auto",
+      "running_max_mm": 0.9,
+      "satin_max_mm": 6,
+      "running_length": 2.5,
+      "satin_spacing": 0.4,
+      "tatami_angle": 0,
+      "underlays": [
+        "NONE"
+      ],
+      "compensation_mm": 0,
+      "optimized": true,
+      "machine": "strict-dst",
+      "hoop_width": 100,
+      "hoop_height": 100,
+      "size": 384,
+      "fabric": "linen"
+    }
+  },
+  {
+    "id": "fishpatch",
+    "category": "multicolor",
+    "file": "datasets/release_candidates/fishpatch.png",
+    "sha256": "398c9e4288557490b6fe7d237a9f0f944f1a250e37b3e66c9324b9da59cd67cd",
+    "config": {
+      "schema_version": 1,
+      "width_mm": 60.0,
+      "max_colors": 8,
+      "merge_delta": 0,
+      "bounds": "artwork",
+      "strategy": "auto",
+      "running_max_mm": 0.9,
+      "satin_max_mm": 6,
+      "running_length": 2.5,
+      "satin_spacing": 0.4,
+      "tatami_angle": 0,
+      "underlays": [
+        "NONE"
+      ],
+      "compensation_mm": 0,
+      "optimized": true,
+      "machine": "strict-dst",
+      "hoop_width": 100,
+      "hoop_height": 100,
+      "size": 384,
+      "fabric": "linen"
+    }
+  },
+  {
+    "id": "diya",
+    "category": "traditional motif",
+    "file": "datasets/release_candidates/diya.png",
+    "sha256": "03d6373807ac5fc355809553553a07762b157ab3c8f0f7e36702feef74aacfc7",
+    "config": {
+      "schema_version": 1,
+      "width_mm": 65.0,
+      "max_colors": 8,
+      "merge_delta": 0,
+      "bounds": "artwork",
+      "strategy": "auto",
+      "running_max_mm": 0.9,
+      "satin_max_mm": 6,
+      "running_length": 2.5,
+      "satin_spacing": 0.4,
+      "tatami_angle": 0,
+      "underlays": [
+        "NONE"
+      ],
+      "compensation_mm": 0,
+      "optimized": true,
+      "machine": "strict-dst",
+      "hoop_width": 100,
+      "hoop_height": 100,
+      "size": 384,
+      "fabric": "linen"
+    }
+  }
+]

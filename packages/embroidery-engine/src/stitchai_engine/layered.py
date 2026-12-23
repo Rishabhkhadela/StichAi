@@ -151,6 +151,32 @@ def walk(lines, cfg, region, color, name):
     return r.paths
 
 
+def inset_walk(permitted, cfg, region, color):
+    """Bounded inner guide for stair-stepped exteriors. Never alter the top."""
+    guides = []
+    if cfg.holes or get_num_coordinates(permitted) > 4000:
+        raise ValueError("inner guide requires bounded exterior walk")
+    for part in components(permitted):
+        for offset in (0.18, 0.28, 0.36):
+            inset = part.buffer(-offset)
+            if inset.is_empty or inset.geom_type != "Polygon":
+                continue
+            trial = inset.simplify(offset, preserve_topology=True)
+            if (trial.geom_type != "Polygon" or not trial.is_valid
+                    or len(part.interiors) != len(trial.interiors)
+                    or not part.covers(trial.exterior)
+                    or part.exterior.hausdorff_distance(trial.exterior) > 0.6):
+                continue
+            if any(math.dist(a, b) < cfg.minimum for a, b in zip(
+                    trial.exterior.coords, list(trial.exterior.coords)[1:])):
+                continue
+            guides.append(trial.exterior)
+            break
+        else:
+            raise ValueError("no contained inner foundation guide")
+    return walk(guides, cfg, region, color, "EDGE_WALK")
+
+
 def sweep(poly, left, right, angle):
     """Minkowski sum of exterior with a segment, minus fixed protected holes."""
     dx, dy = math.cos(math.radians(angle)), math.sin(math.radians(angle))
@@ -205,6 +231,7 @@ def plan(
     grid_rows=False,
     station_phase=None,
     branch_axis=None,
+    retained_grid_paths=None,
 ):
     from .layered_validation import validate
 
@@ -242,12 +269,22 @@ def plan(
             raise ValueError("neighbor vertex limit")
         if max(cfg.left, cfg.right) > cfg.max_compensation:
             raise ValueError("compensation exceeds maximum")
+        # Offline underlay trials may reproduce an existing grid exactly.
+        # Changing even one penetration invalidates this opt-in path.
+        retained = retained_grid_paths is not None
+        if retained and (
+            strategy != "tatami" or not retained_grid_paths
+            or strategies not in (["EDGE_WALK"], ["TATAMI"])
+            or cfg.left or cfg.right or fragmented or junction
+            or neighbors is None or cfg.profile == "neutral"
+        ):
+            raise ValueError("retained grid requires an uncompensated foundation study")
         if station_phase is not None and (
             strategy != "tatami"
             or grid_rows
             or cfg.left
             or cfg.right
-            or strategies != ["NONE"]
+            or (strategies != ["NONE"] and not retained)
             or fragmented
         ):
             raise ValueError("station grid requires a plain fill")
@@ -314,7 +351,7 @@ def plan(
             coverage["original"] = asdict(satin.coverage_assessments[0])
         elif strategy=="tatami" and grid_rows in ("variable","neck"):
             from .variable_rows import grid_fill
-            if strategies!=["NONE"] or cfg.left or cfg.right or fragmented or junction:
+            if (strategies!=["NONE"] and not retained) or cfg.left or cfg.right or fragmented or junction:
                 raise ValueError("unmodified automatic top only")
             original_paths,footprint,coverage["original"]=grid_fill(source,tg,region,color,grid_rows)
         elif strategy == "tatami":
@@ -383,6 +420,13 @@ def plan(
             from .decomposition import split_junction
 
             top_paths = split_junction(original_paths, region, color)
+        if retained:
+            actual = [
+                [(pt.x_mm, pt.y_mm) for pt in path.needle_positions]
+                for path in top_paths
+            ]
+            if actual != retained_grid_paths:
+                raise ValueError("recovered top paths changed")
         coverage["top"] = coverage.get("original")
         if cfg.left or cfg.right:
             if strategy == "running":
@@ -509,7 +553,13 @@ def plan(
                     for p in components(permitted)
                     for r in (p.exterior, *(p.interiors if cfg.holes else ()))
                 ]
-                paths = walk(rings, cfg, region, color, kind)
+                try:
+                    paths = walk(rings, cfg, region, color, kind)
+                except ValueError:
+                    if not retained:
+                        raise
+                    paths = inset_walk(permitted, cfg, region, color)
+                    selection = "retained grid with inset guide"
             elif kind == "TATAMI":
                 u = generate_tatami(
                     permitted,

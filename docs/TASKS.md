@@ -184,3 +184,8 @@ Digital gates passed for bounded routing, immutable local region editing, the st
 - [ ] Confirm Windows behavior on the affected computer, import and sew on target controllers, and investigate any missing or duplicate cuts.
 - [ ] Recheck both original approved botanical revisions and keep their approval evidence.
 - [ ] Resolve vine and buta without removing details. Strict 12 and 15 targets remain unmet.
+
+## Phase 13.2.2 release qualification
+
+- Complete in the isolated Linux copy — repeat development decoding, recovery-preserving underlay experiments, separately measured compensation and bounded transfer trials, size diagnostics, operator records, licensed supplementary challenge, local hosted workflow exercise and configuration preflight.
+- Blocked — owner botanical inputs, Windows worker verification, authorization and execution of the independent cohort, physical sew-outs, controller evidence and real private-host qualification. Hold launch and profile promotion. See RELEASE_1322.md.

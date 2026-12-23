@@ -49,3 +49,7 @@ Liberation Sans Bold rendered twelve isolated evaluation glyphs. The source pack
 ## Optional Phase 13.1 generation lab
 
 See MODEL_LICENSES.md for the separate PyTorch and Hugging Face environment. No weights or GPU packages are part of ordinary Studio setup. Lab dependencies must be installed separately after license review.
+
+## Supplemental release artwork
+
+See [artwork provenance and CC BY 4.0 attribution](../datasets/release_candidates/RIGHTS.md) for four Twemoji-derived examples. Inkscape was used offline for rasterization. No runtime dependency was added.

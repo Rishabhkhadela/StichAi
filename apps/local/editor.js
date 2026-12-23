@@ -14,10 +14,10 @@ export function guidance(report) {
   if (why.includes("hoop") || why.includes("margin"))
     return "Reduce the design size or check the selected hoop dimensions.";
   if (report.quality !== "SUPPORTED")
-    return "Inspect the red regions. Check minimum width and protected holes. Try a different stitch type or a larger size.";
+    return "Inspect the red regions and protected holes. For a detached detail smaller than a 0.5 mm stitch, try a larger overall width in a new version. Recheck hoop clearance. Get approval before revising artwork.";
   if (why.includes("grid") || why.includes("quantiz"))
     return "Machine rounding failed. Inspect narrow turns and hole boundaries. Try changing the size or fill angle.";
-  if (report.diagnostics.trims.length)
+  if (report.diagnostics?.trims?.length || why.includes("logical trim"))
     return "A required cut cannot be encoded by strict DST. A jump cannot guarantee a cut. Inspect disconnected shapes and color order.";
   return "Review the validation details below before revising this design.";
 }

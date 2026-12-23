@@ -195,13 +195,18 @@
             </select></label
           >
           <label
-            >Fabric preview<select name="fabric">
+            >Preview texture only<select name="fabric">
               <option>linen</option>
               <option>denim</option>
               <option>plain</option>
               <option>dark</option>
             </select></label
           >
+          <label
+            >Pull compensation per side · mm<input type="number"
+              name="compensation_mm" value="0" min="0" max="1" step="0.025" required
+          /></label>
+          <small>Experimental setting for fill or satin. Check adjacent colors and holes. Test on scrap before production.</small>
           <label
             >Foundation<select name="underlays">
               <option>NONE</option>

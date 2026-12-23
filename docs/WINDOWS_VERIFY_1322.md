@@ -10,13 +10,15 @@ Use a new extracted folder. Keep the existing Studio installation, data and work
 py -3.12 -I scripts/verify_install.py --port 8878
 ```
 
+After a successful automated run, open the extracted copy with the existing local setup and start scripts. Check the visible artwork, approval, conversion, preview and download in the browser. The fabric menu changes the preview only. Pull compensation is a separate experimental control and defaults to zero. Keep the baseline controls unchanged for the first comparison.
+
 ## If WORKER INTERRUPTED recurs
 
 Keep the failed installation intact. Share only the two diagnostic JSON files after reviewing them for paths or identifiers. Never send session.json, database files, credentials or unrelated artwork. If setup failed before the smoke test there may only be verification.json. Compare the installed commit and Python version. Missing worker start events suggest a process launch problem. A started worker that exits before ready suggests an import or conversion failure. Look for its last stage, exception category and exit code. A ready event without publication requires checking exit status, cancellation, staged hash verification and Windows file-access errors. These are diagnostic leads. No specific cause has been confirmed on the owner's PC.
 
 ## Existing source and private input
 
-Use the included complete source if the local checkout is older than the recovery commit. The incremental patch requires the exact 718a3b4 source. Keep the original checkout unchanged and use a separate copy if applying it. No Git command is needed for the smoke test.
+Use the included complete source if the local checkout is older than the recovery commit. The incremental patch requires the exact e35cdcf source for this release qualification update. Keep the original checkout unchanged and use a separate copy if applying it. No Git command is needed for the smoke test.
 
 If the approved PNGs are available locally, run the following from the extracted directory after the clean test. Replace the example diagnostic directory with the actual one shown by the verifier. The collector checks both recorded hashes. The comparison runs locally at 90 mm and writes per-region diagnostics without issuing approvals. Keep the existing approval records intact.
 

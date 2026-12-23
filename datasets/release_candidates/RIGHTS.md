@@ -1,0 +1,5 @@
+# Supplementary artwork and credits
+
+Crest (outdoor patch), LOOM (workwear label) and RK (pocket monogram) are original path drawings prepared for this study, with no third-party font files. No endorsement or trademark clearance for selling products under these names is implied.
+
+Hibiscus U+1F33A, Fish U+1F41F, Diya lamp U+1FA94 and the repeating small diamond border U+1F538 / U+1F539 use Twemoji graphics by Twitter, Inc. and other contributors, maintained by the Twemoji contributors. Graphics licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [Upstream source and attribution](https://github.com/jdecked/twemoji). SVGs from [@twemoji/svg 15.0.0](https://www.npmjs.com/package/@twemoji/svg/v/15.0.0), optimized distribution by Samuel Kopp. No package runtime code used. The border combines six translated alternating copies. All graphics are rasterized to 512 px width with transparent backgrounds via Inkscape. Retain this credit with any derived materials, including previews. No embroidery ground truth or endorsement is implied.
