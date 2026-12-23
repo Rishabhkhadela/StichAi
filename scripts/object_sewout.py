@@ -17,7 +17,12 @@ from pathlib import Path
 from benchmark_phase9 import external
 from object_benchmark import maps, outside, sha
 from sew_sheets import HEAD, TAIL, mm, preview, table
-from stitchai_engine.controller import PROFILES, compile_controller, interpret
+from stitchai_engine.controller import (
+    AT_LEAST,
+    PROFILES,
+    compile_controller,
+    interpret,
+)
 from stitchai_engine.dst_reader import decode
 from stitchai_engine.grid_planning import compile_planned
 from stitchai_engine.interpret import InterpretConfig
@@ -28,22 +33,48 @@ from stitchai_engine.stai import canonical
 LISTS = (
     Path("datasets/dst1321/development.json"),
     Path("datasets/release_candidates/challenge.json"),
+    Path("datasets/ornaments/manifest.json"),
 )
-# Design, fabric preparation, and what the sample answers.
+# In the order they should be sewn. A later group only makes sense after the earlier
+# ones are clean. Group, design, fabric preparation, and what the sample answers.
 SAMPLES = (
+    ("1 single color, no cuts", "counter", None, "Does the opening stay open?"),
+    ("1 single color, no cuts", "leaf", None, "Is a plain fill flat and closed?"),
+    ("2 lettering", "capital", None, "Do satin letters keep their width and corners?"),
+    ("2 lettering", "monogram", None, "Do two letters stay readable after one cut?"),
+    ("3 geometric", "bracket", None, "Do square satin ends and corners close cleanly?"),
     (
-        "counter",
+        "3 geometric",
+        "geometric-sampler",
         None,
-        "Does the opening stay open? No cuts, so the strict file is used.",
+        "Do rings, grid lines and triangles meet without gaps?",
     ),
-    ("bracket", None, "Do square satin ends and corners close cleanly?"),
-    ("monogram", None, "Fabric comparison, plain. Measure gaps and width."),
-    ("monogram", "cotton", "Fabric comparison, cotton amounts, sewn on cotton."),
-    ("monogram", "knit", "Fabric comparison, knit amounts, sewn on knit."),
-    ("vine", None, "Do narrow curved stems keep even width?"),
-    ("fishpatch", None, "Do black outlines meet the fills without gaps?"),
-    ("hibiscus", None, "Do four neighboring shades register?"),
+    ("4 floral, several threads", "blossom", None, "Do small petals keep their edge?"),
+    (
+        "4 floral, several threads",
+        "hibiscus",
+        None,
+        "Do four neighboring shades register?",
+    ),
+    (
+        "4 floral, several threads",
+        "fishpatch",
+        None,
+        "Do black outlines meet the fills without gaps?",
+    ),
+    ("5 linework", "vine", None, "Do narrow curved stems keep even width?"),
+    ("5 linework", "mirrored-moth", None, "Do fine double lines stay open and even?"),
+    ("6 fabric comparison", "monogram", "cotton", "Sew this and the plain file."),
+    ("6 fabric comparison", "monogram", "knit", "Sew this and the plain file."),
+    ("6 fabric comparison", "monogram", "denim", "Sew this and the plain file."),
 )
+# Credit that must stay with everything made from these pictures. See RIGHTS.md.
+TWEMOJI = (
+    "Twemoji graphic by Twitter, Inc. and other contributors, licensed under CC BY 4.0"
+    " (https://creativecommons.org/licenses/by/4.0/), from"
+    " https://github.com/jdecked/twemoji. Changed: converted to stitches."
+)
+CREDITS = {"hibiscus": TWEMOJI, "fishpatch": TWEMOJI}
 CHECKS = (
     "Every cut happened where listed. No extra cuts, stops or moves",
     "Measured width and height in mm against the design",
@@ -54,11 +85,41 @@ CHECKS = (
 )
 
 
-def record(title, question, data, chart, count, settings, size):
+def underlay(doc):
+    """What lies below the visible stitches, in words, by stitch type."""
+    out = {}
+    for p in doc["plans"]:
+        report = p["object"].get("report", {})
+        kind = {"tatami": "fill", "running": "line"}.get(p["strategy"], p["strategy"])
+        below = report.get("fabric_foundation") or (
+            "center run" if p["strategy"] == "satin" else "none"
+        )
+        out.setdefault(kind, set()).add(below)
+    return "; ".join(f"{k}: {', '.join(sorted(v))}" for k, v in sorted(out.items()))
+
+
+def widening(graph):
+    fabric = graph.metrics.get("fabric")
+    if not fabric:
+        return "none"
+    return (
+        f"{fabric['allowance_mm']:g} mm per side for {fabric['name']}, not calibrated"
+    )
+
+
+def entry(rows, pts, start):
+    """Where the needle comes down again after a cut."""
+    for i in range(start, len(rows)):
+        if rows[i][0] == "STITCH":
+            return pts[i]
+    return pts[-1]
+
+
+def record(title, question, data, chart, count, settings, size, facts, at_least):
     actual = decode(data)
     rows, pts = actual["rows"], actual["points"]
     cuts, changes = (
-        interpret(rows, count)[:2]
+        interpret(rows, count, at_least=at_least)[:2]
         if count
         else ([], [i for i, r in enumerate(rows) if r[0] == "COLOR_CHANGE"])
     )
@@ -68,6 +129,7 @@ def record(title, question, data, chart, count, settings, size):
 <code>{sha(data)}</code><p><b>{question}</b></p>
 <p>Qualified operator only. Use scrap. Confirm the file hash, trace the hoop and check
 all import events before sewing. Stop for any discrepancy. {settings}</p>"""
+    html += table(["Fact", "Planned"], list(facts.items()))
     html += table(
         ["Setup", "Observed", "Setup", "Observed"],
         [
@@ -83,7 +145,7 @@ all import events before sewing. Stop for any discrepancy. {settings}</p>"""
         [(i + 1, c["hex"], c["stitches"], None) for i, c in enumerate(chart)],
     )
     events = [
-        (f"Cut at {i}", mm(pts[i]), mm(pts[i + count]), None)
+        (f"Cut at {i}", mm(pts[i]), mm(entry(rows, pts, i)), None)
         if i in cuts
         else (f"Color change at {i}", mm(pts[i]), "", None)
         for i in sorted(cuts + changes)
@@ -125,12 +187,13 @@ def main(out):
         rows = rows["cases"] if isinstance(rows, dict) else rows
         cases.update({c["id"]: c for c in rows})
     pages, index = [], []
-    for key, fabric, question in SAMPLES:
+    for group, key, fabric, question in SAMPLES:
         case = cases[key]
         raw = Path(case["file"]).read_bytes()
         if sha(raw) != case["sha256"]:
             raise ValueError("the artwork file has changed")
-        cfg = InterpretConfig(width_mm=case["config"]["width_mm"])
+        config = case.get("config", {})
+        cfg = InterpretConfig(width_mm=case.get("width_mm") or config["width_mm"])
         done = convert(raw, cfg, name=key)
         if fabric:
             step = dict(
@@ -141,16 +204,32 @@ def main(out):
             raise ValueError(f"{key} is not ready: {done.reasons}")
         doc, name = done.document, key + (f"-{fabric}" if fabric else "")
         size = done.graph.width_mm, done.graph.height_mm
-        config = case["config"]
-        limits = Profile(
-            width=config.get("hoop_width", 100), height=config.get("hoop_height", 100)
+        hoop = case.get("hoop_mm") or (
+            config.get("hoop_width", 100),
+            config.get("hoop_height", 100),
         )
-        targets = {}
+        limits = Profile(width=hoop[0], height=hoop[1])
+        facts = {
+            "Size": f"{size[0]:.1f} × {size[1]:.1f} mm",
+            "Smallest sewing field": f"{hoop[0]:g} × {hoop[1]:g} mm",
+            "Underlay": underlay(doc),
+            "Widening": widening(done.graph),
+            "Artwork": CREDITS.get(key) or case.get("license") or "Project drawing",
+        }
+        targets, blocked = {}, {}
         try:
             targets["strict"] = compile_planned(doc, limits)[0]
         except ValueError:
             for profile in PROFILES:
-                targets[profile] = compile_controller(doc, profile, limits)[0]
+                if profile == "brother-pr1050x-j8" and "brother-pr1050x-j5" in targets:
+                    # The usual count works. A second Brother file only invites mistakes.
+                    continue
+                try:
+                    targets[profile] = compile_controller(doc, profile, limits)[0]
+                except ValueError as error:
+                    blocked[profile] = str(error)
+        if not targets:
+            raise ValueError(f"{name} has no machine file: {blocked}")
         for profile, data in targets.items():
             actual = decode(data)
             _, off = outside(doc, actual)
@@ -180,7 +259,15 @@ def main(out):
             ]
             (folder / "events.json").write_text(json.dumps(events), newline="\n")
             page = record(
-                f"{name} · {profile}", question, data, chart, count, settings, size
+                f"{group} · {name} · {profile}",
+                question,
+                data,
+                chart,
+                count,
+                settings,
+                size,
+                facts,
+                profile in AT_LEAST,
             )
             (folder / "operator_record.html").write_text(
                 HEAD + page + TAIL, encoding="utf-8", newline="\n"
@@ -190,8 +277,21 @@ def main(out):
                 json.dumps(sums, indent=1), newline="\n"
             )
             pages.append(page)
+            count_of = [r[0] for r in actual["rows"]].count
+            cuts = sum(c["op"] == "TRIM" for c in doc["commands"])
             index.append(
-                dict(sample=name, target=profile, question=question, sha256=sha(data))
+                dict(
+                    group=group,
+                    sample=name,
+                    target=profile,
+                    question=question,
+                    **{k.lower().replace(" ", "_"): v for k, v in facts.items()},
+                    stitches=count_of("STITCH"),
+                    threads=len(chart),
+                    expected_cuts=cuts,
+                    blocked=blocked,
+                    sha256=sha(data),
+                )
             )
             print(name, profile, len(data), "bytes")
     (out / "operator_records.html").write_text(
@@ -201,12 +301,18 @@ def main(out):
     (out / "README.md").write_text(
         "# Supervised sew-out samples\n\n"
         "Nothing here has been sewn. No file is approved for production.\n\n"
-        "1. Choose the folder for your machine. `strict` files contain no cuts.\n"
-        "2. Check the file against `checksums.json` and trace the hoop.\n"
-        "3. Load the threads in the order of `thread_chart.csv`.\n"
-        "4. Sew on scrap with stabilizer, and fill in `operator_record.html`.\n"
-        "5. Sew the three monogram samples on the named fabrics. Their measured gaps\n"
-        "   and widths decide whether the fabric amounts are right.\n",
+        "A qualified operator must watch every sample from the first stitch.\n\n"
+        "1. Sew the groups in order. Stop when a group shows a fault.\n"
+        "2. Choose the folder for your machine. `strict` files contain no cuts. All\n"
+        "   other files are experimental and need the setting on their record.\n"
+        "3. Check the file against `checksums.json` and trace the hoop.\n"
+        "4. Load the threads in the order of `thread_chart.csv`.\n"
+        "5. Sew on scrap with stabilizer, and fill in `operator_record.html`.\n"
+        "6. For the fabric comparison, sew `monogram` and the prepared file side by\n"
+        "   side on cotton, on knit and on denim. The measured gaps and widths\n"
+        "   decide whether the amounts are right.\n\n"
+        "Credits: hibiscus and fishpatch. " + TWEMOJI + " All other artwork was drawn\n"
+        "for this project.\n",
         encoding="utf-8",
         newline="\n",
     )

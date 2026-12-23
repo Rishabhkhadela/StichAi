@@ -12,6 +12,7 @@ listed as not applicable and does not count as a success.
 import json
 import sys
 import time
+from collections import Counter
 from itertools import combinations
 from pathlib import Path
 
@@ -127,10 +128,23 @@ def main(out, chosen):
             json.dumps(rows, indent=1), encoding="utf-8", newline="\n"
         )
     rows = [r for f in sorted(out.glob("*.json")) for r in json.loads(f.read_text())]
+    summary = {}
     for arm in ("foundation", "combined"):
         for name in FABRICS:
             part = [r for r in rows if r["arm"] == arm and r["fabric"] == name]
-            print(arm, name, sum(r["status"] == "passed" for r in part), len(part))
+            count = Counter(r["status"] for r in part)
+            summary.setdefault(arm, {})[name] = dict(
+                passed=count["passed"],
+                failed=count["blocked"],
+                not_applicable=count["not applicable"],
+                trials=len(part),
+            )
+            print(arm, name, summary[arm][name])
+    folder = out / "summary"
+    folder.mkdir(exist_ok=True)
+    (folder / "summary.json").write_text(
+        json.dumps(summary, indent=1), encoding="utf-8", newline="\n"
+    )
 
 
 if __name__ == "__main__":

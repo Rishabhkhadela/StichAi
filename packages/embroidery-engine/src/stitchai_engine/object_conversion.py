@@ -20,6 +20,8 @@ MISSING = 0.02
 EXTRA = 0.02
 WRONG_COLOR = 0.02
 THREAD_COLOR = 15.0
+# Longer side of the largest sewing field in `design_modes.FIELDS`, in millimeters.
+LARGEST_FIELD = 410.0
 
 
 @dataclass
@@ -66,11 +68,15 @@ def decisions(graph):
         need = max(o.minimum_design_width_mm or 0 for o in marks)
         pixel = graph.metrics.get("mm_per_source_pixel", 0)
         specks = sum(_inscribed(visible(o)) < pixel for o in marks)
-        advice = f"All of them fit from a design width of {need:g} mm."
+        advice = (
+            f"All of them fit from a design width of {need:g} mm."
+            if need <= LARGEST_FIELD
+            else "No listed machine has a field large enough for all of them."
+        )
         if specks:
-            advice = (
-                f"{specks} of them are narrower than one picture pixel. "
-                "A larger design does not make them clear."
+            advice += (
+                f" {specks} of them are narrower than one picture pixel, so their "
+                "shape stays unclear at any size."
             )
         out.append(
             dict(

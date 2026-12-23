@@ -87,20 +87,14 @@ def fitting(width_mm, height_mm):
 LARGEST_GROWTH = 3.0
 
 
-def _speck(shape, scale, pixel):
-    """True for a mark whose drawn shape is not known well enough to enlarge it."""
-    return scale > LARGEST_GROWTH or linework._inscribed(shape) < pixel
-
-
 def _marks(graph, leave_out=False):
     marks = [o for o in graph.active if o.kind == "mark"]
     edits, notes = [], []
-    pixel = graph.metrics["mm_per_source_pixel"]
     for o in marks:
         shape = linework.visible(o)
         scale = linework.mark_scale(shape)
         _, _, long, short = linework.bar(shape)
-        if _speck(shape, scale, pixel) != leave_out:
+        if (scale > LARGEST_GROWTH) != leave_out:
             continue
         edits.append(dict(op="exclude" if leave_out else "grow_mark", object=o.id))
         notes.append(
@@ -119,9 +113,8 @@ def _marks(graph, leave_out=False):
             separate=True,
             title=f"Leave out {len(edits)} specks",
             reason=(
-                "They are narrower than one picture pixel, or would have to grow more "
-                f"than {LARGEST_GROWTH:g} times. Their true shape is not known, so "
-                "Studio does not draw them larger."
+                f"They would have to grow more than {LARGEST_GROWTH:g} times to hold one"
+                " stitch. That would be a new detail, not the drawn one."
             ),
             visible_change="these specks are not sewn",
             edits=edits,
