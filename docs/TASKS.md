@@ -1,6 +1,6 @@
 # Tasks
 
-Updated 2026-12-22.
+Updated 2026-12-23.
 
 ## Phase 1: foundation and preprocessing
 
@@ -203,8 +203,16 @@ Digital gates passed for bounded routing, immutable local region editing, the st
 - [x] Convert all 23 development and challenge designs natively, including Vine, Buta, Fish and Diya, without deleting marks.
 - [x] Install and run on one clean Windows 11 computer, including a 42 second object job in the supervised worker.
 - [x] Prepare 52 of 56 fabric cases as an explicit saved version. The other four are a drawing of lines alone.
-- [ ] Shorten the last long move in Diya, one in Border for J4 and those in reference B for J4.
-- [ ] Separate shades of one hue in photographs, and rings closer than about three pixels.
-- [ ] Decide on the small marks in references A and B, or supply larger pictures.
+- [x] Carry the long moves of Diya, Border and reference B in the Melco J4 profile by its documented rule. Add the documented Brother count of eight.
+- [x] Read scroll folds, ring systems and small colored grids whole, also in enlarged designs.
+- [x] Build and compare maximum fidelity, optimized and enlarged candidates. Explain every detail that cannot be sewn as drawn.
+- [x] Review proposals, limits, threads, sewing order and versions in Studio, and approve the artwork of one exact version.
+- [x] Say why a conversion stopped. See WINDOWS_TROUBLESHOOTING.md.
+- [x] Prepare a frozen protocol for an independent evaluation. It has not been used.
+- [ ] Owner: approve or reject the proposed changes to the small marks of reference A, and choose a size for A and B.
+- [ ] Owner: supply larger pictures. They would help the references more than any setting.
+- [ ] Find a J5 route for Diya, reference B and enlarged A. Their longest moves are 40.7, 46.8 and 43.0 mm.
+- [ ] Separate shades of one hue in photographs.
+- [ ] Owner: allow one run of the independent cohort under the frozen protocol.
 - [ ] Confirm the cause of the WORKER INTERRUPTED report on the affected computer. Here it appeared only after closing Studio during a job, and Retry finished the job.
 - [ ] Sew the packets, measure them, and only then calibrate the fabric amounts or promote a profile.
