@@ -14,6 +14,7 @@ from .travel import Travel
 
 TARGET = 0.95
 LINES = ("double_running", "running", "bean")
+FILLED = ("satin", "radial_satin", "directional_fill")
 # How often one exact segment may repeat within a declared technique.
 REPEATS = dict(running=2, double_running=2, bean=6, satin=3, tatami=3)
 
@@ -608,12 +609,13 @@ def color_blocks(graph, sewn):
     return out, {color_id(c): set(map(color_id, v)) for c, v in needs.items()}
 
 
+def _last(plan):
+    q = plan["layers"][0]["paths"][-1]["needle_positions"][-1]
+    return q["x_mm"], q["y_mm"]
+
+
 def _ways(o, plan, fabric=None, limit=4):
     """The same object sewn from other ends, when that moves its last stitch."""
-
-    def last(p):
-        q = p["layers"][0]["paths"][-1]["needle_positions"][-1]
-        return q["x_mm"], q["y_mm"]
 
     out = [plan]
     ring = np.array(shape(plan["original"]).exterior.simplify(0.3).coords)
@@ -626,14 +628,41 @@ def _ways(o, plan, fabric=None, limit=4):
         other = plan_object(o, near=tuple(map(float, near)), fabric=fabric)
         if other["status"] != plan["status"] or not other["layers"]:
             continue
-        if min(math.dist(last(other), last(p)) for p in out) > 4:
+        if min(math.dist(_last(other), _last(p)) for p in out) > 4:
             out.append(other)
         if len(out) >= limit:
             break
     return out
 
 
-def _entries(o, plan, limit=14):
+def _gates(objects):
+    """Line ends that lie inside a solid object of the same thread, by object.
+
+    A line tour ends where it began. When that is inside the satin sewn next, the
+    needle simply goes on. No cut is needed and the satin covers the way.
+    """
+    solid = [
+        (o, o.polygon.buffer(-0.35))
+        for o in objects
+        if o.polygon is not None and o.intent.technique in FILLED
+    ]
+    out = {}
+    for o in objects:
+        if o.intent.technique != "double_running":
+            continue
+        spots = sorted({p for s in o.strokes for p in (s.points[0], s.points[-1])})
+        for other, inner in solid:
+            if other.color != o.color or inner.is_empty:
+                continue
+            found = [p for p in spots if inner.covers(Point(p))]
+            if found:
+                found = [tuple(p) for p in _spread(found, 6).tolist()]
+                out.setdefault(o.id, []).extend(found)
+                out.setdefault(other.id, []).extend(found)
+    return out
+
+
+def _entries(o, plan, gates=(), limit=14):
     """Places where this object may be entered, with the matching exit."""
     path = [
         (p["x_mm"], p["y_mm"])
@@ -645,9 +674,12 @@ def _entries(o, plan, limit=14):
         spots = np.array(sorted(spots))
         if plan["object"]["technique"] != "double_running":
             return np.array([path[0]]), np.array([path[-1]])
-        return _spread(spots, limit), _spread(spots, limit)
+        spots = _spread(spots, 3 * limit)
+        if gates:
+            spots = np.vstack([np.array(gates), spots])
+        return spots, spots
     ring = np.array(shape(plan["original"]).exterior.simplify(0.3).coords)
-    spots = np.vstack([[path[0]], _spread(ring, limit)])
+    spots = np.vstack([[path[0]], *([gates] if gates else []), _spread(ring, limit)])
     return spots, np.repeat(np.array([path[-1]]), len(spots), axis=0)
 
 
@@ -665,14 +697,14 @@ def _spread(points, limit):
     return points[chosen]
 
 
-def _enter(o, plan, entry):
+def _enter(o, plan, entry, *, exact=False):
     """Begin a filled object at `entry` with travel that its own stitches cover."""
     path = [
         (p["x_mm"], p["y_mm"])
         for p in plan["layers"][0]["paths"][0]["needle_positions"]
     ]
     polygon = shape(plan["original"])
-    if math.dist(path[0], entry) < 4:
+    if math.dist(path[0], entry) < 4 and not exact:
         return plan
     inner = polygon.buffer(-0.3)
     if inner.is_empty:
@@ -681,6 +713,8 @@ def _enter(o, plan, entry):
 
     spot = column_satin._snap(nearest_points(inner, Point(entry))[0].coords[0], polygon)
     if spot is None or math.dist(spot, path[0]) < 0.5:
+        return plan
+    if exact and math.dist(spot, entry) > 1e-6:
         return plan
     walk = Travel(polygon).path(spot, path[0])
     if not walk:
@@ -732,11 +766,12 @@ def digitize(graph, *, settings=None, progress=lambda *_: None):
     travel = None
     if blocks:
         ways = {k: [plans[k]] for k in order}
+        gates = _gates([objects[k] for k in order])
         slots = {}
 
         def stop(k):
             """Every way to sew the object, with every place to enter it."""
-            places = [_entries(objects[k], p) for p in ways[k]]
+            places = [_entries(objects[k], p, gates.get(k, ())) for p in ways[k]]
             slots[k] = [w for w, (a, _) in enumerate(places) for _ in a]
             return Stop(
                 k,
@@ -766,6 +801,7 @@ def digitize(graph, *, settings=None, progress=lambda *_: None):
                     blocks = trial
                 if not travel["moves_over_two_jumps"]:
                     break
+        before = None
         for k, entry, place in zip(order, entries, travel["slots"]):
             progress("joining " + k)
             plans[k] = ways[k][slots[k][place]] if len(ways[k]) > 1 else plans[k]
@@ -775,7 +811,17 @@ def digitize(graph, *, settings=None, progress=lambda *_: None):
                     if moved["status"] == plans[k]["status"]:
                         plans[k] = moved
             else:
-                plans[k] = _enter(objects[k], plans[k], entry)
+                here = _last(plans[before]) if before else None
+                if (
+                    before
+                    and objects[before].color == objects[k].color
+                    and math.dist(here, entry) < 0.2
+                ):
+                    # The line before ends here, inside this object. Sew straight on.
+                    plans[k] = _enter(objects[k], plans[k], here, exact=True)
+                else:
+                    plans[k] = _enter(objects[k], plans[k], entry)
+            before = k
         travel = {k: v for k, v in travel.items() if k != "slots"}
         constraints["color_order"] = blocks
         constraints["region_order"] = [region_id(objects[k]) for k in order]

@@ -12,10 +12,10 @@ from dataclasses import asdict, dataclass, replace
 import numpy as np
 from PIL import Image
 from shapely import affinity, contains_xy
-from shapely.geometry import LineString, MultiPolygon, Point, Polygon
-from shapely.ops import unary_union
+from shapely.geometry import LineString, MultiLineString, MultiPolygon, Point, Polygon
+from shapely.ops import linemerge, unary_union
 
-from . import folds, imaging, linework, stroke_graph
+from . import folds, grids, imaging, linework, rings, stroke_graph
 from . import mesh as open_grid
 from .object_graph import (
     EmbroideryObject,
@@ -279,32 +279,47 @@ def _even_lines(owner, black, field, inks, line):
     depth = tone.max(axis=2)
     slots = [k for k in range(len(inks)) if k != black]
     hues = np.array([inks[k].hue for k in slots])
+
+    def verdict(look):
+        hue, tint = imaging._tint(look.mean(axis=0)[None])
+        off = np.abs((hues - hue[0] + 180) % 360 - 180)
+        return black if tint[0] < imaging.NEUTRAL else slots[int(off.argmin())]
+
     paint = np.full(owner.shape, -1)
     h, w = owner.shape
-    for s in graph.strokes:
+    chains = _chains(graph.strokes)
+    known, short = {}, {}
+    for n, s in enumerate(graph.strokes):
         p = np.array(s.points)
         i = (
             np.clip(p[:, 1].astype(int), 0, h - 1),
             np.clip(p[:, 0].astype(int), 0, w - 1),
         )
-        if s.length < 6 * UP:
-            # Too short for a mean color. Its pixels vote instead.
-            near = owner[i]
-            near = near[near >= 0]
-            if len(near):
-                paint[i] = np.bincount(near).argmax()
-            continue
         x = np.clip(p[:, 0] / UP - 0.5, 0, tone.shape[1] - 1.001)
         y = np.clip(p[:, 1] / UP - 0.5, 0, tone.shape[0] - 1.001)
         weight = imaging.bilinear(depth, x, y)
         core = weight >= np.quantile(weight, 0.4)
-        mean = np.array(
-            [imaging.bilinear(tone[..., k], x, y)[core].mean() for k in range(3)]
+        look = np.stack(
+            [imaging.bilinear(tone[..., k], x, y)[core] for k in range(3)], axis=1
         )
-        hue, tint = imaging._tint(mean[None])
-        off = np.abs((hues - hue[0] + 180) % 360 - 180)
-        gray = tint[0] < imaging.NEUTRAL
-        paint[i] = black if gray else slots[int(off.argmin())]
+        if s.length < 6 * UP:
+            short[n] = i, look
+            continue
+        paint[i] = known[n] = verdict(look)
+    for n, (i, look) in short.items():
+        # Too short for a mean color. Read it with the line that it continues.
+        near = owner[i]
+        near = near[near >= 0]
+        whole = [short[m][1] if m in short else None for m in chains[n]]
+        if len(whole) > 1:
+            sure = [known[m] for m in chains[n] if m in known]
+            parts = np.concatenate([v for v in whole if v is not None])
+            if sure:
+                paint[i] = np.bincount(sure).argmax()
+            else:
+                paint[i] = verdict(parts)
+        elif len(near):
+            paint[i] = np.bincount(near).argmax()
     paint[~slim] = -1
     # Spread each verdict across the width of its line.
     for _ in range(int(0.7 * line) + 3):
@@ -312,6 +327,43 @@ def _even_lines(owner, black, field, inks, line):
             near = np.roll(paint, step, axis=axis)
             paint = np.where(slim & (paint < 0) & (near >= 0), near, paint)
     return np.where(paint >= 0, paint, owner)
+
+
+def _chains(strokes, turn=20.0):
+    """For every stroke, the strokes that continue it straight across junctions."""
+    ends = {}
+    for n, s in enumerate(strokes):
+        p = np.array(s.points)
+        for node, line in ((s.a, p), (s.b, p[::-1])):
+            far = line[np.hypot(*(line - line[0]).T) <= 3 * UP][-1]
+            v = far - line[0]
+            size = float(np.hypot(*v))
+            if size > 0:
+                ends.setdefault(node, []).append((n, v / size))
+    group = list(range(len(strokes)))
+
+    def find(k):
+        while group[k] != k:
+            group[k] = group[group[k]]
+            k = group[k]
+        return k
+
+    for around in ends.values():
+        pairs = []
+        for i, (a, u) in enumerate(around):
+            for b, v in around[i + 1 :]:
+                bend = math.degrees(math.acos(float(np.clip(-(u @ v), -1, 1))))
+                if a != b and bend <= turn:
+                    pairs.append((round(bend, 6), a, b))
+        used = set()
+        for _, a, b in sorted(pairs):
+            if a not in used and b not in used:
+                used |= {a, b}
+                group[find(a)] = find(b)
+    members = {}
+    for k in range(len(strokes)):
+        members.setdefault(find(k), []).append(k)
+    return [members[find(k)] for k in range(len(strokes))]
 
 
 def _patch(mask, up):
@@ -645,7 +697,7 @@ def interpret(raw, cfg=None, *, name="Artwork"):
         if any(v["unsure"] for v in reading):
             notes.append("one color may hold two close threads. Check the thread list")
         notes.append("shades of one hue were read as light on a single thread")
-    grooves = {}
+    grooves, circles, nets = {}, [], []
     black = None
     ys, xs = np.nonzero(drawn)
     rough = cfg.width_mm / max(1, xs.max() - xs.min())
@@ -662,6 +714,44 @@ def interpret(raw, cfg=None, *, name="Artwork"):
             )
         grooves = folds.grooves(field.absorbance, owner, UP)
         inks = _spools(im, inks, names, owner, black, early and early[0])
+        hues = {k: inks[i].hue for k, i in enumerate(names) if inks[i].hue is not None}
+        if hues:
+            pixel = rough * UP
+            circles = rings.read(
+                field.absorbance,
+                owner[UP // 2 :: UP, UP // 2 :: UP],
+                -2 if black is None else black,
+                hues,
+                pixel,
+                line_mm=cfg.line_width,
+            )
+            nets = grids.read(
+                field.absorbance,
+                owner,
+                -2 if black is None else black,
+                hues,
+                UP,
+                cfg.line_width / pixel,
+            )
+            if nets:
+                owner = grids.clear(
+                    owner,
+                    field.absorbance,
+                    nets,
+                    -2 if black is None else black,
+                    UP,
+                    cfg.line_width / pixel,
+                )
+            if circles:
+                before = owner
+                owner = rings.clear(
+                    owner,
+                    circles,
+                    -2 if black is None else black,
+                    hues,
+                    UP,
+                    cfg.line_width / rough,
+                )
     metrics["threads_found"] = len(inks)
     metrics["threads_kept"] = len(names)
     layers = []
@@ -687,7 +777,7 @@ def interpret(raw, cfg=None, *, name="Artwork"):
                 mask = mask | below
         layers.append((inks[i], mask, _polygons(mask)))
     everything = [g for _, _, parts in layers for g in parts]
-    if not everything:
+    if not everything and not circles and not nets:
         raise ValueError("no artwork was found on the background")
     frames, ids = [], set()
     hoop = _hoop(everything) if cfg.detect_frames else None
@@ -721,6 +811,15 @@ def interpret(raw, cfg=None, *, name="Artwork"):
     pad = 0.5 * linework.THREAD
     # A stray speck must not decide the size of the design.
     solid = [g for g in body if g.area > 6 * UP**2] or body
+    solid = solid + [
+        Point((f.center[0] + 0.5) * UP, (f.center[1] + 0.5) * UP).buffer(f.reach * UP)
+        for f in circles
+    ]
+    solid += [
+        LineString((np.array([v.start, v.stop]) + 0.5) * UP).buffer(v.width * UP / 2)
+        for g in nets
+        for v in g.lines
+    ]
     x0, y0, x1, y1 = MultiPolygon(solid).bounds
     frame = _Frame(
         (x0, y0, x1, y1),
@@ -739,6 +838,27 @@ def interpret(raw, cfg=None, *, name="Artwork"):
     ]
     b = _Builder(cfg, frame, density, layers, ids, metrics, notes)
     b.drawn, b.hidden = drawn, hidden
+    b.nets = [(g, {k: inks[i] for k, i in enumerate(names)}) for g in nets]
+    b.circles = [(f, {k: inks[i] for k, i in enumerate(names)}) for f in circles]
+    if circles:
+        # Cloth that shows inside a ring cuts it off, up to the line that ends it.
+        bare = imaging.opening(before < 0, 1.2 * UP)
+        dark = before == (-2 if black is None else black)
+        b.bare = bare | (imaging.dilate(bare, 1.0 * UP) & dark)
+    if circles and black is not None:
+        for f in circles:
+            for slot in sorted({v.slot for v in f.bands}):
+                pair = [inks[names[black]].name, inks[names[slot]].name]
+                if pair not in metrics.setdefault("lines_on_top", []):
+                    metrics["lines_on_top"].append(pair)
+    if hoop:
+        # Crumbs of the hoop's shadow are no part of the design, even where they line up.
+        yy, xx = np.mgrid[0 : drawn.shape[0], 0 : drawn.shape[1]] + 0.5
+        (cx, cy), r, _ = hoop
+        b.room = np.hypot(xx - cx, yy - cy) < 0.955 * r
+        b.room &= (abs(xx - (x0 + x1) / 2) < (x1 - x0) / 2 + UP) & (
+            abs(yy - (y0 + y1) / 2) < (y1 - y0) / 2 + UP
+        )
     b.grooves = {inks[names[s]].name: g for s, g in grooves.items()}
     if black is not None:
         b.support[inks[names[black]].name] = _blackness(field, inks[names[black]])
@@ -782,14 +902,21 @@ class _Builder:
         self.tiny = []
         self.count = {}
         self.drawn, self.hidden, self.grooves, self.support = None, {}, {}, {}
-        self.cells = self.support_mask = self.texture = None
+        self.cells = self.support_mask = self.texture = self.room = None
         self.own = {}
+        self.circles, self.nets, self.bare = [], [], None
 
     def name(self, kind):
         self.count[kind] = self.count.get(kind, 0) + 1
         return f"{kind.replace('_', '-')}-{self.count[kind]:03d}"
 
     def run(self):
+        for grid, inks in self.nets:
+            self.add_grid(grid, inks)
+        made = [self.add_rings(family, inks) for family, inks in self.circles]
+        self.stack_rings(
+            [v for m in made for v in m[0]], [v for m in made for v in m[1]]
+        )
         for ink, mask, parts in self.layers:
             parts = self.drawing(ink, mask, parts)
             parts, mask = self.open_grids(ink, mask, parts)
@@ -816,6 +943,222 @@ class _Builder:
             )
 
     scraps = 0
+
+    def add_grid(self, grid, inks):
+        """Every thread of a regular grid as one connected drawing."""
+        for slot in sorted({v.slot for v in grid.lines}):
+            node, strokes = {}, []
+            for a, b, p, q, wide in grids.strokes(grid, slot):
+                ends = [
+                    self.frame.point((x + 0.5) * UP, (y + 0.5) * UP) for x, y in (p, q)
+                ]
+                n = max(3, math.ceil(math.dist(*ends) / 0.5) + 1)
+                points = tuple(
+                    tuple(round(float(v), 4) for v in p) for p in np.linspace(*ends, n)
+                )
+                for k in (a, b):
+                    node.setdefault(k, len(node))
+                strokes.append(
+                    Stroke(
+                        node[a],
+                        node[b],
+                        points,
+                        (round(wide * self.frame.scale * UP, 4),) * n,
+                    )
+                )
+            shape_ = unary_union(
+                [LineString(v.points).buffer(v.widths[0] / 2) for v in strokes]
+            )
+            self.push_lines(
+                inks[slot],
+                shape_,
+                tuple(strokes),
+                _girth(strokes),
+                Evidence(shape_.area, basis="grid read from its even openings"),
+                None,
+                "grid lines",
+            )
+        self.metrics.setdefault("grids", []).append(
+            dict(
+                lines=len(grid.lines),
+                threads=len({v.slot for v in grid.lines}),
+                pitch_mm=[
+                    round(float(np.hypot(*v)) * self.frame.scale * UP, 3)
+                    for v in (grid.u, grid.v)
+                ],
+            )
+        )
+
+    def add_rings(self, family, inks):
+        """Rings around one center. Returns the areas and the lines among them.
+
+        Lines of one thread are joined only where a black line covers the joint.
+        """
+        s = self.frame.scale * UP
+        x, y = (family.center[0] + 0.5) * UP, (family.center[1] + 0.5) * UP
+        cx, cy = self.frame.point(x, y)
+        first = len(self.objects)
+
+        def arc(radius, a, b):
+            """Points of a ring from angle step a to b. `radius` is in source pixels."""
+            n = max(
+                8, math.ceil((b - a) * 2 * math.pi * radius * s / rings.ANGLES / 0.5)
+            )
+            at = np.linspace(a, b, n + 1)
+            turn = np.arange(rings.ANGLES + 1)
+            wave = np.interp(
+                at % rings.ANGLES, turn, np.r_[family.stretch, family.stretch[0]]
+            )
+            r, t = radius * s * wave, np.radians(at * 360 / rings.ANGLES)
+            spots = np.stack([cx + r * np.cos(t), cy - r * np.sin(t)], axis=1)
+            out = [(round(p, 4), round(q, 4)) for p, q in spots.tolist()]
+            if b - a == rings.ANGLES:
+                out[-1] = out[0]
+            return out
+
+        far = (family.reach + 2) * UP
+        h, w = self.bare.shape
+        x0, x1 = max(0, int(x - far)), min(w, int(x + far) + 1)
+        y0, y1 = max(0, int(y - far)), min(h, int(y + far) + 1)
+        window = np.zeros_like(self.bare)
+        window[y0:y1, x0:x1] = self.bare[y0:y1, x0:x1]
+        cloth = [self.frame.shape(g) for g in _polygons(window)]
+        cloth = unary_union(cloth) if cloth else Polygon()
+        areas, lines = [], {}
+        for n, band in enumerate(family.bands):
+            if band.line:
+                lines.setdefault(band.slot, []).append(band)
+                continue
+            # Black over a small center hides it. The area goes on below.
+            disc = n == 0 and band.inner * s < 1.0
+            for a, b in rings.arcs(band):
+                whole = b - a == rings.ANGLES
+                rim = arc(band.outer, a, b)
+                if disc and whole:
+                    poly = Polygon(rim)
+                else:
+                    hole = arc(max(band.inner, 0.1), a, b)
+                    poly = Polygon(rim, [hole]) if whole else Polygon(rim + hole[::-1])
+                middle = LineString(arc(band.radius, a, b))
+                for part in _cut_ring(poly, cloth):
+                    self.ring_area(inks[band.slot], part, middle, band, disc)
+        areas = self.objects[first:]
+        first = len(self.objects)
+        for slot, bands in sorted(lines.items()):
+            joints = {i: [] for i in range(len(bands))}
+            hidden = []
+            for i, (p, q) in enumerate(zip(bands, bands[1:])):
+                for k in rings.spokes(family, p.radius, q.radius):
+                    if p.present[k] and q.present[k]:
+                        joints[i].append(k)
+                        joints[i + 1].append(k)
+                        hidden.append((i, k))
+                        break
+            node, strokes = {}, []
+
+            def at(i, k, node=node):
+                return node.setdefault((i, k % rings.ANGLES), len(node))
+
+            for i, band in enumerate(bands):
+                wide = round((band.outer - band.inner) * s, 4)
+                for a, b in rings.arcs(band, joints[i]):
+                    points = arc(band.radius, a, b)
+                    strokes.append(
+                        Stroke(at(i, a), at(i, b), tuple(points), (wide,) * len(points))
+                    )
+            for i, k in hidden:
+                ends = [arc(v.radius, k, k + 1)[0] for v in bands[i : i + 2]]
+                n = max(3, math.ceil(math.dist(*ends) / 0.5) + 1)
+                points = [
+                    tuple(round(float(v), 4) for v in p) for p in np.linspace(*ends, n)
+                ]
+                points[0], points[-1] = ends
+                strokes.append(
+                    Stroke(at(i, k), at(i + 1, k), tuple(points), (0.4,) * n)
+                )
+            shape_ = unary_union(
+                [LineString(v.points).buffer(max(v.widths) / 2) for v in strokes]
+            )
+            self.push_lines(
+                inks[slot],
+                shape_,
+                tuple(strokes),
+                _girth(strokes),
+                Evidence(shape_.area, basis="ring lines read around their center"),
+                None,
+                "ring lines",
+            )
+        self.metrics.setdefault("ring_systems", []).append(
+            dict(
+                center_mm=[round(cx, 3), round(cy, 3)],
+                radius_mm=round(family.reach * s, 3),
+                rings=len(family.bands),
+                complete=sum(b.closed for b in family.bands),
+            )
+        )
+        return areas, self.objects[first:]
+
+    def ring_area(self, ink, poly, middle, band, disc):
+        """One filled ring, or the part of it that the picture shows."""
+        wide = (band.outer - band.inner) * self.frame.scale * UP
+        evidence = Evidence(poly.area, basis="ring read around its center")
+        whole = bool(poly.interiors) and band.closed
+        strokes = []
+        inside = middle.intersection(poly)
+        if inside.geom_type == "MultiLineString":
+            # The ring starts somewhere. That point is no end.
+            inside = linemerge(inside)
+        for g in getattr(inside, "geoms", [inside]):
+            if g.geom_type != "LineString" or g.length < 0.6:
+                continue
+            points = [(round(p, 4), round(q, 4)) for p, q in g.coords]
+            k = 2 * len(strokes)
+            strokes.append(
+                Stroke(
+                    k,
+                    k if points[0] == points[-1] else k + 1,
+                    tuple(points),
+                    (round(wide, 4),) * len(points),
+                )
+            )
+        if whole:
+            strokes = strokes[:1]
+        if disc or not strokes or wide > self.cfg.satin_width:
+            self.push_fill(
+                ink, poly, (), evidence, None, "center of rings" if disc else "ring"
+            )
+            return
+        self.push(
+            ink,
+            "ring" if whole else "column",
+            "ring" if whole else "part of a ring",
+            poly,
+            tuple(strokes),
+            evidence,
+            Intent(
+                "satin",
+                alternatives=("directional_fill",),
+                reason=f"ring {wide:.1f} mm wide suits satin",
+            ),
+            None,
+        )
+
+    def stack_rings(self, areas, lines):
+        """Ring lines that cross a ring area of another thread lie on top of it."""
+        pairs = {}
+        for o in lines:
+            drawn = MultiLineString([LineString(v.points) for v in o.strokes])
+            for area in areas:
+                if area.color != o.color and drawn.intersects(area.polygon):
+                    self.relations.append(
+                        Relation("above", o.id, area.id, "visible", "ring line")
+                    )
+                    pairs[(o.color, area.color)] = True
+        known = self.metrics.get("lines_on_top", [])
+        for a, b in sorted(pairs):
+            # One thread order serves both ways only when no ring asks the opposite.
+            if (b, a) not in pairs and [b, a] not in known and [a, b] not in known:
+                self.metrics.setdefault("lines_on_top", []).append([a, b])
 
     def add_frame(self, ink, g):
         if g.area * self.frame.scale**2 < 12:
@@ -850,6 +1193,8 @@ class _Builder:
         area = sum(g.area for g in inside)
         if len(inside) != len(parts):
             mask = mask & ~self.raster([g for g in parts if id(g) in self.framed])
+        if self.room is not None:
+            mask = mask & self.room
         broad = imaging.opening(mask, 0.62 * self.cfg.line_width / s)
         if ink.name in self.support:
             # Black lines swell where several of them meet. That is not an area.
@@ -906,6 +1251,8 @@ class _Builder:
         s = self.frame.scale
         if len(inside) != len(parts):
             mask = mask & ~self.raster([g for g in parts if id(g) in self.framed])
+        if self.room is not None:
+            mask = mask & self.room
         line = self.cfg.line_width / s
         core = imaging.opening(mask, 0.62 * line)
         labels, counts = imaging.components(core)
@@ -925,7 +1272,7 @@ class _Builder:
         if not slim.any():
             return parts
         graph = stroke_graph.build(slim, smoothing=3.0, minimum_pixels=20)
-        graph = stroke_graph.link_ends(graph, self.drawn, 10.0 * UP)
+        graph = stroke_graph.link_ends(graph, self.drawn, 10.0 * UP, corners=True)
         strokes = _strokes(graph, self.frame, 0, 0)
         if not strokes:
             return parts
@@ -1562,6 +1909,20 @@ class _Builder:
         self.objects, self.relations = settle(
             self.objects, self.relations, self.cfg, self.metrics, self.notes
         )
+
+
+def _cut_ring(poly, cloth):
+    """Parts of a ring where the picture shows thread."""
+    # Blur along the border is no gap. A real one reaches well into the ring.
+    away = cloth.intersection(poly).buffer(-0.2).buffer(0.2)
+    if away.area < 0.02 * poly.area:
+        return [poly]
+    left = poly.difference(cloth).buffer(-0.2).buffer(0.2)
+    return [
+        g
+        for g in getattr(left, "geoms", [left])
+        if g.geom_type == "Polygon" and g.area > 0.5
+    ]
 
 
 def _reach_ends(strokes, poly):

@@ -74,7 +74,8 @@ def _centerlines(v, legs):
     """Distance from the middle of each thin source line to the needle path."""
     room = imaging.distance(v.ink) * v.unit
     skeleton, _, _ = stroke_graph.thin(np.pad(v.ink, 1))
-    skeleton = skeleton[1:-1, 1:-1] & (2 * room <= THIN)
+    skeleton, _ = stroke_graph.restore(skeleton[1:-1, 1:-1], v.ink, room / v.unit)
+    skeleton = skeleton & (2 * room <= THIN)
     ys, xs = np.nonzero(skeleton)
     if len(ys) < 20:
         return None
@@ -228,6 +229,7 @@ def measure(raw, graph, document):
         missing_share=found["missing_share"],
         extra_share=found["extra_share"],
         wrong_color_share=found["wrong_color_share"],
+        wrong_color_share_with_edges=found["wrong_color_share_with_edges"],
         lost_marks=len(found["lost_marks"]),
         overlap=_overlap(graph, document),
         direction=_direction(v, legs, document),

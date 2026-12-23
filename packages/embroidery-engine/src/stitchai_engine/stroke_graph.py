@@ -5,11 +5,13 @@ Ornamental artwork is mostly branches and loops, so this module keeps the comple
 graph: endpoints, junctions, closed loops, local width and any removed thinning spur.
 """
 
+import heapq
 import math
 from collections import defaultdict
 from dataclasses import dataclass, field
 
 import numpy as np
+from shapely import STRtree, points
 
 from .imaging import components, distance
 
@@ -137,6 +139,88 @@ def thin(mask, *, max_iterations=1000):
     else:
         return field.reshape(-1, wide)[1:-1, 1:-1], max_iterations, False
     return field.reshape(-1, wide)[1:-1, 1:-1], iteration, True
+
+
+def restore(skeleton, mask, radius):
+    """Bring back lines that thinning ate from their free end.
+
+    Zhang-Suen thinning can shorten a slanted line of even width by most of its length.
+    Where the middle of a line lies far from the skeleton for its width, the way from
+    the far tip runs back along that middle. Nothing else changes.
+    """
+    line = np.argwhere(skeleton)
+    if not len(line):
+        return skeleton, 0
+    high = np.pad(radius, 1)
+    crest = mask.copy()
+    for near in (high[:-2, 1:-1], high[2:, 1:-1], high[1:-1, :-2], high[1:-1, 2:]):
+        crest &= radius >= near
+    spots = np.argwhere(crest)
+    if not len(spots):
+        return skeleton, 0
+    room = radius[spots[:, 0], spots[:, 1]]
+    far = STRtree(points(line)).query_nearest(
+        points(spots), return_distance=True, all_matches=False
+    )[1]
+    if not (far > 2.5 * room + 3).any():
+        return skeleton, 0
+    # Compare every piece with its own middle. A neighbor may lie closer.
+    labels, _ = components(mask)
+    whose, own = labels[spots[:, 0], spots[:, 1]], labels[line[:, 0], line[:, 1]]
+    out, count = skeleton, 0
+    for k in np.unique(whose[far > 2.5 * room + 3]).tolist():
+        mine, middle = spots[whose == k], line[own == k]
+        if not len(middle):
+            continue
+        near, away = STRtree(points(middle)).query_nearest(
+            points(mine), return_distance=True, all_matches=False
+        )
+        away = away[np.argsort(near[0])]
+        base = middle[near[1][np.argsort(near[0])]]
+        # The corners of a broad shape lie away from its middle as well.
+        broad = np.maximum(radius[base[:, 0], base[:, 1]], 1)
+        allowed = 3 + np.maximum(2.5 * room[whose == k], 1.6 * broad)
+        while (away > allowed).any() and count < 500:
+            tip = int(np.where(away > allowed, away, 0).argmax())
+            path = _way_back(tuple(mine[tip].tolist()), out, mask, radius)
+            if out is skeleton:
+                out = skeleton.copy()
+            way = np.array(path)
+            out[way[:, 0], way[:, 1]] = True
+            count += 1
+            left = np.flatnonzero(away > allowed)
+            gap = np.hypot(*(mine[left][:, None] - way[None]).transpose(2, 0, 1))
+            away[left] = np.minimum(away[left], gap.min(axis=1))
+    return out, count
+
+
+def _way_back(tip, skeleton, mask, radius):
+    """Cheapest way through a line to its skeleton. The middle of the line is cheap."""
+    h, w = mask.shape
+    best, last = {tip: 0.0}, {tip: None}
+    queue = [(0.0, tip)]
+    while queue:
+        cost, p = heapq.heappop(queue)
+        if cost > best[p]:
+            continue
+        if skeleton[p]:
+            path = []
+            while p is not None:
+                path.append(p)
+                p = last[p]
+            return path
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                y, x = p[0] + dy, p[1] + dx
+                if not (dy or dx) or not (0 <= y < h and 0 <= x < w):
+                    continue
+                if not mask[y, x]:
+                    continue
+                step = cost + math.hypot(dy, dx) / float(max(radius[y, x], 0.5)) ** 2
+                if step < best.get((y, x), math.inf) - 1e-12:
+                    best[y, x], last[y, x] = step, p
+                    heapq.heappush(queue, (step, (y, x)))
+    return None
 
 
 def _links(pixels):
@@ -344,8 +428,8 @@ def build(
     skeleton, _, converged = thin(np.pad(mask, 2))
     if not converged:
         raise ValueError("thinning did not converge")
-    skeleton = skeleton[2:-2, 2:-2]
     radius = distance(mask)
+    skeleton, _ = restore(skeleton[2:-2, 2:-2], mask, radius)
     h, w = radius.shape
 
     def disc(point):
@@ -400,11 +484,12 @@ def build(
     )
 
 
-def link_ends(graph, covered, reach, *, cone=28.0):
+def link_ends(graph, covered, reach, *, cone=28.0, corners=False):
     """Join free ends that continue each other below something drawn on top.
 
     A gap counts only when `covered` holds along all of it, so bare ground is never
     bridged. Both ends must point at each other. Every joint is listed in `bridges`.
+    With `corners`, two ends may also meet in the corner that both of them point at.
     """
     degree = graph.degrees()
     tips = []
@@ -440,6 +525,13 @@ def link_ends(graph, covered, reach, *, cone=28.0):
                 continue
             ahead, back = float(u @ gap) / size, float(v @ -gap) / size
             if min(ahead, back) < limit:
+                way = _corner(p, u, q, v, reach) if corners else None
+                if way is None:
+                    continue
+                x = np.clip(way[:, 0].astype(int), 0, covered.shape[1] - 1)
+                y = np.clip(way[:, 1].astype(int), 0, covered.shape[0] - 1)
+                if covered[y, x].mean() >= 0.97:
+                    found.append((4 * size, m, n, way, size))
                 continue
             way = _hermite(p, u, q, -v, size)
             x = np.clip(way[:, 0].astype(int), 0, covered.shape[1] - 1)
@@ -473,6 +565,22 @@ def link_ends(graph, covered, reach, *, cone=28.0):
         graph.notes,
         (*graph.bridges, *listed),
     )
+
+
+def _corner(p, u, q, v, reach):
+    """Way from p along u to the corner with the line through q along v, or None."""
+    turn = float(u[0] * v[1] - u[1] * v[0])
+    if abs(turn) < math.sin(math.radians(45)):
+        return None
+    gap = q - p
+    s = float(gap[0] * v[1] - gap[1] * v[0]) / turn
+    t = float(gap[0] * u[1] - gap[1] * u[0]) / turn
+    if not (0 < s <= reach and 0 < t <= reach):
+        return None
+    spot = p + s * u
+    a = p + np.linspace(0, 1, max(3, int(s)))[:, None] * (spot - p)
+    b = spot + np.linspace(0, 1, max(3, int(t)))[1:, None] * (q - spot)
+    return np.concatenate([a, b])
 
 
 def _hermite(p, u, q, v, size):

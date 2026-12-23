@@ -35,7 +35,7 @@ ALLOWED = {
     "datasets/dst1321/development.json",
     "datasets/ornaments/manifest.json",
 }
-PROFILES = ("brother-pr1050x-j5", "melco-summit-j4")
+PROFILES = ("brother-pr1050x-j5", "melco-summit-j4", "brother-pr1050x-j8")
 SCALE = 12
 
 

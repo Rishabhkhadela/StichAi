@@ -471,7 +471,9 @@ class _Sections:
         centers = as_points(q)
         for i, g in enumerate(cut):
             for part in getattr(g, "geoms", [g]):
-                if part.geom_type != "LineString" or part.distance(centers[i]) > 1e-6:
+                if part.geom_type != "LineString" or part.is_empty:
+                    continue
+                if part.distance(centers[i]) > 1e-6:
                     continue
                 ends = [float((np.array(e) - q[i]) @ n[i]) for e in part.coords]
                 right[i], left[i] = max(0.0, -min(ends)), max(0.0, max(ends))

@@ -17,7 +17,7 @@ from .source_audit import audit
 # coarsest accepted picture, and reject a lost object or a merged color.
 MISSING = 0.02
 EXTRA = 0.02
-WRONG_COLOR = 0.05
+WRONG_COLOR = 0.02
 THREAD_COLOR = 15.0
 
 
