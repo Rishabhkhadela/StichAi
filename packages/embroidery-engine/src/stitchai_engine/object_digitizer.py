@@ -518,14 +518,34 @@ def color_blocks(graph, sewn):
         if r.kind == "above" and r.a in owner and r.b in owner:
             if owner[r.a] != owner[r.b]:
                 needs[owner[r.a]].add(owner[r.b])
-    out = []
-    while needs:
-        ready = [c for c, below in needs.items() if not below & needs.keys()]
+    out, left = [], dict(needs)
+    while left:
+        ready = [c for c, below in left.items() if not below & left.keys()]
         if not ready:
-            return []
+            return [], {}
         c = min(ready, key=rank.get)
         out.append(color_id(c))
-        del needs[c]
+        del left[c]
+    return out, {color_id(c): set(map(color_id, v)) for c, v in needs.items()}
+
+
+def _ways(o, plan, limit=4):
+    """The same object sewn from other ends, when that moves its last stitch."""
+
+    def last(p):
+        q = p["layers"][0]["paths"][-1]["needle_positions"][-1]
+        return q["x_mm"], q["y_mm"]
+
+    out = [plan]
+    ring = np.array(shape(plan["original"]).exterior.simplify(0.3).coords)
+    for near in _spread(ring, 6):
+        other = plan_object(o, near=tuple(map(float, near)))
+        if other["status"] != plan["status"] or not other["layers"]:
+            continue
+        if min(math.dist(last(other), last(p)) for p in out) > 4:
+            out.append(other)
+        if len(out) >= limit:
+            break
     return out
 
 
@@ -605,7 +625,7 @@ def _enter(o, plan, entry):
 
 def digitize(graph, *, settings=None, progress=lambda *_: None):
     """Return (native document, travel report). Every active object is listed in it."""
-    from .object_order import Stop, arrange
+    from .object_order import Stop, arrange, block_orders, rank
     from .stai import make_document
 
     objects = {o.id: o for o in graph.active}
@@ -622,22 +642,48 @@ def digitize(graph, *, settings=None, progress=lambda *_: None):
             below[r.a].add(r.b)
             pairs.add((region_id(objects[r.b]), region_id(objects[r.a])))
     constraints = dict(regions=[list(p) for p in sorted(pairs)]) if pairs else {}
-    blocks = color_blocks(graph, {region_id(objects[k]) for k in sewn})
+    blocks, needs = color_blocks(graph, {region_id(objects[k]) for k in sewn})
     order = [o.id for o in sequence_hint(graph) if o.id in sewn]
     travel = None
     if blocks:
-        stops = [
-            Stop(
+        ways = {k: [plans[k]] for k in order}
+        slots = {}
+
+        def stop(k):
+            """Every way to sew the object, with every place to enter it."""
+            places = [_entries(objects[k], p) for p in ways[k]]
+            slots[k] = [w for w, (a, _) in enumerate(places) for _ in a]
+            return Stop(
                 k,
                 color_id(objects[k].color),
-                *_entries(objects[k], plans[k]),
+                np.concatenate([a for a, _ in places]),
+                np.concatenate([b for _, b in places]),
                 set(below[k]),
             )
-            for k in order
-        ]
+
+        stops = [stop(k) for k in order]
+        base = list(order)
         order, entries, travel = arrange(stops, blocks)
-        for k, entry in zip(order, entries):
+        if travel["long_moves"]:
+            # A cut marker cannot carry these moves. Sew the objects before them
+            # from another end, and swap threads that no layer relation orders.
+            for k in dict.fromkeys(k for pair in travel["long_moves"] for k in pair):
+                if plans[k]["strategy"] != "running":
+                    progress("rejoining " + k)
+                    ways[k] = _ways(objects[k], plans[k])
+            stops = [stop(k) for k in base]
+            tries = min(48, max(4, 1000 // len(stops)))
+            for trial in block_orders(blocks, needs, tries):
+                progress("ordering threads")
+                got = arrange(stops, trial, rounds=3)
+                if rank(got[2]) < rank(travel):
+                    order, entries, travel = got
+                    blocks = trial
+                if not travel["moves_over_two_jumps"]:
+                    break
+        for k, entry, place in zip(order, entries, travel["slots"]):
             progress("joining " + k)
+            plans[k] = ways[k][slots[k][place]] if len(ways[k]) > 1 else plans[k]
             if plans[k]["strategy"] == "running":
                 if plans[k]["object"]["technique"] == "double_running":
                     moved = plan_object(objects[k], near=entry)
@@ -645,6 +691,7 @@ def digitize(graph, *, settings=None, progress=lambda *_: None):
                         plans[k] = moved
             else:
                 plans[k] = _enter(objects[k], plans[k], entry)
+        travel = {k: v for k, v in travel.items() if k != "slots"}
         constraints["color_order"] = blocks
         constraints["region_order"] = [region_id(objects[k]) for k in order]
     left = [k for k in plans if k not in sewn]

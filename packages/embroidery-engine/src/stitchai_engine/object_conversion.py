@@ -17,6 +17,7 @@ from .source_audit import audit
 MISSING = 0.02
 EXTRA = 0.02
 WRONG_COLOR = 0.05
+THREAD_COLOR = 15.0
 
 
 @dataclass
@@ -42,6 +43,12 @@ def differences(result):
         )
     if result["extra_share"] > EXTRA:
         out.append(f"{result['extra_share']:.1%} of the thread lies on bare ground")
+    for name, seen in result["threads"].items():
+        if seen["error"] > THREAD_COLOR:
+            out.append(
+                f"thread {name} does not match its color in the picture, "
+                f"rgb {seen['source_rgb']}"
+            )
     if (result["wrong_color_share"] or 0) > WRONG_COLOR:
         out.append(
             f"{result['wrong_color_share']:.1%} of the drawn area has another color"

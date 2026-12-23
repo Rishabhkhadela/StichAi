@@ -128,6 +128,36 @@ def test_shaded_thread_in_a_photo_is_one_color():
     assert len(imaging.separate_inks(imaging.ink_field(photo))) == 2
 
 
+def test_minimum_filter_shrinks_every_type():
+    a = np.zeros((9, 9), dtype=np.uint8)
+    a[2:7, 2:7] = 1
+    for kind in (np.uint8, bool, np.int32, np.float32):
+        assert imaging.window_min(a.astype(kind), 1).sum() == 9
+
+
+def test_thread_color_is_read_inside_the_thread():
+    # A soft picture with one broad gold shape and thin black lines.
+    def draw(d, k):
+        d.rectangle([10 * k, 10 * k, 60 * k, 90 * k], fill=(200, 165, 110))
+        for x in (80, 95, 110, 125):
+            d.rectangle([x * k, 10 * k, (x + 2) * k - 1, 90 * k], fill=(20, 20, 20))
+
+    im = Image.open(io.BytesIO(png((140, 100), draw))).convert("RGB")
+    soft = np.stack(
+        [
+            imaging.gaussian(np.asarray(im)[..., c].astype(np.float32), 0.9)
+            for c in range(3)
+        ],
+        axis=2,
+    )
+    im = Image.fromarray(soft.round().astype(np.uint8))
+    inks = imaging.separate_inks(imaging.ink_field(im))
+    gold = next(v for v in inks if v.hue is not None)
+    black = next(v for v in inks if v.hue is None)
+    assert np.abs(np.array(gold.rgb) - (200, 165, 110)).max() <= 8
+    assert max(black.rgb) < 110, "a thin line is not read as mid gray"
+
+
 def test_soft_small_mark_is_listed_with_the_size_it_needs():
     def draw(d, k):
         shades(d, k)
@@ -507,6 +537,7 @@ def test_order_keeps_layers_and_thread_blocks_with_short_moves():
         Stop("e", "navy", at(1, 1), at(1, 1), {"b"}),
     ]
     order, entries, report = arrange(stops, ["navy", "gold"])
+    assert len(report["slots"]) == len(order)
     assert order.index("e") > order.index("b") and order[-1] == "d"
     assert len(entries) == 5 and set(order) == set("abcde")
     assert report["longest_move_mm"] <= 40
@@ -616,3 +647,13 @@ def test_two_artworks_in_one_picture_need_a_choice():
     with pytest.raises(ValueError, match="separate artworks"):
         interpret(raw)
     assert interpret(raw, InterpretConfig(panel=1, width_mm=40)).objects
+
+
+def test_thread_orders_respect_layers():
+    from stitchai_engine.object_order import block_orders
+
+    needs = {"a": set(), "b": {"a"}, "c": set()}
+    got = block_orders(["a", "b", "c"], needs)
+    assert got[0] == ["a", "b", "c"] and len(got) == 3
+    assert all(v.index("a") < v.index("b") for v in got)
+    assert len(block_orders(list("abcdef"), {}, limit=10)) == 10

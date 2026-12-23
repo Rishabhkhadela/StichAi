@@ -62,7 +62,14 @@ def window_max(values, radius):
 
 
 def window_min(values, radius):
-    return -window_max(-np.asarray(values), radius)
+    """Separable square minimum filter. Unsigned types cannot simply be negated."""
+    values = np.asarray(values)
+    if values.dtype == bool:
+        return ~window_max(~values, radius)
+    if np.issubdtype(values.dtype, np.unsignedinteger):
+        top = np.iinfo(values.dtype).max
+        return top - window_max(top - values, radius)
+    return -window_max(-values, radius)
 
 
 def resize(values, factor):
@@ -559,16 +566,19 @@ def separate_inks(
     cloth = np.array(field.substrate_rgb) / 255
 
     def tone(members):
-        # Read the color inside the thread. A thin line has no inside, and blending
-        # with the cloth makes it pale, so only its darkest samples count.
+        # Read the color inside the thread, one pixel away from its edge. A thin line
+        # has no inside, and blending with the cloth makes it pale, so only its
+        # darkest samples count.
+        # Samples below half strength are blended edges, not thread.
         place = np.zeros(solid.shape, dtype=bool)
-        place[solid] = members
-        inside = (window_min(place.astype(np.uint8), 1) > 0)[solid]
-        chosen = field.absorbance[solid][members]
-        if inside.sum() >= 0.5 * members.sum():
-            chosen = vectors[inside]
-            level = 0.4
+        full = float(np.quantile(weight[members], 0.9))
+        place[solid] = members & (weight >= 0.6 * full)
+        inside = window_min(place, 1)[solid]
+        if inside.sum() >= max(16, 0.25 * members.sum()):
+            chosen = field.absorbance[solid][inside]
+            level = 0
         else:
+            chosen = field.absorbance[solid][members]
             level = 0.9
         depth = chosen.max(axis=1)
         chosen = chosen[depth >= np.quantile(depth, level)]
@@ -615,20 +625,27 @@ def _purity(rgb):
     return float((a.max() - a.min()) / max(float(a.max()), 1e-6))
 
 
-def ink_layers(absorbance, inks, *, softness=5.0):
-    """Split density between threads. Returns an array (inks, height, width)."""
+def ink_layers(absorbance, inks, *, softness=5.0, blend=2.0):
+    """Split density between threads. Returns an array (inks, height, width).
+
+    `blend` is how far, in pixels, the picture smears black into a color beside it.
+    """
     hue, tint = _tint(absorbance)
     plain = any(v.hue is None for v in inks)
     limit = np.full(tint.shape, NEUTRAL + 0.03, dtype=np.float32)
     colored = [v for v in inks if v.hue is not None]
     if plain and colored:
-        # Black beside a color blends into a dark shade of that color. Half of the
-        # color's own purity marks the middle of the blend, so the edge stays put.
         off = np.stack(
             [np.abs((hue - v.hue + 180) % 360 - 180) for v in colored]
         ).argmin(axis=0)
-        own = [_purity(v.rgb) for v in colored]
-        limit = np.maximum(limit, 0.5 * np.array(own, dtype=np.float32)[off])
+        own = np.array([_purity(v.rgb) for v in colored], dtype=np.float32)[off]
+        # Black beside a color blends into a dark shade of that color. Half of the
+        # color's own purity marks the middle of the blend, so the edge stays put.
+        # Without black nearby a dull shade is a narrow colored line: JPEG stores
+        # color at half resolution, which takes purity from anything that thin.
+        black = (tint < NEUTRAL) & (np.asarray(absorbance).max(axis=2) > 0.45)
+        share = np.where(dilate(black, blend), 0.5, 0.3)
+        limit = np.maximum(limit, share.astype(np.float32) * own)
     gray = 1 / (1 + np.exp((tint - limit) / 0.03)) if plain else 0 * tint
     score = []
     for ink in inks:

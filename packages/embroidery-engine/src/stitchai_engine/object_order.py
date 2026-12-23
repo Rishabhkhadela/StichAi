@@ -71,31 +71,32 @@ def arrange(stops, blocks, *, start=None, rounds=6):
 
     `blocks` is the thread order. `after` names objects that must be sewn earlier.
     """
-    result, picks = [], []
+    result, picks, chosen = [], [], []
     here = np.array([start if start is not None else (0.0, 0.0)])
     for color in blocks:
         group = [s for s in stops if s.color == color]
         if not group:
             continue
-        order, entry = _block(group, here, rounds)
-        result += [group[i].key for i in order]
-        picks += entry
-        last = group[order[-1]]
-        k = int(np.abs(last.entries - entry[-1]).max(axis=1).argmin())
-        here = last.exits[k : k + 1]
-    moves = []
-    byid = {s.key: s for s in stops}
-    before = None
-    for key, entry in zip(result, picks):
-        s = byid[key]
-        if before is not None:
-            moves.append(float(np.abs(before - np.asarray(entry)).max()))
-        k = int(np.abs(s.entries - entry).max(axis=1).argmin())
-        before = s.exits[k]
+        order, slots = _block(group, here, rounds)
+        for i, k in zip(order, slots):
+            result.append(group[i].key)
+            picks.append(tuple(map(float, group[i].entries[k])))
+            chosen.append((group[i], k))
+        here = group[order[-1]].exits[slots[-1]][None]
+    moves = [
+        float(np.abs(a.exits[i] - b.entries[k]).max())
+        for (a, i), (b, k) in zip(chosen, chosen[1:])
+    ]
     return (
         result,
-        [tuple(map(float, p)) for p in picks],
+        picks,
         dict(
+            slots=[k for _, k in chosen],
+            long_moves=[
+                [a.key, b.key]
+                for (a, _), (b, _), m in zip(chosen, chosen[1:], moves)
+                if m > SHORT
+            ],
             longest_move_mm=round(max(moves, default=0.0), 2),
             moves_over_two_jumps=sum(m > 24.2 for m in moves),
             moves_over_three_jumps=sum(m > 36.3 for m in moves),
@@ -175,5 +176,32 @@ def _block(group, here, rounds):
                     value, order, changed = new, trial, True
         if not changed:
             break
-    picks = _choices(order, cost, first)
-    return order, [tuple(group[i].entries[k]) for i, k in zip(order, picks)]
+    return order, _choices(order, cost, first)
+
+
+def block_orders(blocks, needs, limit=48):
+    """Thread orders that respect `needs`, the given one first. Bounded."""
+    out = [list(blocks)]
+
+    def grow(done, left):
+        if len(out) >= limit:
+            return
+        if not left:
+            if done != out[0]:
+                out.append(done)
+            return
+        for c in left:
+            if not needs.get(c, set()) & set(left):
+                grow([*done, c], [v for v in left if v != c])
+
+    grow([], list(blocks))
+    return out
+
+
+def rank(report):
+    """Compare two travel plans. Moves that no cut marker can carry count first."""
+    return (
+        report["moves_over_three_jumps"],
+        report["moves_over_two_jumps"],
+        report["total_move_mm"],
+    )

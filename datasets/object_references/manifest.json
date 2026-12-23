@@ -1,0 +1,39 @@
+{
+  "format": "stitchai-object-references-1",
+  "note": "The owner supplied these three designs as app screenshots. The image files are not in this repository: they show third-party artwork, and picture C carries a stock-library number. Place the files in .private/reference-assets to run the benchmark. Every run checks the hash first.",
+  "cases": [
+    {
+      "id": "reference-a",
+      "title": "Ornamental monogram A",
+      "file": ".private/reference-assets/reference_ab_screenshot.png",
+      "sha256": "b33a0d0481cc875608c8990cead2386c9707d71800c044332111a3b518b47703",
+      "crop": [15, 14, 310, 306],
+      "exclude": [],
+      "excluded_because": [],
+      "width_mm": 90,
+      "hoop_mm": [130, 130]
+    },
+    {
+      "id": "reference-b",
+      "title": "Geometric hoop sampler",
+      "file": ".private/reference-assets/reference_ab_screenshot.png",
+      "sha256": "b33a0d0481cc875608c8990cead2386c9707d71800c044332111a3b518b47703",
+      "crop": [327, 14, 622, 306],
+      "exclude": [[230, 0, 65, 30]],
+      "excluded_because": ["app share and bookmark buttons"],
+      "width_mm": 96,
+      "hoop_mm": [130, 130]
+    },
+    {
+      "id": "reference-c",
+      "title": "Mirrored peacock line art",
+      "file": ".private/reference-assets/reference_c_screenshot.png",
+      "sha256": "35171ee717fc97cfd53805e660f33e0191c74ec74ac7bed2dfec4f4fa9859dd6",
+      "crop": [20, 13, 320, 311],
+      "exclude": [[0, 284, 72, 14], [286, 282, 14, 16]],
+      "excluded_because": ["stock-library number", "rounded card corner"],
+      "width_mm": 96,
+      "hoop_mm": [130, 130]
+    }
+  ]
+}

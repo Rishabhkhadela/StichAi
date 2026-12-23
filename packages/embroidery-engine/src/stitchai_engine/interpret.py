@@ -156,7 +156,7 @@ def _masks(field, inks):
     drawn = density > np.maximum(0.16, 0.5 * peak)
     names = list(range(len(inks)))
     while True:
-        layers = imaging.ink_layers(up, [inks[i] for i in names])
+        layers = imaging.ink_layers(up, [inks[i] for i in names], blend=2 * UP)
         # Neighboring samples vote, so thread texture does not split one color.
         layers = np.stack([imaging.gaussian(v, 0.8 * UP) for v in layers])
         owner = np.where(drawn, layers.argmax(axis=0), -1)

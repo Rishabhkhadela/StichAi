@@ -96,7 +96,8 @@ def audit(raw, graph, document):
     unit = mm / k
     size = (im.width * k, im.height * k)
     rgb = np.asarray(im).astype(np.float32)
-    contrast = np.abs(rgb - _paper(rgb)).max(axis=2)
+    paper = _paper(rgb)
+    contrast = np.abs(rgb - paper).max(axis=2)
     skip = np.zeros(contrast.shape, dtype=bool)
     for x, y, w, h in graph.source.get("exclude_px", ()):
         skip[max(0, y) : y + h, max(0, x) : x + w] = True
@@ -153,9 +154,10 @@ def audit(raw, graph, document):
     total = max(1, int(ink.sum()))
 
     # Color is judged away from edges, where the picture itself is blended.
-    core = imaging.distance(ink, limit=reach) > max(0.8 * k, 1)
-    core &= sewn
+    inner = imaging.distance(ink, limit=max(reach, 2 * k + 1))
+    core = (inner > max(0.8 * k, 1)) & sewn
     mean_error = wrong_share = None
+    threads = {}
     wrong = np.zeros_like(core)
     if core.any():
         ys, xs = np.nonzero(core)
@@ -164,10 +166,34 @@ def audit(raw, graph, document):
             np.minimum(ys // k, im.height - 1), np.minimum(xs // k, im.width - 1)
         ]
         palette = np.array([graph.colors[n] for n in names], dtype=np.float32)
-        gap = np.linalg.norm(_lab(seen) - _lab(palette)[owner[core] - 1], axis=1)
+        thread = palette[owner[core] - 1]
+        gap = np.linalg.norm(_lab(seen) - _lab(thread), axis=1)
+        # A line of two or three pixels is blended with the cloth all the way
+        # through. There, any mix of this thread and the cloth is the right color.
+        thin = inner[core] <= 2 * k
+        cloth = np.broadcast_to(paper, rgb.shape)[
+            np.minimum(ys // k, im.height - 1), np.minimum(xs // k, im.width - 1)
+        ]
+        for part in (0.4, 0.55, 0.7, 0.85):
+            mix = part * thread[thin] + (1 - part) * cloth[thin]
+            gap[thin] = np.minimum(
+                gap[thin], np.linalg.norm(_lab(seen[thin]) - _lab(mix), axis=1)
+            )
         mean_error = round(float(gap.mean()), 2)
         wrong[ys, xs] = gap > COLOR_LIMIT
         wrong_share = round(float(wrong.sum()) / total, 5)
+        # The picture's typical color under each thread, against the spool to load.
+        for i, name in enumerate(names):
+            under = seen[(owner[core] == i + 1) & ~thin]
+            if len(under) * unit**2 < 1:
+                continue
+            typical = np.median(under, axis=0)
+            error = np.linalg.norm(_lab(typical[None]) - _lab(palette[i : i + 1]))
+            threads[name] = dict(
+                source_rgb=[int(round(float(v))) for v in typical],
+                error=round(float(error), 1),
+                area_mm2=round(len(under) * unit**2, 1),
+            )
 
     bare = ~ink & ~outside
     labels, counts = imaging.components(bare, diagonal=False)
@@ -201,6 +227,7 @@ def audit(raw, graph, document):
         extra=_clusters(extra, 0.05, unit**2, place),
         color_error_mean=mean_error,
         color_limit=COLOR_LIMIT,
+        threads=threads,
         wrong_color_share=wrong_share,
         wrong_color=_clusters(wrong, 0.3, unit**2, place),
         openings=opened,

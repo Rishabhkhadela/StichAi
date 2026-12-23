@@ -781,6 +781,19 @@ def _extend(column, polygon, cfg, degree, corners=()):
     return Column(p, r, False, nodes, column.ends)
 
 
+def _assemble(ribbons, polygon, cfg):
+    """Columns with their final ends, and how many strokes meet at each node."""
+    ribbons = split_corners(ribbons, cfg)
+    degree = Counter(k for v in ribbons for k in (v.a, v.b))
+    columns = join(ribbons, cfg)
+    corners = _hosts(columns)
+    columns = [
+        _extend(col, polygon, cfg, degree, corners.get(c, ()))
+        for c, col in enumerate(columns)
+    ]
+    return columns, degree
+
+
 def digitize(ribbons, polygon, cfg=None, *, near=None):
     """Sew one connected stroke component. Returns (needles, kinds, report)."""
     cfg = cfg or ColumnConfig()
@@ -793,17 +806,7 @@ def digitize(ribbons, polygon, cfg=None, *, near=None):
     ribbons, centers = _attach(ribbons, flowers)
     if not ribbons:
         return _lone_rosette(flowers[0], polygon, cfg)
-    ribbons = split_corners(ribbons, cfg)
-    degree = Counter()
-    for v in ribbons:
-        degree[v.a] += 1
-        degree[v.b] += 1
-    columns = join(ribbons, cfg)
-    corners = _hosts(columns)
-    columns = [
-        _extend(col, polygon, cfg, degree, corners.get(c, ()))
-        for c, col in enumerate(columns)
-    ]
+    columns, degree = _assemble(ribbons, polygon, cfg)
     if len(columns) > 1500:
         raise ValueError("column budget")
     # Which columns pass through each node, and which only end there.
@@ -1033,11 +1036,8 @@ def rails(ribbons, polygon, cfg=None):
     ribbons, _ = _attach(ribbons, find_rosettes(ribbons, polygon, cfg))
     if not ribbons:
         return []
-    ribbons = split_corners(ribbons, cfg)
-    degree = Counter(k for v in ribbons for k in (v.a, v.b))
     out = []
-    for col in join(ribbons, cfg):
-        col = _extend(col, polygon, cfg, degree)
+    for col in _assemble(ribbons, polygon, cfg)[0]:
         sec = _Sections(col, polygon, cfg, 0, len(col.points) - 1)
         out.append(
             dict(
