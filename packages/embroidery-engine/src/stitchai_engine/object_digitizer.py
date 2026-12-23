@@ -5,7 +5,7 @@ from collections import Counter
 from dataclasses import asdict
 
 import numpy as np
-from shapely.geometry import LineString, Point, mapping, shape
+from shapely.geometry import LineString, MultiLineString, Point, mapping, shape
 
 from . import column_satin, direction_fill, linework
 from .layered import Settings, StitchLayer
@@ -644,6 +644,36 @@ def _ways(o, plan, fabric=None, limit=4):
     return out
 
 
+# Up to this many objects count as a small design.
+FEW = 40
+
+
+def _worth_rejoining(moves, objects):
+    """Objects that are worth planning again from other ends.
+
+    In a small design that is quick, so every longer move gets the chance. Objects of a
+    large design can be farther apart than any marker carries. No other end helps then,
+    and planning every end of a large object takes seconds.
+    """
+    from .object_order import FAR, LONG
+
+    if len(objects) <= FEW:
+        return list(dict.fromkeys(k for a, b, _ in moves for k in (a, b)))
+    out = {}
+    for a, b, move in moves:
+        # Per axis, two shapes are at least this far apart.
+        gap = _outline(objects[a]).distance(_outline(objects[b])) / math.sqrt(2)
+        if any(gap <= limit < move for limit in (LONG, FAR)):
+            out[a] = None
+    return list(out)
+
+
+def _outline(o):
+    if o.polygon is not None:
+        return o.polygon
+    return MultiLineString([s.points for s in o.strokes])
+
+
 def _gates(objects):
     """Line ends that lie inside a solid object of the same thread, by object.
 
@@ -796,7 +826,7 @@ def digitize(graph, *, settings=None, progress=lambda *_: None):
         if travel["long_moves"]:
             # A cut marker cannot carry these moves. Sew the objects before them
             # from another end, and swap threads that no layer relation orders.
-            for k in dict.fromkeys(k for pair in travel["long_moves"] for k in pair):
+            for k in _worth_rejoining(travel["long_moves"], objects):
                 if plans[k]["strategy"] != "running":
                     progress("rejoining " + k)
                     ways[k] = _ways(objects[k], plans[k], fabric)

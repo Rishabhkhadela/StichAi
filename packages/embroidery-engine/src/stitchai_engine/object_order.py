@@ -12,9 +12,12 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-# Two jump records of 12.1 mm per axis fit the strictest supported marker.
+# A jump record moves 12.1 mm per axis. Two of them are cheap in every profile.
 SHORT = 23.5
+# Three. A Brother count of five has no room for more after its own marker.
 LONG = 35.5
+# Six. The same holds for a count of eight, the largest one that is documented.
+FAR = 71.5
 # A cut takes about as long as this much extra travel, in millimeters.
 CUT = 25.0
 
@@ -30,8 +33,6 @@ class Stop:
     after: set = field(default_factory=set)
 
 
-# Eight full jumps. No documented marker sequence travels further after a cut.
-FAR = 96.0
 # Three full jumps. A longer first move can already be read as a cut.
 OPENING = 36.0
 
@@ -112,7 +113,7 @@ def arrange(stops, blocks, *, start=None, rounds=6, kicks=12):
         dict(
             slots=[k for _, k in chosen],
             long_moves=[
-                [a.key, b.key]
+                [a.key, b.key, round(m, 2)]
                 for (a, _), (b, _), m in zip(chosen, chosen[1:], moves)
                 if m > SHORT
             ],

@@ -4,7 +4,7 @@ import math
 from dataclasses import replace
 
 import numpy as np
-from shapely import STRtree, distance, points, prepare
+from shapely import STRtree, dwithin, points, prepare
 from shapely.geometry import LineString, MultiLineString, Polygon
 from shapely.ops import unary_union
 
@@ -253,7 +253,8 @@ def _turns(ring, other, touch, arm, skip):
     d = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(p, axis=0).T))])
     s = np.arange(n) * d[-1] / n
     q = np.stack([np.interp(s, d, p[:, k]) for k in (0, 1)], axis=1)
-    contact = distance(other, points(q)) <= touch
+    # `other` is prepared. This is much faster than the exact distance.
+    contact = dwithin(other, points(q), touch)
     if contact.all() or not contact.any():
         return []
     k, m = int(arm / step), int(skip / step)

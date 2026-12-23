@@ -36,6 +36,11 @@ function detailCount(details) {
   if (!details) return "\u2014";
   return Object.values(details.counts).reduce((a, b) => a + b, 0);
 }
+// Saved changes make the difference between the first two modes. The third mode is
+// the same reading at a larger size.
+export function modeOf(changes) {
+  return changes ? "optimized with your changes" : "maximum fidelity";
+}
 export function fitText(fits) {
   return fits
     .map(
@@ -87,10 +92,26 @@ export function mountReview(root, { review, threads, approval, actions }) {
     return c;
   };
   const spool = (id) => "T" + (threads.indexOf("color-" + id) + 1);
+  // The page numbers threads. Internal color names mean nothing to the owner.
+  const named = (text) => text.replace(/\bink-\d+\b/g, spool);
 
+  make(
+    root,
+    "p",
+    "This version: " +
+      modeOf(review.changes.length) +
+      ", " +
+      review.size_mm.map((v) => v.toFixed(1)).join(" \u00d7 ") +
+      " mm.",
+  );
   // Proposed changes. Each one becomes a version of its own.
   if (review.proposals.length) {
-    const box = group("Proposed changes \u00b7 " + review.proposals.length, true);
+    const box = group(
+      "Optimize at this size \u00b7 " +
+        review.proposals.length +
+        (review.proposals.length === 1 ? " proposal" : " proposals"),
+      true,
+    );
     make(
       box,
       "p",
@@ -98,9 +119,9 @@ export function mountReview(root, { review, threads, approval, actions }) {
     );
     for (const p of review.proposals) {
       const card = make(box, "div", "", "decision");
-      make(card, "b", p.title);
-      make(card, "p", p.reason);
-      make(card, "p", "What changes: " + p.visible_change + ".");
+      make(card, "b", named(p.title));
+      make(card, "p", named(p.reason));
+      make(card, "p", "What changes: " + named(p.visible_change) + ".");
       const label = make(card, "label", "", "check");
       const tick = make(label, "input");
       tick.type = "checkbox";
@@ -146,7 +167,7 @@ export function mountReview(root, { review, threads, approval, actions }) {
   }
 
   // Size and hoop.
-  const size = group("Size and hoop");
+  const size = group("Enlarge \u00b7 size and hoop");
   make(
     size,
     "p",

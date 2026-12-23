@@ -1,6 +1,12 @@
 import { Playback } from "./playback.js";
 import { mount } from "./editor.js";
-import { CAUSES, compareVersions, hoopFor, mountReview } from "./review.js";
+import {
+  CAUSES,
+  compareVersions,
+  hoopFor,
+  modeOf,
+  mountReview,
+} from "./review.js";
 let editor,
   dirty = false,
   historyRows = [],
@@ -232,9 +238,7 @@ async function compare(rows, seq) {
         report,
         picture,
         current: row.id === current?.id,
-        label: saved
-          ? saved + (saved === 1 ? " saved change" : " saved changes")
-          : "as read from the artwork",
+        label: modeOf(saved),
       };
     }),
   );

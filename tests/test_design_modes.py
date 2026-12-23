@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw
 from shapely.geometry import LineString, Polygon, box
 from shapely.ops import unary_union
 from stitchai_engine import design_modes as modes
-from stitchai_engine import linework, size_limits
+from stitchai_engine import linework, object_digitizer, size_limits
 from stitchai_engine.interpret import (
     LONGEST_SATIN,
     InterpretConfig,
@@ -347,3 +347,17 @@ def test_a_relation_is_not_added_twice():
     done = apply_edits(graph, [dict(op="grow_mark", object="dot")])
     assert len(done.relations) == 1
     assert linework.visible(done.get("dot")).length > 0
+
+
+def test_a_large_design_is_not_planned_again_without_a_chance(monkeypatch):
+    """Per axis, a cut carries three jumps in the usual profiles and six at most."""
+    at = dict(a=0, b=30, c=130, d=290)
+    objects = {k: thing(k, "fill", box(x, 0, x + 5, 5)) for k, x in at.items()}
+    moves = [["a", "b", 40.0], ["b", "c", 99.0], ["c", "d", 160.0], ["a", "b", 30.0]]
+    monkeypatch.setattr(object_digitizer, "FEW", 3)
+    # a to b can come below three jumps and b to c below six. c to d never can.
+    assert object_digitizer._worth_rejoining(moves, objects) == ["a", "b"]
+    assert object_digitizer._worth_rejoining(moves[2:], objects) == []
+    # A small design tries every end, because that is quick.
+    monkeypatch.setattr(object_digitizer, "FEW", 40)
+    assert object_digitizer._worth_rejoining(moves, objects) == ["a", "b", "c", "d"]
