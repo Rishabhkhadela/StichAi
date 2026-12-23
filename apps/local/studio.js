@@ -1,5 +1,6 @@
 import { Playback } from "./playback.js";
 import { mount } from "./editor.js";
+import { CAUSES, compareVersions, hoopFor, mountReview } from "./review.js";
 let editor,
   dirty = false,
   historyRows = [],
@@ -82,7 +83,15 @@ function clear() {
   sim?.dispose();
   sim = null;
   canvas.getContext("2d").clearRect(0, 0, 960, 680);
-  for (const id of ["actions", "images", "colors", "details", "downloads"])
+  for (const id of [
+    "actions",
+    "images",
+    "colors",
+    "details",
+    "downloads",
+    "review",
+    "versions",
+  ])
     el(id).replaceChildren();
   urls.forEach((u) => URL.revokeObjectURL(u));
   urls = [];
@@ -166,6 +175,80 @@ async function saveEdit(payload) {
     lock(false);
   }
 }
+// One accepted proposal becomes a version of its own.
+async function propose(item, expected) {
+  if (busy) return;
+  if (dirty) return say("Save or discard your draft first.");
+  lock(true);
+  const key = current.id;
+  try {
+    const row = await (
+      await api("/" + key + "/proposals/" + encodeURIComponent(item.key), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ accepted: true, expected }),
+      })
+    ).json();
+    redo.set(key, row.id);
+    await openJob(row, true, true);
+    await poll();
+  } catch (e) {
+    say(e.message);
+  } finally {
+    lock(false);
+  }
+}
+// Fill the form for a larger version. The owner still starts the conversion.
+function enlarge(larger) {
+  const set = (name, value) =>
+    (form.elements.namedItem(name).value = value);
+  set("width_mm", larger.width_mm);
+  const hoop = hoopFor(larger.fits);
+  if (hoop) {
+    set("hoop_width", hoop[0]);
+    set("hoop_height", hoop[1]);
+  }
+  form.scrollIntoView({ block: "start" });
+  say(
+    "Width set to " +
+      larger.width_mm +
+      " mm" +
+      (hoop
+        ? " and hoop to " + hoop.join(" × ") + " mm"
+        : ". No listed machine field is large enough") +
+      ". Check the settings, then convert a new version.",
+  );
+}
+async function compare(rows, seq) {
+  const versions = await Promise.all(
+    rows.map(async (row) => {
+      const [report, picture] = await Promise.all([
+        api("/" + row.id + "/validation.json").then((v) => v.json()),
+        api("/" + row.id + "/realistic.png").then((v) => v.arrayBuffer()),
+      ]);
+      const saved = (JSON.parse(row.config).object_revisions || []).length;
+      return {
+        id: row.id,
+        report,
+        picture,
+        current: row.id === current?.id,
+        label: saved
+          ? saved + (saved === 1 ? " saved change" : " saved changes")
+          : "as read from the artwork",
+      };
+    }),
+  );
+  if (seq !== revision) return;
+  for (const v of versions) {
+    v.url = URL.createObjectURL(new Blob([v.picture], { type: "image/png" }));
+    urls.push(v.url);
+  }
+  compareVersions(el("versions"), versions, (id) => {
+    const row = historyRows.find((r) => r.id === id);
+    if (row) openJob(row).catch((e) => say(e.message));
+  });
+  el("versions").scrollIntoView({ block: "start" });
+}
 async function openJob(j, select = true, internal = false) {
   if (
     !j ||
@@ -240,9 +323,15 @@ async function openJob(j, select = true, internal = false) {
     });
   }
   if (!j.result) {
-    if (j.status === "failed") {
+    if (["failed", "cancelled"].includes(j.status)) {
       const info = await (await api(base + "diagnostics")).json();
       if (seq !== revision) return;
+      if (info.stopped) {
+        say(info.stopped.title);
+        add("details", "h3", info.stopped.title);
+        add("details", "p", info.stopped.advice);
+      }
+      if (j.status === "cancelled") return;
       const last = info.events.findLast((e) => e.exception),
         exit = info.events.findLast((e) => e.kind === "exit");
       const stage = info.events.findLast((e) => e.kind === "stage");
@@ -254,14 +343,11 @@ async function openJob(j, select = true, internal = false) {
           " · Worker exit " +
           (exit?.code ?? "unknown") +
           " · " +
-          (last?.exception || j.stage),
+          (last?.exception || j.stage) +
+          (info.stopped?.peak_memory_mb
+            ? " · Peak memory " + info.stopped.peak_memory_mb + " MB"
+            : ""),
       );
-      if (j.stage.includes("INTERRUPTED") || j.stage === "TIMEOUT")
-        add(
-          "details",
-          "p",
-          "Save the diagnostic report. Check free disk space and workspace permissions, then run the Windows smoke test in a separate folder.",
-        );
       button("actions", "Download diagnostics", () => {
         const a = document.createElement("a");
         a.download = "worker-" + j.id + ".json";
@@ -367,9 +453,9 @@ async function openJob(j, select = true, internal = false) {
         " outside the drawing, " +
         share(a.wrong_color_share) +
         " in another color, " +
-        a.openings_kept +
+        (a.openings_in_picture?.kept ?? a.openings_kept) +
         " of " +
-        a.openings +
+        (a.openings_in_picture?.found ?? a.openings) +
         " open spaces kept.",
     );
     for (const w of r.warnings) add("details", "p", w);
@@ -495,6 +581,67 @@ async function openJob(j, select = true, internal = false) {
       el("form").inert = value || busy;
     },
   });
+  if (!result.files["review.json"]) return;
+  const [review, approval] = await Promise.all([
+    get("review.json"),
+    get("approval"),
+  ]);
+  if (seq !== revision) return;
+  const mark = (rows, active) =>
+    editor.mark(
+      rows.map((v) => ({
+        at: v.at_mm,
+        size: Math.max(...v.size_mm),
+        tone: CAUSES[v.cause][0],
+        active: v === active,
+      })),
+    );
+  const located = review.limits.features.filter((v) => v.at_mm);
+  const panel = mountReview(el("review"), {
+    review,
+    threads: Object.keys(data.threads),
+    approval,
+    actions: {
+      propose: (item) => propose(item, data.native),
+      enlarge,
+      overlay: (on) => mark(on ? located : []),
+      show: (item) => {
+        if (!item.at_mm) return;
+        mark(located, item);
+        editor.center(item.at_mm);
+        el("map").scrollIntoView({ block: "nearest" });
+      },
+      approve: async (approved) => {
+        if (busy) return;
+        if (dirty) return say("Save or discard your draft first.");
+        try {
+          const answer = await (
+            await api(base + "approval", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ approved, expected: data.native }),
+            })
+          ).json();
+          if (seq === revision) panel.paint(answer);
+        } catch (e) {
+          say(e.message);
+        }
+      },
+    },
+  });
+  // Different sizes and saved changes of the same artwork, newest first.
+  const family = historyRows
+    .filter(
+      (row) =>
+        row.project === j.project &&
+        row.status === "done" &&
+        JSON.parse(row.result).files["review.json"],
+    )
+    .slice(0, 6);
+  if (family.length > 1)
+    button("actions", "Compare " + family.length + " versions", () =>
+      compare(family, seq),
+    );
 }
 let requested = new URLSearchParams(location.search).get("job");
 async function refresh() {

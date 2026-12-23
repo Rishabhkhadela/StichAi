@@ -415,3 +415,63 @@ summary {
 .check input {
   width: auto;
 }
+#review .panel {
+  border-top: 1px solid #dae5e3;
+  padding: 10px 0;
+}
+#review summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+#review details details {
+  margin: 8px 0 8px 10px;
+}
+#review small {
+  display: block;
+}
+#review .limit {
+  border-bottom: 1px solid #edf2f1;
+  padding: 6px 0;
+}
+#review .limit p {
+  margin: 0 0 6px;
+}
+#review .dot {
+  font-size: 13px;
+}
+#review canvas {
+  height: 14px;
+  vertical-align: -2px;
+  width: 14px;
+}
+.versions {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+}
+.versions figure {
+  background: white;
+  border: 1px solid #dae5e3;
+  border-radius: 8px;
+  margin: 0;
+  min-width: 0;
+  padding: 10px;
+}
+.versions img {
+  height: 240px;
+  object-fit: contain;
+  width: 100%;
+}
+.versions table {
+  border-collapse: collapse;
+  font-size: 12px;
+  margin: 8px 0;
+  width: 100%;
+}
+.versions td {
+  border-top: 1px solid #edf2f1;
+  padding: 4px 2px;
+}
+.versions td:last-child {
+  text-align: right;
+}

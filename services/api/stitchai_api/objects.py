@@ -5,6 +5,7 @@ from time import perf_counter
 
 from PIL import Image, ImageDraw
 from shapely.geometry import shape
+from stitchai_engine import design_modes, size_limits
 from stitchai_engine.decomposition import cuts
 from stitchai_engine.grid_planning import capability
 from stitchai_engine.interpret import InterpretConfig
@@ -14,6 +15,7 @@ from stitchai_engine.object_graph import GraphError
 from stitchai_engine.simulation import load_scene
 from stitchai_engine.simulation_cli import viewer
 from stitchai_engine.simulation_render import render
+from stitchai_engine.source_audit import scene as source_scene
 from stitchai_engine.stai import canonical, parse, verify
 
 from .config import ENGINE, Problem
@@ -160,6 +162,14 @@ def process_objects(data, c, s, stage, export, *, why="chosen by user"):
     files["design.stai"] = native
     files["object_graph.json"] = canonical(graph.to_dict())
     files["source_audit.json"] = canonical(result.audit)
+    tick("checking_details", files["source_audit.json"])
+    seen = source_scene(data, graph, doc)
+    limits = size_limits.analyse(data, graph, doc, result.audit, seen=seen)
+    offered = design_modes.proposals(graph, limits, seen)
+    files["review.json"] = canonical(
+        design_modes.review(graph, doc, result.audit, limits, offered)
+    )
+    del seen
     files["segmented.png"] = png(_picture(graph, pre.image.size))
     tick("validating_export", native)
     status, reason = "NOT_REQUESTED", None
@@ -220,6 +230,9 @@ def process_objects(data, c, s, stage, export, *, why="chosen by user"):
             decisions=decisions(graph),
             audit={k: v for k, v in result.audit.items() if not isinstance(v, list)},
             moves=result.travel,
+            details={
+                k: v for k, v in limits.items() if k not in ("features", "limits")
+            },
         ),
         engine=ENGINE,
         source=digest(data),

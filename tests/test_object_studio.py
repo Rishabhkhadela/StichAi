@@ -198,16 +198,17 @@ def test_object_edits_from_the_form():
     script = (
         source
         + """
-const row = { source_color: "color-ink-01", source_rgb: [16, 32, 48] };
+const row = { source_color: "color-ink-01", source_rgb: [16, 32, 48], pitch: 0.4 };
 const item = { object: "fill-001", technique: "directional_fill", angle_deg: 30,
   review: "automatic" };
 const same = { technique: "directional_fill", angle: 30, front: "",
-  rgb: "#102030", keep: true };
+  rgb: "#102030", keep: true, spacing: 0.4 };
 console.log(JSON.stringify([
   objectEdits(row, item, same),
   objectEdits(row, item, { ...same, technique: "satin", angle: 5 }),
   objectEdits(row, item, { ...same, angle: 45, front: "ring-001",
     rgb: "#ff0000", keep: false }),
+  objectEdits(row, item, { ...same, spacing: 0.5 }),
 ]));
 """
     )
@@ -219,7 +220,8 @@ console.log(JSON.stringify([
         encoding="utf8",
         check=True,
     )
-    none, technique, several = json.loads(run.stdout)
+    none, technique, several, spacing = json.loads(run.stdout)
+    assert spacing == [dict(op="set_spacing", object="fill-001", spacing_mm=0.5)]
     assert none == []
     assert technique == [dict(op="set_technique", object="fill-001", technique="satin")]
     assert [e["op"] for e in several] == [

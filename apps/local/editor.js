@@ -42,6 +42,12 @@ export function objectEdits(row, item, form) {
     Math.abs(form.angle - (item.angle_deg ?? 0)) > 1e-9
   )
     out.push({ op: "set_angle", object: key, angle_deg: form.angle });
+  if (
+    ["directional_fill", "satin", "radial_satin"].includes(form.technique) &&
+    Number.isFinite(form.spacing) &&
+    Math.abs(form.spacing - row.pitch) > 1e-9
+  )
+    out.push({ op: "set_spacing", object: key, spacing_mm: form.spacing });
   if (form.front) out.push({ op: "set_above", a: key, b: form.front });
   if (form.rgb && form.rgb.toLowerCase() !== hex(row.source_rgb))
     out.push({
@@ -120,7 +126,8 @@ export function mount({
     base,
     drag,
     dirty = false,
-    assign = false;
+    assign = false,
+    spots = [];
   const paths = rows.map((r) => {
     const { type, coordinates } = r.geometry,
       body = new Path2D(),
@@ -203,6 +210,16 @@ export function mount({
       c.lineWidth = 4 / scale;
       c.stroke(p.holes);
       c.setLineDash([]);
+    }
+    for (const s of spots) {
+      c.beginPath();
+      c.arc(s.at[0], -s.at[1], Math.max(s.size / 2 + 0.5, 9 / scale), 0, 7);
+      c.lineWidth = (s.active ? 8 : 4) / scale;
+      c.strokeStyle = "#ffffffd0";
+      c.stroke();
+      c.lineWidth = (s.active ? 5 : 2.5) / scale;
+      c.strokeStyle = s.tone;
+      c.stroke();
     }
     c.resetTransform();
     $("focus").textContent =
@@ -387,6 +404,7 @@ export function mount({
     return objectEdits(r, report.regions[active], {
       technique: $("technique").value,
       angle: $("objectAngle").valueAsNumber,
+      spacing: $("objectSpacing").valueAsNumber,
       front: $("front").value,
       rgb: $("objectThread").value,
       keep: $("keep").checked,
@@ -418,7 +436,8 @@ export function mount({
     $("technique").value = q.technique;
     $("technique").disabled = kinds.length < 2;
     $("objectAngle").value = q.angle_deg ?? 0;
-    $("angleRow").hidden = q.technique !== "directional_fill";
+    $("objectSpacing").value = r.pitch;
+    showFields(q.technique);
     $("front").replaceChildren(
       new Option("Keep the current order", ""),
       ...rows.flatMap((o, i) =>
@@ -433,6 +452,14 @@ export function mount({
     $("keep").checked = q.review !== "excluded";
     // Nothing can be sewn here, so the only choice is to accept leaving it out.
     $("keep").disabled = q.technique === "none" && q.review === "excluded";
+  }
+  function showFields(technique) {
+    $("angleRow").hidden = technique !== "directional_fill";
+    $("spacingRow").hidden = ![
+      "directional_fill",
+      "satin",
+      "radial_satin",
+    ].includes(technique);
   }
   function mark(value) {
     dirty = value;
@@ -547,7 +574,7 @@ export function mount({
     await save({ region: rows[active].region, options, expected: data.native });
   });
   listen($("objectForm"), "input", () => {
-    $("angleRow").hidden = $("technique").value !== "directional_fill";
+    showFields($("technique").value);
     mark(draft().length > 0);
   });
   listen($("discardObject"), "click", () => select(active, true));
@@ -565,7 +592,9 @@ export function mount({
       data.parent.slice(0, 6) +
       " → " +
       job.id.slice(0, 6) +
-      (data.change?.edits?.[0]?.op === "accept_omissions"
+      (data.change?.title
+        ? " · " + data.change.title
+        : data.change?.edits?.[0]?.op === "accept_omissions"
         ? " · small marks left out"
         : data.change?.edits?.[0]?.op === "fabric"
           ? " · prepared for " + data.change.edits[0].name
@@ -582,6 +611,17 @@ export function mount({
   select(active);
   return {
     draw,
+    // Circles over the artwork, in design millimeters with Y upward.
+    mark(list) {
+      spots = list;
+      draw();
+    },
+    center([x, y]) {
+      scale = Math.max(scale, base * 3);
+      ox = map.width / 2 - x * scale;
+      oy = map.height / 2 + y * scale;
+      draw();
+    },
     dispose() {
       controller.abort();
       $("workbench").hidden = $("inspector").hidden = true;

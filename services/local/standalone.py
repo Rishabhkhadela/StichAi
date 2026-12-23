@@ -47,6 +47,7 @@ ASSETS = {
     "workflow.js": "text/javascript",
     "index.html": "text/html",
     "editor.js": "text/javascript",
+    "review.js": "text/javascript",
     "studio.js": "text/javascript",
     "playback.js": "text/javascript",
     "style.css": "text/css",
@@ -64,6 +65,7 @@ PUBLIC = {
     "design.dst",
     "object_graph.json",
     "source_audit.json",
+    "review.json",
     "configuration.json",
     "thread_chart.csv",
     "roundtrip.json",
@@ -139,6 +141,20 @@ class ObjectRevision(LocalDesign):
 class ObjectEdit(BaseModel):
     model_config = ConfigDict(extra="forbid")
     edits: list[dict] = Field(min_length=1, max_length=200)
+    expected: str = Field(pattern="^[a-f0-9]{64}$")
+
+
+class Proposal(BaseModel):
+    """The owner accepts one named change that is visible in the artwork."""
+
+    model_config = ConfigDict(extra="forbid")
+    accepted: Literal[True]
+    expected: str = Field(pattern="^[a-f0-9]{64}$")
+
+
+class Approval(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    approved: bool
     expected: str = Field(pattern="^[a-f0-9]{64}$")
 
 
@@ -474,6 +490,10 @@ class Store:
         self.sql(
             "CREATE TABLE IF NOT EXISTS worker_events(job TEXT, stamp REAL, kind TEXT, info TEXT)"
         )
+        self.sql(
+            "CREATE TABLE IF NOT EXISTS version_approvals("
+            "job TEXT PRIMARY KEY, native TEXT, stamp REAL)"
+        )
         creative.migrate(self)
 
     def sql(self, statement, params=()):
@@ -611,7 +631,48 @@ class Store:
         """Approved artwork keeps the region path where that path completes it."""
         return LocalDesign(width_mm=width, interpretation="auto")
 
-    def edit_objects(self, key, edit):
+    def propose(self, key, name, request):
+        """Save one accepted proposal as a new version of its own."""
+        with self.lock:
+            offered = json.loads(self.read(key, "review.json"))["proposals"]
+            found = next((p for p in offered if p["key"] == name), None)
+            if found is None:
+                raise HTTPException(404, "This version has no such proposal")
+            # The edits come from the published file, never from the browser.
+            edit = ObjectEdit.model_construct(
+                edits=found["edits"], expected=request.expected
+            )
+            return self.edit_objects(
+                key, edit, note=dict(proposal=name, title=found["title"])
+            )
+
+    def approval(self, key, request=None):
+        """The owner's decision about exactly these stitches."""
+        with self.lock:
+            row = self.get(key)
+            if row["status"] != "done":
+                raise HTTPException(409, "Only a finished version can be approved")
+            native = digest(self.read(key, "design.stai"))
+            if request is not None:
+                if request.expected != native:
+                    raise HTTPException(409, "This version changed. Reopen it.")
+                self.sql("DELETE FROM version_approvals WHERE job=?", (key,))
+                if request.approved:
+                    self.sql(
+                        "INSERT INTO version_approvals VALUES(?,?,?)",
+                        (key, native, time.time()),
+                    )
+            rows = self.sql("SELECT * FROM version_approvals WHERE job=?", (key,))
+            valid = bool(rows) and rows[0]["native"] == native
+            return dict(
+                job=key,
+                native=native,
+                approved=valid,
+                time=rows[0]["stamp"] if valid else None,
+                covers="The artwork as these stitches show it. It is no machine test.",
+            )
+
+    def edit_objects(self, key, edit, note=None):
         """Save object edits as a new version. The parent version never changes."""
         with self.lock:
             row = self.get(key)
@@ -650,7 +711,9 @@ class Store:
                     dict(parent_sha256=graph.sha256, edits=edit.edits),
                 ],
                 parent=key,
-                change=dict(edits=edit.edits, parent_native=edit.expected),
+                change=dict(
+                    edits=edit.edits, parent_native=edit.expected, **(note or {})
+                ),
             )
             return self.enqueue(
                 row["name"], self.read(key, "source"), settings, row["project"]
@@ -904,18 +967,20 @@ def create_local(store, token, port, shutdown=lambda: None):
     @app.get("/api/jobs/{key}/diagnostics")
     def diagnostics(key: UUID):
         j = store.get(key.hex)
+        events = [
+            dict(time=e["stamp"], kind=e["kind"], **json.loads(e["info"]))
+            for e in store.sql(
+                "SELECT * FROM worker_events WHERE job=? ORDER BY rowid", (key.hex,)
+            )
+        ]
         return dict(
             job=key.hex,
             status=j["status"],
             stage=j["stage"],
             published=j["status"] == "done",
             current=runtime.identity(),
-            events=[
-                dict(time=e["stamp"], kind=e["kind"], **json.loads(e["info"]))
-                for e in store.sql(
-                    "SELECT * FROM worker_events WHERE job=? ORDER BY rowid", (key.hex,)
-                )
-            ],
+            stopped=runtime.explain(j["status"], j["stage"], events),
+            events=events,
         )
 
     @app.get("/")
@@ -985,6 +1050,18 @@ def create_local(store, token, port, shutdown=lambda: None):
         except ValueError:
             raise HTTPException(422, "Invalid object edit") from None
         return await run_in_threadpool(store.edit_objects, key.hex, request)
+
+    @app.post("/api/jobs/{key}/proposals/{name}")
+    def propose(key: UUID, name: str, request: Proposal):
+        return store.propose(key.hex, name, request)
+
+    @app.get("/api/jobs/{key}/approval")
+    def approval(key: UUID):
+        return store.approval(key.hex)
+
+    @app.post("/api/jobs/{key}/approval")
+    def approve(key: UUID, request: Approval):
+        return store.approval(key.hex, request)
 
     @app.post("/api/jobs/{key}/cancel")
     def cancel(key: UUID):
