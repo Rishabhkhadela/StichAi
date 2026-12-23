@@ -42,8 +42,13 @@ def _score(order, cost, first):
     """Best entry choice along a fixed order by dynamic programming."""
     state = first[order[0]]
     for a, b in zip(order, order[1:]):
-        state = (state[:, None] + cost[a][b]).min(axis=0)
+        state = np.minimum.reduce(state[:, None] + cost[a][b])
     return float(state.min())
+
+
+def _floor(order, near, open_):
+    """No choice of entry points can make this order cheaper than this."""
+    return open_[order[0]] + sum(near[a][b] for a, b in zip(order, order[1:]))
 
 
 def _choices(order, cost, first):
@@ -144,6 +149,21 @@ def _block(group, here, rounds):
             left.remove(order[-1])
         best = (_score(order, cost, first), order)
     value, order = best
+    table = near.tolist()
+    open_ = [float(f.min()) for f in first]
+    tied = any(s.after for s in group)
+
+    def better(trial):
+        # The bound is exact up to rounding. Most orders end here.
+        if _floor(trial, table, open_) > value + 1e-6:
+            return None
+        if tied:
+            place = {group[k].key: at for at, k in enumerate(trial)}
+            if not _allowed(trial, group, place):
+                return None
+        new = _score(trial, cost, first)
+        return new if new < value - 1e-6 else None
+
     for _ in range(rounds):
         changed = False
         for size in (1, 2, 3):
@@ -155,11 +175,8 @@ def _block(group, here, rounds):
                         continue
                     for piece in (part, part[::-1]) if size > 1 else (part,):
                         trial = rest[:j] + piece + rest[j:]
-                        place = {group[k].key: at for at, k in enumerate(trial)}
-                        if not _allowed(trial, group, place):
-                            continue
-                        new = _score(trial, cost, first)
-                        if new < value - 1e-6:
+                        new = better(trial)
+                        if new is not None:
                             value, order, changed = new, trial, True
                             break
                     else:
@@ -168,11 +185,8 @@ def _block(group, here, rounds):
         for i in range(n - 1):
             for j in range(i + 2, n + 1):
                 trial = order[:i] + order[i:j][::-1] + order[j:]
-                place = {group[k].key: at for at, k in enumerate(trial)}
-                if not _allowed(trial, group, place):
-                    continue
-                new = _score(trial, cost, first)
-                if new < value - 1e-6:
+                new = better(trial)
+                if new is not None:
                     value, order, changed = new, trial, True
         if not changed:
             break

@@ -23,7 +23,15 @@ PROFILES = {
         4,
         "Convert Jumps to Trim ON, Count to Convert 4. Disable Optimize Ties and reload.",
     ),
+    "brother-pr1050x-j8": (
+        8,
+        "Jumpstitch trimming ON, DST jump count 8. Assign spools in chart order.",
+    ),
 }
+# The Melco SUMMIT manual converts a run that "meets or exceeds" the count. The jumps
+# of a long move may therefore follow the marker in the same run. Brother documents
+# only an equal number, so a longer run stays forbidden there.
+AT_LEAST = {"melco-summit-j4"}
 WARNING = (
     "Experimental digital check only. Confirm count support, no filtered jumps, "
     "movement after each cut, color order, tie settings and hoop clearance "
@@ -31,8 +39,11 @@ WARNING = (
 )
 
 
-def interpret(rows, count):
-    """Parse all maximal runs from raw decoded records, without using source markers."""
+def interpret(rows, count, *, at_least=False):
+    """Parse all maximal runs from raw decoded records, without using source markers.
+
+    With `at_least`, a run of `count` or more jumps is one cut at its first record.
+    """
     cuts = []
     colors = []
     runs = []
@@ -47,9 +58,9 @@ def interpret(rows, count):
         while i < len(rows) and rows[i][0] == "JUMP":
             i += 1
         size = i - start
-        if size > count:
+        if size > count and not at_least:
             raise ValueError("ambiguous long jump run")
-        if size == count:
+        if size >= count:
             cuts.append(start)
         runs.append((start, size))
     return cuts, colors, runs
@@ -66,6 +77,9 @@ def pattern(n):
         return [(1, 0), (0, 1), (-1, 0), (0, -1)]
     if n == 5:
         return [(1, 0), (0, 1), (-1, 0), (-1, -1), (1, 0)]
+    if 6 <= n <= 8:
+        # Two closed loops, one after the other.
+        return pattern(4) + pattern(n - 4)
     raise ValueError("insufficient marker capacity before long travel")
 
 
@@ -73,7 +87,7 @@ def audit(data, doc, steps, profile, limits):
     count, _ = PROFILES[profile]
     decoded = decode(data, limits.records)
     rows, pts = decoded["rows"], decoded["points"]
-    cuts, colors, runs = interpret(rows, count)
+    cuts, colors, runs = interpret(rows, count, at_least=profile in AT_LEAST)
     expected = []
     changes = []
     strips = {p["region"]: [] for p in doc["plans"]}
@@ -173,7 +187,11 @@ def compile_controller(doc, profile, limits=Profile()):
                 if doc["commands"][i + 1]["op"] == "JUMP"
                 else 0
             )
-            fragment = [("JUMP", x, y) for x, y in pattern(count - following)]
+            size = count - following
+            if profile in AT_LEAST:
+                # The needle must return to the cut site before it travels.
+                size = max(2, size)
+            fragment = [("JUMP", x, y) for x, y in pattern(size)]
         adjusted.append(dict(s, first_record=len(rows), record_count=len(fragment)))
         rows.extend(fragment)
     if len(rows) > limits.records:

@@ -32,7 +32,7 @@ class LineConfig:
     target: float = 1.8
     minimum: float = 0.5
     maximum: float = 3.0
-    deviation: float = 0.08
+    deviation: float = 0.05
     corridor: float = THREAD / 2
     step: float = 0.1
     spread: float = 0.0

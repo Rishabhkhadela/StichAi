@@ -13,11 +13,14 @@ from PIL import Image
 from shapely.geometry import Polygon
 from shapely.ops import unary_union
 
-MAX_PIXELS = 4_194_304
+MAX_PIXELS = 5_760_000
 
 
 class ImagingLimit(ValueError):
     """The artwork exceeds an explicit interpretation budget."""
+
+
+BAND = 48
 
 
 def gaussian(values, sigma):
@@ -33,8 +36,15 @@ def gaussian(values, sigma):
         wide = np.pad(out, pad, mode="edge")
         total = np.zeros_like(out)
         n = out.shape[axis]
-        for i, weight in enumerate(taps):
-            total += weight * _along(wide, axis, i, n)
+        # A few rows at a time stay in the processor cache. The sums are the same.
+        for y in range(0, len(total), BAND):
+            part = total[y : y + BAND]
+            room = np.empty_like(part)
+            rows = wide[y : y + BAND + (2 * radius if axis == 0 else 0)]
+            for i, weight in enumerate(taps):
+                seen = _along(rows, axis, i, len(part) if axis == 0 else n)
+                np.multiply(seen, weight, out=room)
+                part += room
         out = total
     return out
 
@@ -95,38 +105,103 @@ def resize(values, factor):
     return out[..., 0] if a.ndim == 2 else out
 
 
+def orientation(values, *, sigma=1.0, spread=2.5):
+    """Unit direction along local lines, and how clearly one direction dominates."""
+    v = gaussian(values, sigma)
+    gy, gx = np.gradient(v)
+    xx, yy, xy = (gaussian(p, spread) for p in (gx * gx, gy * gy, gx * gy))
+    # The tensor's weak axis runs along the line.
+    turn = 0.5 * np.arctan2(2 * xy, xx - yy) + np.pi / 2
+    trace = xx + yy
+    clear = np.sqrt((xx - yy) ** 2 + 4 * xy**2) / np.maximum(trace, 1e-9)
+    return np.stack([np.cos(turn), np.sin(turn)], axis=-1), np.where(
+        trace > 1e-7, clear, 0
+    ).astype(np.float32)
+
+
+def along_lines(values, way, reach, step=1.0):
+    """Mean of a field along its own line direction, `reach` pixels to both sides.
+
+    Thread shine and noise vary along a line. Gaps and grooves between lines do not.
+    """
+    v = np.asarray(values, dtype=np.float32)
+    h, w = v.shape
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    count = max(1, int(round(reach / step)))
+    total, weight = v.copy(), 1.0
+    for sign in (-1.0, 1.0):
+        x, y = xx.copy(), yy.copy()
+        dx, dy = sign * way[..., 0], sign * way[..., 1]
+        for k in range(1, count + 1):
+            x = np.clip(x + step * dx, 0, w - 1.001)
+            y = np.clip(y + step * dy, 0, h - 1.001)
+            i, j = np.rint(y).astype(np.intp), np.rint(x).astype(np.intp)
+            nx, ny = way[i, j, 0], way[i, j, 1]
+            # Directions have no sign. Keep walking the same way.
+            flip = np.where(nx * dx + ny * dy < 0, -1.0, 1.0)
+            dx, dy = flip * nx, flip * ny
+            taper = math.exp(-0.5 * (2 * k / (count + 1)) ** 2)
+            total += taper * bilinear(v, x, y)
+            weight += taper / 2
+    return total / (2 * weight - 1)
+
+
+def bilinear(v, x, y):
+    """Lookup at pixel-center coordinates that already lie inside the field."""
+    i, j = y.astype(np.intp), x.astype(np.intp)
+    f, g = y - i, x - j
+    return (
+        v[i, j] * (1 - g) * (1 - f)
+        + v[i, j + 1] * g * (1 - f)
+        + v[i + 1, j] * (1 - g) * f
+        + v[i + 1, j + 1] * g * f
+    )
+
+
 def distance(mask, limit=None):
     """Euclidean pixel distance to the nearest background center.
 
     `limit` caps the search radius. Values above it are clamped, never guessed.
     """
     mask = np.asarray(mask, dtype=bool)
+    cap = max(mask.shape) + 1 if limit is None else int(limit) + 1
+    out = np.zeros(mask.shape, dtype=np.float32)
+    # Everything outside this box is background, so the box edge is close enough.
+    box = _window(mask, 0)
+    if box is not None:
+        out[box] = _distance(mask[box], cap)
+    return out
+
+
+def _distance(mask, cap):
     h, w = mask.shape
-    cap = max(h, w) + 1 if limit is None else int(limit) + 1
-    column = np.empty((h + 2, w + 2), dtype=np.float32)
-    column[:] = 0
+    # Rows to the nearest background above and below. The frame is background.
+    rows = np.arange(h + 2, dtype=np.int32)[:, None]
     inner = np.pad(mask, 1)
-    run = np.zeros(w + 2, dtype=np.float32)
-    for y in range(h + 2):
-        run = np.where(inner[y], run + 1, 0)
-        column[y] = run
-    run = np.zeros(w + 2, dtype=np.float32)
-    for y in range(h + 1, -1, -1):
-        run = np.where(inner[y], run + 1, 0)
-        column[y] = np.minimum(column[y], run)
+    above = np.maximum.accumulate(np.where(inner, 0, rows), axis=0)
+    below = np.minimum.accumulate(np.where(inner, h + 1, rows)[::-1], axis=0)[::-1]
+    column = np.minimum(rows - above, below - rows)[1:-1].astype(np.float32)
     squared = np.minimum(column, cap) ** 2
-    reach = int(min(cap, max(1.0, float(column.max()))))
-    if reach > 24:
-        return np.sqrt(_envelope(squared, cap))[1:-1, 1:-1]
-    best = squared.copy()
-    for d in range(1, reach + 1):
-        cost = d * d
-        # No farther column can improve on a value already this small.
-        if d % 4 == 1 and cost >= best.max():
-            break
-        best[:, d:] = np.minimum(best[:, d:], squared[:, :-d] + cost)
-        best[:, :-d] = np.minimum(best[:, :-d], squared[:, d:] + cost)
-    return np.sqrt(best[1:-1, 1:-1])
+    peak = np.minimum(column.max(axis=1), cap)
+    out = np.empty_like(squared)
+    wide = peak > 24
+    if wide.any():
+        out[wide] = _envelope(squared[wide], cap)
+    narrow = np.flatnonzero(~wide)
+    for k in range(0, len(narrow), BAND):
+        pick = narrow[k : k + BAND]
+        near = squared[pick]
+        best, room = near.copy(), np.empty_like(near)
+        for d in range(1, int(max(1.0, float(peak[pick].max()))) + 1):
+            cost = d * d
+            # No farther column can improve on a value already this small.
+            if d % 4 == 1 and cost >= best.max():
+                break
+            seen = np.add(near, cost, out=room)
+            np.minimum(best[:, d:], seen[:, :-d], out=best[:, d:])
+            np.minimum(best[:, :-d], seen[:, d:], out=best[:, :-d])
+        out[pick] = best
+    return np.sqrt(out[:, 1:-1])
 
 
 def _envelope(squared, cap):
@@ -170,21 +245,42 @@ def _envelope(squared, cap):
     return np.minimum(out, float(cap) ** 2)
 
 
+def _window(mask, margin):
+    """Smallest box that holds the mask plus a margin, or None for an empty mask."""
+    ys = np.flatnonzero(mask.any(axis=1))
+    if not len(ys):
+        return None
+    xs = np.flatnonzero(mask.any(axis=0))
+    h, w = mask.shape
+    return (
+        slice(max(0, int(ys[0]) - margin), min(h, int(ys[-1]) + margin + 1)),
+        slice(max(0, int(xs[0]) - margin), min(w, int(xs[-1]) + margin + 1)),
+    )
+
+
 def dilate(mask, radius):
     """Exact disc dilation from the distance transform of the complement."""
+    mask = np.asarray(mask, dtype=bool)
     if radius <= 0:
-        return np.asarray(mask, dtype=bool).copy()
+        return mask.copy()
     pad = int(math.ceil(radius)) + 1
-    outside = ~np.pad(np.asarray(mask, dtype=bool), pad)
+    out = np.zeros_like(mask)
+    box = _window(mask, pad)
+    if box is None:
+        return out
     # The transform treats the frame as background. Padding keeps it out of reach.
-    near = distance(np.pad(outside, pad, constant_values=True), limit=pad)
-    near = near[pad:-pad, pad:-pad]
-    grown = ~outside | ((near <= radius) & outside)
-    return grown[pad:-pad, pad:-pad]
+    outside = np.pad(~mask[box], pad, constant_values=True)
+    out[box] = (distance(outside, limit=pad) <= radius)[pad:-pad, pad:-pad]
+    return out
 
 
 def erode(mask, radius):
-    return distance(mask, limit=int(math.ceil(radius)) + 1) > radius
+    mask = np.asarray(mask, dtype=bool)
+    out = np.zeros_like(mask)
+    box = _window(mask, 0)
+    if box is not None:
+        out[box] = distance(mask[box], limit=int(math.ceil(radius)) + 1) > radius
+    return out
 
 
 def opening(mask, radius):
@@ -525,6 +621,32 @@ class Ink:
 
 
 NEUTRAL = 0.13
+# Share of black from which it draws outlines. Less than that may be deep shade.
+OUTLINE = 0.08
+
+
+def other_thread(absorbance, limit=0.12, floor=0.18):
+    """1 where a pixel is neither ground nor ground blended with its darkest neighbor.
+
+    Pale thread beside dark thread is weaker than half of that neighbor. A threshold on
+    darkness alone therefore reads it as bare ground.
+    """
+    a = np.asarray(absorbance, dtype=np.float32)
+    h, w = a.shape[:2]
+    strength = a.max(axis=2)
+    wide = np.pad(strength, 2, mode="edge")
+    tone = np.pad(a, ((2, 2), (2, 2), (0, 0)), mode="edge")
+    best, dark = strength.copy(), a.copy()
+    for j in range(5):
+        for i in range(5):
+            near = _along(_along(wide, 0, j, h), 1, i, w)
+            more = near > best
+            best = np.where(more, near, best)
+            dark[more] = tone[j : j + h, i : i + w][more]
+    size = np.maximum((dark**2).sum(axis=2), 1e-6)
+    part = np.clip((a * dark).sum(axis=2) / size, 0, 1)
+    off = np.linalg.norm(a - part[..., None] * dark, axis=2)
+    return ((off > limit) & (strength > floor)).astype(np.float32)
 
 
 def _tint(absorbance):
@@ -545,12 +667,19 @@ def _tint(absorbance):
 
 
 def separate_inks(
-    field, *, max_inks=12, separation=11.0, minimum_share=0.006, floor=0.3
+    field,
+    *,
+    max_inks=12,
+    separation=11.0,
+    minimum_share=0.006,
+    floor=0.3,
+    reading=None,
 ):
     """Deterministic thread list from hue peaks, with one optional neutral thread.
 
     Two threads of equal hue but different lightness are not separated here. Pass an
     explicit palette to the interpreter when a design needs that distinction.
+    `reading` collects how sure each hue is, for the user's palette review.
     """
     calm = gaussian(field.absorbance, 0.6)
     strength = calm.max(axis=2)
@@ -603,6 +732,7 @@ def separate_inks(
         if all(abs((i - j + 180) % 360 - 180) >= separation for j in chosen):
             chosen.append(i)
     if chosen:
+        chosen = _split_hues(field, chosen, separation, reading)
         gap = np.abs((hue[:, None] - np.array(chosen)[None] + 180) % 360 - 180)
         owner = np.where(neutral, -1, gap.argmin(axis=1))
         for k, center in enumerate(chosen):
@@ -618,6 +748,56 @@ def separate_inks(
         Ink("ink-%02d" % i, rgb, hue, share)
         for i, (share, rgb, hue) in enumerate(found[:max_inks])
     )
+
+
+def _split_hues(field, chosen, separation, reading):
+    """Split one hue peak that covers two threads lying in separate places.
+
+    Blending fills the space between two close hues, so one wide peak may hide two
+    threads. Light on a single thread shifts its hue a little and in fine texture.
+    Two threads differ by more and each fills connected areas.
+    """
+    calm = gaussian(field.absorbance, 0.8)
+    hue, tint = _tint(calm)
+    sure = (calm.max(axis=2) > 0.35) & ~field.ignored & (tint > 0.25)
+    own = np.abs((hue[..., None] - np.array(chosen) + 180) % 360 - 180).argmin(axis=2)
+    out = []
+    for k, center in enumerate(chosen):
+        mine = sure & (own == k)
+        off = (hue - center + 180) % 360 - 180
+        x = off[mine]
+        if len(x) < 60:
+            out.append(center)
+            continue
+        a, b = np.quantile(x, [0.15, 0.85])
+        for _ in range(20):
+            low = np.abs(x - a) < np.abs(x - b)
+            if low.all() or not low.any():
+                break
+            a, b = x[low].mean(), x[~low].mean()
+        halves = [mine & (off < (a + b) / 2), mine & (off >= (a + b) / 2)]
+        solid = [float(opening(m, 1.5).sum() / max(1, m.sum())) for m in halves]
+        share = min(m.sum() for m in halves) / max(1, sure.sum())
+        two = b - a >= separation and min(solid) >= 0.5 and share >= 0.02
+        if reading is not None:
+            reading.append(
+                dict(
+                    hue=round(float(center), 1),
+                    spread=round(float(x.std()), 1),
+                    parts=[round(float((center + v) % 360), 1) for v in (a, b)],
+                    connected=[round(v, 2) for v in solid],
+                    read_as="two threads" if two else "one thread",
+                    # Close to the limit. The user may see two threads here.
+                    unsure=bool(
+                        not two
+                        and b - a >= 0.7 * separation
+                        and min(solid) >= 0.4
+                        and share >= 0.02
+                    ),
+                )
+            )
+        out += [float((center + v) % 360) for v in (a, b)] if two else [center]
+    return out
 
 
 def _purity(rgb):
@@ -647,6 +827,15 @@ def ink_layers(absorbance, inks, *, softness=5.0, blend=2.0):
         share = np.where(dilate(black, blend), 0.5, 0.3)
         limit = np.maximum(limit, share.astype(np.float32) * own)
     gray = 1 / (1 + np.exp((tint - limit) / 0.03)) if plain else 0 * tint
+    if plain and colored and next(v for v in inks if v.hue is None).share >= OUTLINE:
+        # Black absorbs all three colors. Every colored thread leaves one of them
+        # pale, so a thin black line shows even where it crosses a bright fill.
+        least = np.asarray(absorbance).min(axis=2)
+        black = 1 - max(next(v for v in inks if v.hue is None).rgb) / 255
+        rest = np.array([1 - max(v.rgb) / 255 for v in colored], dtype=np.float32)
+        middle, clear = (0.5 * (rest + black))[off], (black - rest > 0.12)[off]
+        over = 1 / (1 + np.exp((middle - least) / 0.03))
+        gray = np.where(clear, np.maximum(gray, over), gray)
     score = []
     for ink in inks:
         if ink.hue is None:
@@ -667,6 +856,8 @@ class FlatArt:
     coverage: np.ndarray
     flat_share: float
     ground_is_pale: bool
+    # Pairs of a faded thin-line color and the thread it was read as.
+    faded: tuple = ()
 
 
 def flat_art(image, *, exclude=(), max_colors=12, step=14, minimum=0.45):
@@ -731,12 +922,13 @@ def flat_art(image, *, exclude=(), max_colors=12, step=14, minimum=0.45):
         for k in sorted(range(len(centers)), key=lambda k: (-sizes[k], k))
         if k != ground and sizes[k] >= 8
     ]
+    names, faded = _drop_faded(names, centers, sizes, label)
     ink = (np.abs(rgb - centers[ground]).max(axis=2) > 24) & ~ignored
     total = int(ink.sum())
     if not total:
         return None
     kept = names[: max_colors + 1]
-    share = float((ink & np.isin(label, kept[1:])).sum()) / total
+    share = float((ink & np.isin(label, [*kept[1:], *faded])).sum()) / total
     lost = sum(sizes[k] for k in names[max_colors + 1 :])
     if share < minimum or lost > 0.01 * total:
         return None
@@ -779,4 +971,33 @@ def flat_art(image, *, exclude=(), max_colors=12, step=14, minimum=0.45):
         cover,
         round(share, 4),
         bool(colors[0].min() >= 200),
+        tuple(
+            (tuple(map(int, centers[k])), tuple(map(int, centers[j])))
+            for k, j in faded.items()
+        ),
     )
+
+
+def _drop_faded(names, centers, sizes, label):
+    """Set aside a color that is only a thin line of another color, slightly faded.
+
+    A line two pixels wide never reaches its full color, because the cloth beside it
+    mixes in. A color that lies near another one on the way to the cloth, and that
+    never fills a solid area, is that line. Every such reading is reported.
+    """
+    ground = np.asarray(centers[names[0]], dtype=float)
+    faded = {}
+    for k in names[1:]:
+        for j in names[1:]:
+            if j in faded or sizes[j] <= sizes[k]:
+                continue
+            way = centers[j] - ground
+            t = float((centers[k] - ground) @ way / max(1.0, float(way @ way)))
+            off = float(np.linalg.norm(centers[k] - ground - t * way))
+            if not 0.7 <= t < 1 or off > 10:
+                continue
+            mask = label == k
+            if opening(mask, 1.6).sum() < 0.1 * mask.sum():
+                faded[k] = j
+                break
+    return [k for k in names if k not in faded], faded

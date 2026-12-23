@@ -5,7 +5,7 @@ from dataclasses import replace
 
 import numpy as np
 from shapely import STRtree, distance, points, prepare
-from shapely.geometry import Polygon
+from shapely.geometry import LineString, MultiLineString, Polygon
 from shapely.ops import unary_union
 
 from .object_graph import Evidence, Relation, polygon_record
@@ -49,6 +49,10 @@ def settle(objects, relations, cfg, metrics, notes):
     ]
     if len(front) < len(votes):
         notes.append("some colors only touch. Their order does not change the picture")
+    for pair in metrics.get("lines_on_top", ()):
+        if set(pair) <= set(colors):
+            front.pop((pair[1], pair[0]), None)
+            front[tuple(pair)] = 2.0
     chosen = dict(front)
     # Contradicting color loops are possible in woven artwork. Drop the weakest.
     while True:
@@ -125,17 +129,43 @@ def settle(objects, relations, cfg, metrics, notes):
                 geometry=polygon_record(polygon),
                 evidence=Evidence(
                     e.visible_area_mm2,
-                    round(max(0.0, added), 4),
+                    round(e.inferred_area_mm2 + max(0.0, added), 4),
                     e.contrast,
                     (e.basis + "; edge tucked under the color in front")[:400],
                 ),
             )
         out.append(o)
+    extra += _lines_on_top(out, metrics.get("lines_on_top", ()), relations + extra)
     relations = [*relations, *extra, *_leftovers(out, relations + extra, rank)]
     metrics["inferred_area_mm2"] = round(
         math.fsum(o.evidence.inferred_area_mm2 for o in out), 3
     )
     return out, relations
+
+
+def _lines_on_top(objects, pairs, relations):
+    """A drawn line that shows inside a filled area belongs above that area."""
+    pairs = {tuple(p) for p in pairs}
+    known = {frozenset((r.a, r.b)) for r in relations if r.kind == "above"}
+    active = [o for o in objects if o.review != "excluded" and o.kind != "mark"]
+    under = [o for o in active if o.polygon is not None and o.kind != "line_drawing"]
+    if not pairs or not under:
+        return []
+    tree = STRtree([o.polygon for o in under])
+    out = []
+    for o in active:
+        if o.kind != "line_drawing":
+            continue
+        lines = MultiLineString([LineString(s.points) for s in o.strokes])
+        for j in sorted(int(v) for v in tree.query(lines, predicate="intersects")):
+            b = under[j]
+            if (o.color, b.color) in pairs and frozenset((o.id, b.id)) not in known:
+                out.append(
+                    Relation(
+                        "above", o.id, b.id, "visible", "the line shows on this area"
+                    )
+                )
+    return out
 
 
 KIND = dict(fill=0, lattice=1, column=2, ring=2, rosette=2, line_drawing=3)
@@ -178,6 +208,9 @@ def _leftovers(objects, relations, rank):
                 continue
             x = (rank[a.color], KIND[a.kind], i)
             y = (rank[b.color], KIND[b.kind], j)
+            if a.color == b.color and "lattice" in (a.kind, b.kind):
+                # Bar ends and joining runs of a grid belong below its solid border.
+                x, y = (a.kind != "lattice", x), (b.kind != "lattice", y)
             upper, lower = (a, b) if x > y else (b, a)
             out.append(
                 Relation("above", upper.id, lower.id, "visible", "traced edges touch")

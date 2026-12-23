@@ -33,6 +33,7 @@ ALLOWED = {
     "datasets/object_references/manifest.json",
     "datasets/release_candidates/challenge.json",
     "datasets/dst1321/development.json",
+    "datasets/ornaments/manifest.json",
 }
 PROFILES = ("brother-pr1050x-j5", "melco-summit-j4")
 SCALE = 12

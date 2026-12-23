@@ -400,6 +400,91 @@ def build(
     )
 
 
+def link_ends(graph, covered, reach, *, cone=28.0):
+    """Join free ends that continue each other below something drawn on top.
+
+    A gap counts only when `covered` holds along all of it, so bare ground is never
+    bridged. Both ends must point at each other. Every joint is listed in `bridges`.
+    """
+    degree = graph.degrees()
+    tips = []
+    for i, s in enumerate(graph.strokes):
+        if s.closed:
+            continue
+        for front in (True, False):
+            node = s.a if front else s.b
+            if degree[node] != 1:
+                continue
+            p = np.array(s.points if front else s.points[::-1])
+            d = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(p, axis=0).T))])
+            near = p[(d >= 1.0) & (d <= max(14.0, 0.3 * reach))]
+            if len(near) < 3:
+                continue
+            v = p[0] - near[-1]
+            half = near[len(near) // 2] - near[-1]
+            # An arc keeps turning. Lead its end on by half of the last turn.
+            bend = math.atan2(v[1], v[0]) - math.atan2(half[1], half[0])
+            bend = (bend + math.pi) % (2 * math.pi) - math.pi
+            turn = math.atan2(v[1], v[0]) + max(-0.35, min(0.35, bend))
+            tips.append((i, node, p[0], np.array([math.cos(turn), math.sin(turn)])))
+    found = []
+    limit = math.cos(math.radians(cone))
+    for m, (i, a, p, u) in enumerate(tips):
+        for n in range(m + 1, len(tips)):
+            j, b, q, v = tips[n]
+            gap = q - p
+            size = float(np.hypot(*gap))
+            if not 0.5 < size <= reach or (
+                i == j and graph.strokes[i].length < 3 * size
+            ):
+                continue
+            ahead, back = float(u @ gap) / size, float(v @ -gap) / size
+            if min(ahead, back) < limit:
+                continue
+            way = _hermite(p, u, q, -v, size)
+            x = np.clip(way[:, 0].astype(int), 0, covered.shape[1] - 1)
+            y = np.clip(way[:, 1].astype(int), 0, covered.shape[0] - 1)
+            if covered[y, x].mean() < 0.97:
+                continue
+            cost = size * (1 + 4 * (2 - ahead - back))
+            found.append((cost, m, n, way, size))
+    used, extra, listed = set(), [], []
+    for _, m, n, way, size in sorted(found, key=lambda f: f[:3]):
+        if m in used or n in used:
+            continue
+        used.update((m, n))
+        a, b = tips[m][1], tips[n][1]
+        wide = [
+            graph.strokes[t[0]].widths[0 if graph.strokes[t[0]].a == t[1] else -1]
+            for t in (tips[m], tips[n])
+        ]
+        extra.append([a, b, list(map(tuple, way.tolist())), [min(wide)] * len(way)])
+        listed.append(dict(start=graph.nodes[a], end=graph.nodes[b], gap=size, ink=1.0))
+    if not extra:
+        return graph
+    edges = [[s.a, s.b, list(s.points), list(s.widths)] for s in graph.strokes]
+    edges = _join_through(edges + extra)
+    strokes = tuple(Stroke(a, b, tuple(p), tuple(w)) for a, b, p, w in edges)
+    return StrokeGraph(
+        graph.nodes,
+        strokes,
+        graph.spurs,
+        graph.merged_junctions,
+        graph.notes,
+        (*graph.bridges, *listed),
+    )
+
+
+def _hermite(p, u, q, v, size):
+    t = np.linspace(0, 1, max(3, math.ceil(size) + 1))[:, None]
+    return (
+        (2 * t**3 - 3 * t**2 + 1) * p
+        + (t**3 - 2 * t**2 + t) * size * u
+        + (3 * t**2 - 2 * t**3) * q
+        + (t**3 - t**2) * size * v
+    )
+
+
 def _degree(edges):
     degree = defaultdict(int)
     for a, b, *_ in edges:

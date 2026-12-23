@@ -8,9 +8,9 @@ import numpy as np
 from shapely.geometry import LineString, Point, mapping, shape
 
 from . import column_satin, direction_fill, linework
-from .layered import StitchLayer, Settings
-from .travel import Travel
+from .layered import Settings, StitchLayer
 from .stitch_models import StitchCommand, StitchPath, StitchPathStatistics, StitchPoint
+from .travel import Travel
 
 TARGET = 0.95
 LINES = ("double_running", "running", "bean")
@@ -617,7 +617,12 @@ def _ways(o, plan, fabric=None, limit=4):
 
     out = [plan]
     ring = np.array(shape(plan["original"]).exterior.simplify(0.3).coords)
-    for near in _spread(ring, 6):
+    starts = _spread(ring, 6)
+    if plan["strategy"] == "satin":
+        # A satin path begins at one of two ends. The given plan uses the first.
+        far = column_satin.other_start(_ribbons(o), o.polygon)
+        starts = [] if far is None else [far]
+    for near in starts:
         other = plan_object(o, near=tuple(map(float, near)), fabric=fabric)
         if other["status"] != plan["status"] or not other["layers"]:
             continue

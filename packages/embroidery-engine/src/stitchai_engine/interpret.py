@@ -7,7 +7,7 @@ cannot decide is marked for confirmation, and nothing visible is dropped in sile
 import hashlib
 import io
 import math
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 
 import numpy as np
 from PIL import Image
@@ -15,7 +15,8 @@ from shapely import affinity, contains_xy
 from shapely.geometry import LineString, MultiPolygon, Point, Polygon
 from shapely.ops import unary_union
 
-from . import imaging, linework, stroke_graph
+from . import folds, imaging, linework, stroke_graph
+from . import mesh as open_grid
 from .object_graph import (
     EmbroideryObject,
     Evidence,
@@ -118,9 +119,13 @@ def _select(im, cfg, notes):
 
 def _reduce(im, notes, limit=700):
     """Bound work on large inputs. Lines stay several samples wide."""
-    if max(im.size) <= limit:
+    room = imaging.MAX_PIXELS // UP**2
+    if max(im.size) <= limit and im.width * im.height <= room:
         return im, 1.0
-    k = limit / max(im.size)
+    # One pixel less on each side, because rounding must not pass the limit.
+    k = min(
+        limit / max(im.size), (math.sqrt(room) - 1) / math.sqrt(im.width * im.height)
+    )
     notes.append(f"image was reduced to {k:.2f} of its size for tracing")
     size = (round(im.width * k), round(im.height * k))
     return im.resize(size, Image.Resampling.LANCZOS), k
@@ -152,11 +157,14 @@ def _masks(field, inks):
         axis=-1,
     )
     density = up.max(axis=2)
-    peak = imaging.gaussian(imaging.window_max(density, 2 * UP), UP)
-    drawn = density > np.maximum(0.16, 0.5 * peak)
+    drawn = _drawn(density, field.absorbance)
     names = list(range(len(inks)))
+    patches = {}
     while True:
         layers = imaging.ink_layers(up, [inks[i] for i in names], blend=2 * UP)
+        for slot, i in enumerate(names):
+            if i in patches:
+                layers[slot] = np.where(patches[i], layers[slot], 0)
         # Neighboring samples vote, so thread texture does not split one color.
         layers = np.stack([imaging.gaussian(v, 0.8 * UP) for v in layers])
         owner = np.where(drawn, layers.argmax(axis=0), -1)
@@ -165,13 +173,155 @@ def _masks(field, inks):
         seam = None
         for slot in sorted(range(len(names)), key=lambda s: inks[names[s]].share):
             mask = owner == slot
+            if names[slot] in patches:
+                continue
             if not mask.any() or _halo(mask, (owner >= 0) & ~mask, UP):
                 seam = slot
                 break
         if seam is None:
             break
-        names.pop(seam)
+        patch = _patch(owner == seam, UP)
+        if patch is not None and inks[names[seam]].hue is None:
+            # Deep shade has no hue either. Little black beside color is shade.
+            if patch.sum() < 0.03 * drawn.sum():
+                patch = None
+        if patch is None:
+            names.pop(seam)
+        else:
+            # A real area of this thread exists. Only its thin seams go elsewhere.
+            patches[names[seam]] = patch
     return density, drawn, owner, names
+
+
+def _drawn(density, absorbance):
+    """Where thread or print covers the ground, at `UP` samples per pixel.
+
+    The threshold is half way between a line and its surroundings. Between two close
+    lines the ground never gets fully pale, so its own darkness counts as well.
+    """
+    peak = imaging.gaussian(imaging.window_max(density, 2 * UP), UP)
+    base = density > np.maximum(0.16, 0.5 * peak)
+    other = imaging.resize(imaging.other_thread(absorbance), UP) > 0.5
+    base |= other & (density > 0.25)
+    core = imaging.opening(base[::2, ::2], 1.6 * UP / 2)
+    if core.sum() <= 0.06 * base[::2, ::2].sum():
+        # Printed lines have no thread shine. Every dip between them is a gap.
+        return base & ~_dips(density, peak)
+    strength = np.asarray(absorbance).max(axis=2)
+    way, _ = imaging.orientation(strength)
+    calm = imaging.resize(imaging.along_lines(strength, way, 4.0), UP)
+    gaps = _dips(calm, imaging.gaussian(imaging.window_max(calm, 2 * UP), UP))
+    # Smoothing may run over a crossing line or pale thread. The picture decides there.
+    gaps &= base & ~other & (density < 0.72 * peak)
+    # Shine on thread comes in short patches. A gap between lines runs on.
+    labels, counts = imaging.components(gaps)
+    wide = np.zeros(len(counts))
+    np.maximum.at(wide, labels.ravel(), imaging.distance(gaps, limit=4 * UP).ravel())
+    run = counts / np.maximum(2 * wide, 1)
+    keep = (run >= 12 * UP) & (run >= 5 * 2 * wide)
+    keep[0] = False
+    return base & ~keep[labels]
+
+
+def _dips(density, peak):
+    low = imaging.gaussian(imaging.window_min(density, UP), 0.5 * UP)
+    return (low < 0.72 * peak) & (density <= 0.5 * (peak + low))
+
+
+def _spools(im, inks, names, owner, black, inside):
+    """Thread colors as seen in the middle of each thread, away from every edge."""
+    rgb = np.asarray(im)
+    small = owner[UP // 2 :: UP, UP // 2 :: UP]
+    out = list(inks)
+    for slot, i in enumerate(names):
+        if slot == black:
+            continue
+        core = imaging.erode(small == slot, 1.6)
+        if inside is not None:
+            core &= inside
+        if core.sum() >= 80:
+            tone = np.median(rgb[core], axis=0)
+            out[i] = replace(inks[i], rgb=tuple(int(round(float(v))) for v in tone))
+    return tuple(out)
+
+
+def _early_hoop(field, inks):
+    """Find a hoop before the thread colors are final. Works on source pixels.
+
+    Returns (mask of the inside, hoop record in `UP` samples) or None.
+    """
+    layers = imaging.ink_layers(imaging.gaussian(field.absorbance, 0.6), inks)
+    owner = np.where(field.strength > 0.22, layers.argmax(axis=0), -1)
+    parts = [g for k in range(len(inks)) for g in _polygons(owner == k, 12.0)]
+    found = _hoop([affinity.scale(g, UP, UP, origin=(0, 0)) for g in parts])
+    if not found:
+        return None
+    (cx, cy), r, _ = found
+    h, w = owner.shape
+    yy, xx = np.mgrid[0:h, 0:w] + 0.5
+    return np.hypot(xx * UP - cx, yy * UP - cy) < 0.93 * r, found
+
+
+def _even_lines(owner, black, field, inks, line):
+    """Give every thin line one thread along its whole length, black included.
+
+    A line is only a few pixels wide and the picture stores its color coarsely. Single
+    pixels therefore waver between threads. The full line does not.
+    """
+    drawn = owner >= 0
+    wide = imaging.opening(drawn, 0.7 * line)
+    slim = drawn & ~imaging.dilate(wide, 1.5)
+    slim, _ = imaging.drop_small(slim, 20 * UP)
+    if not slim.any():
+        return owner
+    graph = stroke_graph.build(slim, smoothing=2.0, minimum_pixels=20)
+    tone = np.asarray(field.absorbance)
+    depth = tone.max(axis=2)
+    slots = [k for k in range(len(inks)) if k != black]
+    hues = np.array([inks[k].hue for k in slots])
+    paint = np.full(owner.shape, -1)
+    h, w = owner.shape
+    for s in graph.strokes:
+        p = np.array(s.points)
+        i = (
+            np.clip(p[:, 1].astype(int), 0, h - 1),
+            np.clip(p[:, 0].astype(int), 0, w - 1),
+        )
+        if s.length < 6 * UP:
+            # Too short for a mean color. Its pixels vote instead.
+            near = owner[i]
+            near = near[near >= 0]
+            if len(near):
+                paint[i] = np.bincount(near).argmax()
+            continue
+        x = np.clip(p[:, 0] / UP - 0.5, 0, tone.shape[1] - 1.001)
+        y = np.clip(p[:, 1] / UP - 0.5, 0, tone.shape[0] - 1.001)
+        weight = imaging.bilinear(depth, x, y)
+        core = weight >= np.quantile(weight, 0.4)
+        mean = np.array(
+            [imaging.bilinear(tone[..., k], x, y)[core].mean() for k in range(3)]
+        )
+        hue, tint = imaging._tint(mean[None])
+        off = np.abs((hues - hue[0] + 180) % 360 - 180)
+        gray = tint[0] < imaging.NEUTRAL
+        paint[i] = black if gray else slots[int(off.argmin())]
+    paint[~slim] = -1
+    # Spread each verdict across the width of its line.
+    for _ in range(int(0.7 * line) + 3):
+        for axis, step in ((0, 1), (0, -1), (1, 1), (1, -1)):
+            near = np.roll(paint, step, axis=axis)
+            paint = np.where(slim & (paint < 0) & (near >= 0), near, paint)
+    return np.where(paint >= 0, paint, owner)
+
+
+def _patch(mask, up):
+    """Area where a seam color is a thread of its own, or None.
+
+    A blend between two threads is one or two pixels wide. A patch that holds a disc
+    of three pixels cannot be a blend.
+    """
+    core, _ = imaging.drop_small(imaging.opening(mask, 1.5 * up), 12 * up * up)
+    return imaging.dilate(core, 0.75 * up) if core.any() else None
 
 
 def _flat_masks(flat):
@@ -190,6 +340,23 @@ def _flat_masks(flat):
         for i, rgb in enumerate(flat.palette[1:])
     )
     return inks, np.clip(1 - cover[0], 0, 1), drawn, owner
+
+
+def _below_lines(mask, line, broad):
+    """Where a color area runs on below a thin black line that crosses it.
+
+    The color must show on both sides. The added part lies wholly below the line.
+    Thin colored lines are joined later, one by one, along their own direction.
+    """
+    slim = line & ~imaging.opening(line, 2.2 * UP)
+    solid = imaging.opening(mask, broad)
+    return imaging.closing(solid, 2.0 * UP) & slim & ~mask
+
+
+def _blackness(field, ink):
+    """Strength of black alone, so that a black line shows on top of any color."""
+    least = field.absorbance.min(axis=2) / max(0.2, 1 - max(ink.rgb) / 255)
+    return np.clip(imaging.resize(imaging.gaussian(least, 0.45), UP), 0, 1)
 
 
 def _clean(mask, up, opening_px):
@@ -214,6 +381,87 @@ def _polygons(mask, minimum=4.0):
                 if p.geom_type == "Polygon" and p.area > minimum
             ]
     return out
+
+
+def _corners(g, *, side=3.0 * UP, reach=7.0 * UP):
+    """Polygon with rebuilt corners, or None when its sides are not straight."""
+    small = math.sqrt(g.area)
+    side = min(side, 0.4 * small)
+    ring = np.array(g.exterior.simplify(min(0.7 * UP, 0.09 * small)).coords)[:-1]
+    if len(ring) < 3:
+        return None
+    dense = np.array(g.exterior.segmentize(1.0).coords)
+    sides = []
+    for a, b in zip(ring, np.roll(ring, -1, axis=0)):
+        size = float(np.hypot(*(b - a)))
+        if size < side:
+            continue
+        way = (b - a) / size
+        off = (dense - a) @ np.array([-way[1], way[0]])
+        along = (dense - a) @ way
+        trim = min(0.2 * size, 2.0 * UP)
+        q = dense[
+            (np.abs(off) < min(0.9 * UP, 0.12 * small))
+            & (along > trim)
+            & (along < size - trim)
+        ]
+        if len(q) > 3:
+            sides.append([way, q, size])
+    # A drawn side bends a little. Its parts still run the same way.
+    k = 0
+    while len(sides) > 3 and k < len(sides):
+        a, b = sides[k], sides[(k + 1) % len(sides)]
+        turn = math.degrees(math.acos(max(-1.0, min(1.0, float(a[0] @ b[0])))))
+        q = np.vstack([a[1], b[1]])
+        way, off = _axis(q)
+        if turn < 16 and off <= 1.0 * UP:
+            way = way if way @ (a[0] * a[2] + b[0] * b[2]) > 0 else -way
+            sides[k] = [way, q, a[2] + b[2]]
+            del sides[(k + 1) % len(sides)]
+            k = 0
+        elif turn < 16 and min(a[2], b[2]) < 0.2 * max(a[2], b[2]):
+            # The end of a side bends away where its corner is worn.
+            del sides[k if a[2] < b[2] else (k + 1) % len(sides)]
+            k = 0
+        else:
+            k += 1
+    # A worn corner is a few pixels long. It is not a side of its own.
+    while len(sides) > 3:
+        k = min(range(len(sides)), key=lambda i: sides[i][2])
+        rest = sorted(v[2] for v in sides)[1:]
+        if sides[k][2] > 4.2 * UP or sides[k][2] > 0.12 * rest[len(rest) // 2]:
+            break
+        del sides[k]
+    straight = sum(v[2] for v in sides)
+    if not 3 <= len(sides) <= 8 or straight < 0.68 * g.exterior.length:
+        return None
+    lines = []
+    for way, q, _ in sides:
+        axis, off = _axis(q)
+        if off > 1.0 * UP:
+            return None
+        lines.append((q.mean(axis=0), axis if axis @ way > 0 else -axis))
+    corners = []
+    for (p, u), (q, v) in zip(lines, lines[1:] + lines[:1]):
+        cross = u[0] * v[1] - u[1] * v[0]
+        if abs(cross) < math.sin(math.radians(14)):
+            return None
+        t = ((q - p)[0] * v[1] - (q - p)[1] * v[0]) / cross
+        spot = p + t * u
+        if g.distance(Point(spot)) > reach:
+            return None
+        corners.append(spot)
+    out = Polygon(corners, [r.coords for r in g.interiors])
+    if not out.is_valid or out.symmetric_difference(g).area > 0.3 * g.area:
+        return None
+    return out
+
+
+def _axis(q):
+    """Main direction of a point set and its largest distance from that line."""
+    p = q - q.mean(axis=0)
+    way = np.linalg.svd(p, full_matrices=False)[2][0]
+    return way, float(np.abs(p @ np.array([-way[1], way[0]])).max())
 
 
 def _crop_mask(polygon, shape_, margin=4):
@@ -263,7 +511,10 @@ def _girth(strokes):
     w, m = np.concatenate(widths), np.concatenate(weight)
     order = np.argsort(w)
     w, m = w[order], np.cumsum(m[order])
-    q = lambda f: float(w[min(len(w) - 1, np.searchsorted(m, f * m[-1]))])
+
+    def q(f):
+        return float(w[min(len(w) - 1, np.searchsorted(m, f * m[-1]))])
+
     return dict(p10=q(0.1), p50=q(0.5), p90=q(0.9), p98=q(0.98), length=float(m[-1]))
 
 
@@ -338,6 +589,16 @@ def _on_rim(g, center, clear):
     return float(np.hypot(*p.T).min()) >= 0.985 * clear
 
 
+def _soft_shade(g, density, center, r):
+    """A weak soft patch beside the ring is its shadow. Thread is far darker."""
+    if Point(center).distance(g) < 0.55 * r:
+        return False
+    part, x0, y0 = _crop_mask(g, density.shape)
+    h, w = part.shape
+    inside = density[y0 : y0 + h, x0 : x0 + w][part]
+    return len(inside) > 0 and float(np.quantile(inside, 0.95)) < 0.26
+
+
 def interpret(raw, cfg=None, *, name="Artwork"):
     """Return an ObjectGraph for image bytes. Deterministic for equal input."""
     cfg = cfg or InterpretConfig()
@@ -355,21 +616,56 @@ def interpret(raw, cfg=None, *, name="Artwork"):
         names = list(range(len(inks)))
         metrics["color_reading"] = "exact flat colors"
         metrics["flat_share"] = flat.flat_share
+        for thin, full in flat.faded:
+            notes.append(
+                f"thin lines near rgb {list(thin)} were read as thread {list(full)}"
+            )
         if not flat.ground_is_pale:
             notes.append("the background color was read as cloth and is not sewn")
     else:
         field = imaging.ink_field(im, exclude=skip)
-        inks = imaging.separate_inks(field, max_inks=cfg.max_inks)
+        reading = []
+        inks = imaging.separate_inks(field, max_inks=cfg.max_inks, reading=reading)
         if not inks:
             raise ValueError("no artwork was found on the background")
+        early = _early_hoop(field, inks) if cfg.detect_frames else None
+        if early:
+            # Wood is not thread. Its color must not hide or shift a thread color.
+            again = []
+            inside = imaging.separate_inks(
+                replace(field, ignored=field.ignored | ~early[0]),
+                max_inks=cfg.max_inks,
+                reading=again,
+            )
+            if inside:
+                inks, reading = inside, again
         density, drawn, owner, names = _masks(field, inks)
         metrics["color_reading"] = "hue of shaded thread or print"
+        metrics["thread_hues"] = reading
+        if any(v["unsure"] for v in reading):
+            notes.append("one color may hold two close threads. Check the thread list")
         notes.append("shades of one hue were read as light on a single thread")
+    grooves = {}
+    black = None
+    ys, xs = np.nonzero(drawn)
+    rough = cfg.width_mm / max(1, xs.max() - xs.min())
+    if not flat:
+        black = next((s for s, i in enumerate(names) if inks[i].hue is None), None)
+        if early:
+            ys, xs = np.nonzero(
+                np.kron(early[0], np.ones((UP, UP), dtype=bool)) & drawn
+            )
+            rough = cfg.width_mm / max(1, xs.max() - xs.min())
+        if black is not None and len(names) > 2:
+            owner = _even_lines(
+                owner, black, field, [inks[i] for i in names], cfg.line_width / rough
+            )
+        grooves = folds.grooves(field.absorbance, owner, UP)
+        inks = _spools(im, inks, names, owner, black, early and early[0])
     metrics["threads_found"] = len(inks)
     metrics["threads_kept"] = len(names)
     layers = []
-    ys, xs = np.nonzero(drawn)
-    rough = cfg.width_mm / max(1, xs.max() - xs.min())
+    hidden = {}
     for slot, i in enumerate(names):
         # An opening below this size closes under 0.4 mm thread in any case.
         mask, filled, crumbs = _clean(
@@ -380,12 +676,24 @@ def interpret(raw, cfg=None, *, name="Artwork"):
             pixels=round(sum(crumbs) / UP**2, 2),
             pinholes_filled=round(filled / UP**2, 2),
         )
+        if black is not None and slot != black:
+            below = _below_lines(mask, owner == black, 0.62 * cfg.line_width / rough)
+            if below.any():
+                hidden[inks[i].name] = below
+                # A thin line that shows inside a filled area lies on top of it.
+                metrics.setdefault("lines_on_top", []).append(
+                    [inks[names[black]].name, inks[i].name]
+                )
+                mask = mask | below
         layers.append((inks[i], mask, _polygons(mask)))
     everything = [g for _, _, parts in layers for g in parts]
     if not everything:
         raise ValueError("no artwork was found on the background")
     frames, ids = [], set()
     hoop = _hoop(everything) if cfg.detect_frames else None
+    if not hoop and not flat and early:
+        # Its light and dark side were read as two colors. The circle still holds.
+        hoop = early[1]
     if hoop:
         # The clasp and the shadow outside the ring belong to the hoop as well.
         (cx, cy), r, ring = hoop
@@ -400,6 +708,7 @@ def interpret(raw, cfg=None, *, name="Artwork"):
             or g.intersection(disc).area < 0.5 * g.area
             or _hugs(g, (cx, cy), r)
             or _on_rim(g, (cx, cy), clear)
+            or _soft_shade(g, density, (cx, cy), r)
         ]
         ids = {id(g) for g in frames}
         metrics["frame_disc_source_px"] = [
@@ -429,6 +738,14 @@ def interpret(raw, cfg=None, *, name="Artwork"):
         round(box[1] + frame.cy / (UP * k), 6),
     ]
     b = _Builder(cfg, frame, density, layers, ids, metrics, notes)
+    b.drawn, b.hidden = drawn, hidden
+    b.grooves = {inks[names[s]].name: g for s, g in grooves.items()}
+    if black is not None:
+        b.support[inks[names[black]].name] = _blackness(field, inks[names[black]])
+        b.support_mask = owner == black
+    if not flat:
+        b.texture = field.absorbance.mean(axis=2)
+        b.own = {inks[i].name: owner == slot for slot, i in enumerate(names)}
     b.run()
     objects, relations = b.objects, b.relations
     if not objects:
@@ -464,6 +781,9 @@ class _Builder:
         self.objects, self.relations = [], []
         self.tiny = []
         self.count = {}
+        self.drawn, self.hidden, self.grooves, self.support = None, {}, {}, {}
+        self.cells = self.support_mask = self.texture = None
+        self.own = {}
 
     def name(self, kind):
         self.count[kind] = self.count.get(kind, 0) + 1
@@ -472,6 +792,10 @@ class _Builder:
     def run(self):
         for ink, mask, parts in self.layers:
             parts = self.drawing(ink, mask, parts)
+            parts, mask = self.open_grids(ink, mask, parts)
+            parts = self.thin_lines(ink, mask, parts)
+            if self.support:
+                parts = [g if id(g) in self.framed else self.sharpen(g) for g in parts]
             for g in sorted(parts, key=lambda g: (-g.area, g.bounds)):
                 if len(self.objects) >= self.cfg.max_objects:
                     raise ValueError(f"more than {self.cfg.max_objects} objects")
@@ -479,6 +803,10 @@ class _Builder:
                     self.add_frame(ink, g)
                 else:
                     self.add(ink, g)
+        if self.scraps:
+            self.notes.append(
+                f"{self.scraps} specks of the hoop and its shadow were left out too"
+            )
         self.order_colors()
         self.metrics["too_small"] = self.tiny
         if self.tiny:
@@ -487,7 +815,12 @@ class _Builder:
                 "Enlarge the design or accept leaving them out"
             )
 
+    scraps = 0
+
     def add_frame(self, ink, g):
+        if g.area * self.frame.scale**2 < 12:
+            self.scraps += 1
+            return
         self.objects.append(
             EmbroideryObject(
                 self.name("frame"),
@@ -515,17 +848,28 @@ class _Builder:
             return parts
         s = self.frame.scale
         area = sum(g.area for g in inside)
+        if len(inside) != len(parts):
+            mask = mask & ~self.raster([g for g in parts if id(g) in self.framed])
         broad = imaging.opening(mask, 0.62 * self.cfg.line_width / s)
-        if broad.sum() > 0.06 * area or len(inside) != len(parts):
+        if ink.name in self.support:
+            # Black lines swell where several of them meet. That is not an area.
+            broad = imaging.opening(mask, max(2.8 * UP, 0.62 * self.cfg.line_width / s))
+        if broad.sum() > 0.06 * area:
             return parts
         graph = stroke_graph.build(
             mask,
-            density=self.density,
-            smoothing=3.0,
+            density=self.support.get(ink.name, self.density),
+            # Leaf teeth and small curls are one or two pixels high.
+            smoothing=1.8 if self.drawn is not None and not self.support else 3.0,
             minimum_pixels=20,
-            bridge=4.0 * UP,
-            support=0.10,
+            bridge=(8.0 if ink.name in self.support else 4.0) * UP,
+            support=0.30 if ink.name in self.support else 0.10,
         )
+        if ink.name in self.support:
+            # Straight on across a bright fill, where the line looks fainter.
+            graph = stroke_graph.link_ends(
+                graph, self.drawn & (self.support[ink.name] > 0.3), 12.0 * UP
+            )
         strokes = _strokes(graph, self.frame, 0, 0)
         if not strokes:
             return parts
@@ -549,7 +893,230 @@ class _Builder:
             None,
             None,
         )
-        return []
+        return [g for g in parts if id(g) in self.framed]
+
+    def thin_lines(self, ink, mask, parts):
+        """Trace the thin colored lines of a drawing with black outlines.
+
+        A colored line that stops at a black line and goes on behind it is one line.
+        """
+        inside = [g for g in parts if id(g) not in self.framed]
+        if not self.support or ink.name in self.support or not inside:
+            return parts
+        s = self.frame.scale
+        if len(inside) != len(parts):
+            mask = mask & ~self.raster([g for g in parts if id(g) in self.framed])
+        line = self.cfg.line_width / s
+        core = imaging.opening(mask, 0.62 * line)
+        labels, counts = imaging.components(core)
+        room = np.zeros(len(counts))
+        np.maximum.at(room, labels.ravel(), imaging.distance(core).ravel())
+        # A corner or crossing swells a little. That is still part of the line.
+        broad = (counts > 5 * line**2) | (room > 1.0 * line)
+        broad[0] = False
+        slim = mask & ~imaging.dilate(broad[labels], 1.5)
+        labels, counts = imaging.components(slim)
+        room = np.zeros(len(counts))
+        np.maximum.at(room, labels.ravel(), imaging.distance(slim, 4 * UP).ravel())
+        # A rim or corner left over from a broad area is short for its width.
+        keep = counts >= np.maximum(10 * UP * UP, 4 * (2 * room) ** 2)
+        keep[0] = False
+        slim = keep[labels]
+        if not slim.any():
+            return parts
+        graph = stroke_graph.build(slim, smoothing=3.0, minimum_pixels=20)
+        graph = stroke_graph.link_ends(graph, self.drawn, 10.0 * UP)
+        strokes = _strokes(graph, self.frame, 0, 0)
+        if not strokes:
+            return parts
+        shapes = _polygons(slim)
+        whole = unary_union([self.frame.shape(g) for g in shapes])
+        self.metrics.setdefault("line_drawings", {})[ink.name] = dict(
+            lines=len(strokes),
+            bridged_gaps=len(graph.bridges),
+            longest_bridge_mm=round(
+                max([b["gap"] for b in graph.bridges], default=0) * s, 3
+            ),
+            removed_spurs=len(graph.spurs),
+            merged_junctions=graph.merged_junctions,
+            notes=list(graph.notes),
+        )
+        self.push_lines(
+            ink,
+            whole,
+            strokes,
+            _girth(strokes),
+            Evidence(whole.area, basis="visible thin colored lines"),
+            None,
+            None,
+        )
+        rest, _ = imaging.drop_small(mask & ~slim, int(self.cfg.smallest_area / s**2))
+        labels, counts = imaging.components(rest)
+        front = imaging.dilate(self.support_mask, 1.5 * UP)
+        beside = np.bincount(labels.ravel(), front.ravel(), len(counts))
+        # A color fringe along a black line is blur. It is not a piece of thread.
+        fringe = (counts < 4 * line**2) & (beside > 0.7 * counts)
+        fringe[0] = False
+        if fringe.any():
+            self.metrics["fringe_mm2"] = round(
+                self.metrics.get("fringe_mm2", 0) + float(counts[fringe].sum()) * s**2,
+                3,
+            )
+            rest &= ~fringe[labels]
+        return [g for g in parts if id(g) in self.framed] + _polygons(rest)
+
+    def sharpen(self, g):
+        """Give a shape with straight sides its corners back.
+
+        Averaging rounds every corner. The straight sides still show where they meet.
+        """
+        out = _corners(g)
+        if out is None:
+            return g
+        added = self.raster([out.difference(g)]) & ~self.raster([g])
+        # A corner may reach below another thread. It may not reach bare ground.
+        if added.any() and self.drawn[added].mean() < 0.7:
+            return g
+        return out
+
+    def raster(self, polygons):
+        """One mask for some of the traced polygons, with a margin of one sample."""
+        out = np.zeros(self.density.shape, dtype=bool)
+        for g in polygons:
+            if g.is_empty:
+                continue
+            part, x0, y0 = _crop_mask(g.buffer(1.5), out.shape)
+            h, w = part.shape
+            out[y0 : y0 + h, x0 : x0 + w] |= part
+        return out
+
+    # --- open grids ------------------------------------------------------------
+
+    def open_grids(self, ink, mask, parts):
+        """Turn a regular lattice into straight bars. Returns the solid rest."""
+        s = self.frame.scale
+        inside = [g for g in parts if id(g) not in self.framed]
+        if self.drawn is None or not inside:
+            return parts, mask
+        # Another color may frame the outer cells, so any thread can bound a cell.
+        # A bar is made only where this color shows.
+        if self.cells is None:
+            found = open_grid.find_cells(
+                ~self.drawn, self.drawn, largest=(7.0 / s) ** 2
+            )
+            self.cells = (found, open_grid.fit(found) if found else ())
+        cells, meshes = self.cells
+        if not meshes:
+            return parts, mask
+        usual = float(np.median(cells.areas[cells.full])) if cells.full.any() else 0
+        thin = np.zeros_like(mask)
+        report = []
+        for m in meshes:
+            skew = abs(m.u[0] * m.v[1] - m.u[1] * m.v[0])
+            skew /= np.hypot(*m.u) * np.hypot(*m.v)
+            bar = m.pitch - math.sqrt(usual * skew)
+            if m.pitch * s > 8 or not 0.8 * UP < bar < 0.75 * m.pitch:
+                continue
+            region = self.grid_region(cells, m, mask, usual, bar)
+            pieces = open_grid.bars(
+                m,
+                region,
+                mask,
+                self.drawn,
+                hidden=int(min(1.6 * m.pitch, 3.5 / s)),
+                share=0.6 if len(self.layers) < 3 else 0.45,
+                reach=int(max(self.cfg.tuck, 0.5) / s),
+            )
+            if len(pieces) < 2:
+                continue
+            full = self.density[mask]
+            share = float(self.density[region].mean() / np.quantile(full, 0.9))
+            width = m.pitch * (1 - math.sqrt(max(0.05, 1 - min(share, 0.95)))) * s
+            made = self.add_bars(ink, m, pieces, float(width))
+            thin |= region & mask
+            report.append(
+                dict(
+                    color=ink.name,
+                    cells=len(m.index),
+                    pitch_mm=round(m.pitch * s, 3),
+                    bar_mm=round(width, 3),
+                    bars=len(pieces),
+                    objects=made,
+                    residual_of_pitch=round(m.residual, 4),
+                )
+            )
+        if not report:
+            return parts, mask
+        self.metrics.setdefault("open_grids", []).extend(report)
+        solid = mask & ~thin
+        solid = imaging.opening(solid, 0.6 * UP)
+        solid, _ = imaging.drop_small(solid, int(0.6 / s**2))
+        rest = [g for g in parts if id(g) in self.framed]
+        return rest + _polygons(solid), solid
+
+    def grid_region(self, cells, m, mask, usual, bar):
+        """Visible extent of one grid: its cells, cut cells and the bars between."""
+        inverse = np.linalg.inv(np.stack([m.u, m.v]))
+        spots = (cells.centers - m.origin) @ inverse
+        index = np.array(list(m.index.values()))
+        low, high = index.min(axis=0) - 1.2, index.max(axis=0) + 1.2
+        near = ((spots >= low) & (spots <= high)).all(axis=1)
+        near &= cells.areas <= 1.6 * usual
+        # Another grid of the same color may lie in the same box.
+        full = cells.centers[cells.full][list(m.index)]
+        gap = np.hypot(*(cells.centers[:, None] - full[None]).transpose(2, 0, 1))
+        near &= gap.min(axis=1) <= 2.2 * max(np.hypot(*m.u), np.hypot(*m.v))
+        chosen = np.zeros(int(cells.labels.max()) + 1, dtype=bool)
+        chosen[cells.ids[near]] = True
+        holes = chosen[cells.labels]
+        return imaging.closing(holes, 1.05 * bar) & (mask | holes)
+
+    def add_bars(self, ink, m, pieces, width):
+        points, edges = open_grid.network(m, pieces)
+        spot = {k: self.frame.point(*p) for k, p in points.items()}
+        strokes = []
+        for a, b in edges:
+            p, q = np.array(spot[a]), np.array(spot[b])
+            n = max(1, math.ceil(math.dist(p, q) / 0.5))
+            line = tuple(
+                tuple(round(float(v), 4) for v in p + (q - p) * k / n)
+                for k in range(n + 1)
+            )
+            strokes.append(Stroke(a, b, line, (round(width, 4),) * (n + 1)))
+        made = 0
+        for members in _connected(strokes):
+            chosen = tuple(strokes[i] for i in members)
+            length = sum(math.dist(s.points[0], s.points[-1]) for s in chosen)
+            if length < 0.6:
+                continue
+            area = unary_union(
+                [
+                    LineString((s.points[0], s.points[-1])).buffer(
+                        max(0.5 * linework.THREAD, width / 2), quad_segs=4
+                    )
+                    for s in chosen
+                ]
+            )
+            self.push(
+                ink,
+                "lattice",
+                "open grid",
+                area,
+                chosen,
+                Evidence(
+                    round(length * width, 3),
+                    basis=f"even openings, pitch {m.pitch * self.frame.scale:.1f} mm",
+                ),
+                Intent(
+                    "double_running",
+                    spread_mm=round(max(0.0, min(0.2, width / 2 - 0.2)), 3),
+                    alternatives=("running", "bean"),
+                    reason="open grid follows each visible bar",
+                ),
+                None,
+            )
+            made += 1
+        return made
 
     # --- one connected area --------------------------------------------------
 
@@ -575,9 +1142,52 @@ class _Builder:
         if grid:
             self.add_lattice(ink, g, grid)
             return
-        self.add_plain(ink, g)
+        pieces, cuts = self.fold(ink, g)
+        for piece in pieces:
+            self.cuts, self.whole = cuts, g
+            self.add_plain(ink, piece, None, "fold" if len(pieces) > 1 else None)
+        self.cuts = self.whole = None
+
+    def fold(self, ink, g):
+        """Separate pieces of one color along the dark grooves between them."""
+        lines = [
+            v.points
+            for v in self.grooves.get(ink.name, ())
+            if v.length > 5 * UP and LineString(v.points).intersects(g)
+        ]
+        # The gap itself is one thread at most. The needle lands on both sides of it.
+        slit = min(2.6, 0.2 / self.frame.scale)
+        for _ in range(12):
+            if not lines:
+                return [g], None
+            pieces = folds.carve(g, lines, slit)
+            small = [p for p in pieces if p.area * self.frame.scale**2 < 1.5]
+            if not small:
+                break
+            # A groove that cuts off a crumb says nothing useful there.
+            crumb = small[-1].buffer(slit)
+            touching = [p for p in lines if LineString(p).intersects(crumb)]
+            if not touching:
+                pieces = [p for p in pieces if p is not small[-1]]
+                break
+            worst = min(touching, key=lambda p: LineString(p).length)
+            lines = [p for p in lines if p is not worst]
+        self.metrics["fold_lines"] = self.metrics.get("fold_lines", 0) + len(lines)
+        wide = unary_union(
+            [LineString(p).simplify(0.3).buffer(1.4, cap_style="flat") for p in lines]
+        )
+        return pieces, wide
+
+    cuts = whole = None
 
     def trace(self, g, *, line):
+        if self.cuts is not None:
+            # Thin gaps vanish between samples. Tracing uses a slightly wider cut.
+            cut = g.difference(self.cuts)
+            parts = [
+                p for p in getattr(cut, "geoms", [cut]) if p.geom_type == "Polygon"
+            ]
+            g = max(parts, key=lambda p: p.area) if parts else g
         mask, x0, y0 = _crop_mask(g, self.density.shape)
         graph = _graph(
             mask,
@@ -626,9 +1236,16 @@ class _Builder:
             )
             return
         # Plain blocks fill better in rows. Mixed shapes split into both.
-        if girth["p10"] < 0.4 * girth["p98"] and full < 0.55:
+        # A plain triangle tapers as well, but one set of rows fills it best.
+        plain = poly.area > 0.9 * poly.convex_hull.area
+        if girth["p10"] < 0.4 * girth["p98"] and full < 0.55 and not plain:
             if self.split(ink, g, girth, visible, parent):
                 return
+        if self.cuts is not None and g.intersects(self.cuts):
+            # Rows run across a groove that does not separate two columns.
+            healed = g.buffer(3.0).buffer(-3.0).intersection(self.whole)
+            if healed.geom_type == "Polygon":
+                poly = self.frame.shape(healed)
         self.push_fill(ink, poly, strokes, visible, parent, label)
 
     def push_blob(self, ink, poly, evidence, parent, label):
@@ -673,7 +1290,9 @@ class _Builder:
     def push_fill(self, ink, poly, strokes, evidence, parent, label=None):
         from .direction_fill import FillConfig, best_angle
 
-        angle = best_angle(poly, FillConfig())
+        angle, why = self.thread_angle(ink, poly), "rows follow the visible thread"
+        if angle is None:
+            angle, why = best_angle(poly, FillConfig()), "wider than safe satin"
         self.push(
             ink,
             "fill",
@@ -685,10 +1304,43 @@ class _Builder:
                 "directional_fill",
                 angle_deg=round(angle, 2),
                 alternatives=("satin",) if strokes else (),
-                reason="wider than safe satin",
+                reason=why,
             ),
             parent,
         )
+
+    def thread_angle(self, ink, poly):
+        """Direction of the thread seen inside a filled area, or None if unclear."""
+        if self.texture is None:
+            return None
+        f = self.frame
+        s = 1 / f.scale
+        shape_ = affinity.affine_transform(poly, [s, 0, 0, -s, f.cx, f.cy])
+        part, x0, y0 = _crop_mask(shape_, self.density.shape)
+        # Work on whole source pixels, clear of every edge and of lines on top.
+        x0, y0 = x0 // UP, y0 // UP
+        x1 = min(self.texture.shape[1], x0 + part.shape[1] // UP + 1)
+        y1 = min(self.texture.shape[0], y0 + part.shape[0] // UP + 1)
+        own = self.own[ink.name][y0 * UP : y1 * UP, x0 * UP : x1 * UP]
+        yy, xx = np.mgrid[y0:y1, x0:x1] * UP + 0.5 * UP
+        body = contains_xy(shape_, xx, yy) & own[UP // 2 :: UP, UP // 2 :: UP]
+        room = imaging.distance(body)
+        body, core = room >= 1.5, room > 2.6
+        if core.sum() < 70:
+            return None
+        weight = body.astype(np.float32)
+        tone = self.texture[y0:y1, x0:x1]
+        calm = imaging.gaussian(tone * weight, 1.5)
+        calm = calm / np.maximum(imaging.gaussian(weight, 1.5), 1e-3)
+        gy, gx = np.gradient(np.where(body, tone - calm, 0))
+        xx, yy = float((gx * gx)[core].sum()), float((gy * gy)[core].sum())
+        xy = float((gx * gy)[core].sum())
+        if (tone - calm)[core].std() < 0.008:
+            return None
+        if math.hypot(xx - yy, 2 * xy) < 0.55 * (xx + yy):
+            return None
+        # Tone changes across a thread. The thread runs at a right angle to that.
+        return -(0.5 * math.degrees(math.atan2(2 * xy, xx - yy)) + 90) % 180
 
     def split(self, ink, g, girth, evidence, parent):
         """Separate broad areas from slender arms of the same color."""
@@ -782,7 +1434,9 @@ class _Builder:
 
     def push_lines(self, ink, poly, strokes, girth, evidence, parent, label):
         pixel = self.metrics["mm_per_source_pixel"]
-        strokes, ruled = straighten(_reach_ends(strokes, poly), pixel)
+        strokes, ruled = straighten(
+            _reach_ends(strokes, poly), pixel, arcs=bool(self.support)
+        )
         if ruled["applied"]:
             self.metrics.setdefault("ruled", []).append(dict(ruled, color=ink.name))
         groups = _connected(strokes)
@@ -847,9 +1501,29 @@ class _Builder:
             )
         )
 
+    def inferred(self, ink, poly):
+        """Area below a front line. It is not visible, so it is reported apart."""
+        below = self.hidden.get(ink.name)
+        if below is None or poly is None:
+            return 0.0
+        f = self.frame
+        s = 1 / f.scale
+        shape_ = affinity.affine_transform(poly, [s, 0, 0, -s, f.cx, f.cy])
+        part, x0, y0 = _crop_mask(shape_, below.shape)
+        h, w = part.shape
+        return float((part & below[y0 : y0 + h, x0 : x0 + w]).sum()) * f.scale**2
+
     def push(
         self, ink, kind, label, poly, strokes, evidence, intent, parent, need=None
     ):
+        under = self.inferred(ink, poly) if kind not in ("line_drawing",) else 0.0
+        if under > 0.01:
+            evidence = Evidence(
+                max(0.0, evidence.visible_area_mm2 - under),
+                round(under, 4),
+                evidence.contrast,
+                (evidence.basis + "; runs on below a black line")[:400],
+            )
         self.objects.append(
             EmbroideryObject(
                 self.name(kind),
@@ -879,8 +1553,12 @@ class _Builder:
 
     def order_colors(self):
         """Front and back from continuity: the interrupted color lies behind."""
+        from .hidden_travel import join
         from .layer_order import settle
 
+        if self.drawn is not None:
+            self.objects, self.relations, report = join(self.objects, self.relations)
+            self.metrics["hidden_runs"] = report
         self.objects, self.relations = settle(
             self.objects, self.relations, self.cfg, self.metrics, self.notes
         )

@@ -87,10 +87,14 @@ def test_controller_records_are_separate_and_exact(
             ] == report["cut_starts"]
             if n == 5:
                 assert data == first[0]
-                with pytest.raises(ValueError, match="ambiguous"):
-                    audit(data, doc, steps, "melco-summit-j4", Profile())
-            else:
                 with pytest.raises(ValueError, match="missing"):
+                    audit(data, doc, steps, "brother-pr1050x-j8", Profile())
+                # Melco documents "meets or exceeds", so five jumps are one cut too.
+                again = audit(data, doc, steps, "melco-summit-j4", Profile())[1]
+                assert again["cut_starts"] == report["cut_starts"]
+            else:
+                # Brother documents only an equal number.
+                with pytest.raises(ValueError, match="missing|ambiguous"):
                     audit(data, doc, steps, "brother-pr1050x-j5", Profile())
         if name == "fish":
             assert any(e["replacement"].get("tip_covered") for e in edits)
@@ -118,7 +122,7 @@ def test_controller_records_are_separate_and_exact(
                 )
 
 
-@pytest.mark.parametrize("n", [2, 3, 4, 5])
+@pytest.mark.parametrize("n", [2, 3, 4, 5, 6, 7, 8])
 def test_marker_returns_to_origin_and_does_not_stitch(n):
     rows = pattern(n)
     assert len(rows) == n and all(x or y for x, y in rows)
@@ -135,8 +139,73 @@ def test_unintended_jump_runs_detected():
     )
     with pytest.raises(ValueError, match="ambiguous"):
         interpret([jump] * 5, 4)
-    with pytest.raises(ValueError):
-        pattern(1)
+    assert interpret([jump] * 5, 4, at_least=True) == ([0], [], [(0, 5)])
+    assert interpret([jump] * 3, 4, at_least=True)[0] == []
+    for n in (1, 9):
+        with pytest.raises(ValueError):
+            pattern(n)
+
+
+def two_blocks(gap, colors=("one", "one")):
+    """Two filled squares whose nearest edges lie `gap` mm apart."""
+    from stitchai_engine.object_digitizer import digitize
+    from stitchai_engine.object_graph import (
+        EmbroideryObject,
+        Evidence,
+        Intent,
+        ObjectGraph,
+        polygon_record,
+    )
+
+    objects = tuple(
+        EmbroideryObject(
+            id=f"fill-{k}",
+            label="block",
+            kind="fill",
+            color=color,
+            geometry=polygon_record(box(x, -5, x + 10, 5)),
+            strokes=(),
+            evidence=Evidence(100.0),
+            intent=Intent("directional_fill", angle_deg=0.0),
+        )
+        for k, (x, color) in enumerate(zip((-10 - gap / 2, gap / 2), colors))
+    )
+    graph = ObjectGraph(
+        "blocks",
+        20 + gap,
+        10,
+        {},
+        {"one": (20, 40, 90), "two": (200, 40, 40)},
+        objects,
+    )
+    return digitize(graph)[0]
+
+
+def test_long_move_after_a_cut_uses_only_documented_counts():
+    room = Profile(width=130, height=100)
+    near, far = two_blocks(30), two_blocks(44)
+    for key in PROFILES:
+        assert len(compile_controller(near, key, room)[4]["cut_starts"]) == 1
+    # Four travel jumps leave no space for a marker within a count of five.
+    with pytest.raises(ValueError, match="marker capacity"):
+        compile_controller(far, "brother-pr1050x-j5", room)
+    for key, size in (("melco-summit-j4", 6), ("brother-pr1050x-j8", 8)):
+        data, decoded, _, _, report = compile_controller(far, key, room)
+        assert max(n for _, n in report["jump_runs"]) == size
+        assert len(report["cut_starts"]) == 1
+        assert max(max(abs(x), abs(y)) for op, x, y in decoded["rows"]) <= 121
+        # The marker itself returns to the last stitch before any travel.
+        start = report["cut_starts"][0]
+        assert decoded["points"][start] == decoded["points"][start + size - 4]
+
+
+def test_long_move_after_a_color_change_is_not_read_as_a_second_cut():
+    room = Profile(width=130, height=100)
+    doc = two_blocks(44, ("one", "two"))
+    with pytest.raises(ValueError, match="unintended controller cut"):
+        compile_controller(doc, "melco-summit-j4", room)
+    report = compile_controller(doc, "brother-pr1050x-j8", room)[4]
+    assert len(report["cut_starts"]) == len(report["color_records"]) == 1
 
 
 @pytest.mark.parametrize("name", ["buta", "vine"])

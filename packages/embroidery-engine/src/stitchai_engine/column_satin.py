@@ -13,7 +13,8 @@ from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass
 
 import numpy as np
-from shapely import covers, intersection, linestrings, points as as_points, prepare
+from shapely import covers, intersection, linestrings, prepare
+from shapely import points as as_points
 from shapely.geometry import LineString, Point, Polygon
 
 from .linework import GRID, LineConfig, imprint, place
@@ -73,23 +74,34 @@ class Rosette:
 RAYS = 144
 
 
-def _rays(polygon, center, limit, count=RAYS):
+def _walls(polygon):
+    """All boundary segments as (start points, steps)."""
+    rings = [polygon.exterior, *polygon.interiors]
+    points = [np.array(r.coords) for r in rings]
+    return (
+        np.concatenate([p[:-1] for p in points]),
+        np.concatenate([np.diff(p, axis=0) for p in points]),
+    )
+
+
+def _rays(walls, center, limit, count=RAYS):
+    """Free distance from `center` to the outline, in evenly spaced directions."""
     angle = np.arange(count) * 2 * np.pi / count
     way = np.stack([np.cos(angle), np.sin(angle)], axis=1)
-    c = np.asarray(center, dtype=float)
-    lines = linestrings(
-        np.stack([np.repeat(c[None], count, 0), c + limit * way], axis=1)
-    )
-    size = np.zeros(count)
-    for i, g in enumerate(intersection(polygon, lines)):
-        for part in getattr(g, "geoms", [g]):
-            if part.geom_type != "LineString":
-                continue
-            ends = np.hypot(*(np.array(part.coords) - c).T)
-            if ends.min() < 1e-6:
-                size[i] = ends.max()
-                break
-    return size, way
+    start, step = walls
+    gap = start - np.asarray(center, dtype=float)
+    # Walls that lie completely out of reach cannot stop a ray.
+    size = np.hypot(*step.T)
+    near = np.hypot(*gap.T) <= limit + size
+    gap, step = gap[near], step[near]
+    if not len(gap):
+        return np.full(count, float(limit)), way
+    side = way[:, :1] * step[None, :, 1] - way[:, 1:] * step[None, :, 0]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        far = (gap[:, 0] * step[:, 1] - gap[:, 1] * step[:, 0])[None] / side
+        spot = (gap[None, :, 0] * way[:, 1:] - gap[None, :, 1] * way[:, :1]) / side
+        hit = (far > 1e-9) & (spot >= 0) & (spot <= 1)
+    return np.minimum(np.where(hit, far, np.inf).min(axis=1), limit), way
 
 
 def find_rosettes(ribbons, polygon, cfg):
@@ -102,6 +114,8 @@ def find_rosettes(ribbons, polygon, cfg):
     typical = float(np.median(everything))
     found, tried = [], []
     polygon = polygon.simplify(0.04)
+    prepare(polygon)
+    walls = _walls(polygon)
     spots = [
         (float(v.radii[i]), tuple(map(float, v.points[i])))
         for v in ribbons
@@ -114,7 +128,7 @@ def find_rosettes(ribbons, polygon, cfg):
         if any(math.dist(center, c) < 0.5 * radius for c in tried):
             continue
         tried.append(center)
-        rosette = _rosette(polygon, center, radius)
+        rosette = _rosette(polygon, walls, center, radius)
         if rosette is not None and all(
             math.dist(rosette.center, f.center) > f.radius for f in found
         ):
@@ -132,15 +146,15 @@ def _peaks(radii):
     return np.nonzero(r >= top - 1e-9)[0].tolist()
 
 
-def _rosette(polygon, center, radius):
+def _rosette(polygon, walls, center, radius):
     limit = 3.2 * radius
-    size, way = _rays(polygon, center, limit, 36)
+    size, way = _rays(walls, center, limit, 36)
     middle = np.median(size)
     # Most places are plain strokes. A coarse look rejects them early.
     if size.min() < 0.25 * middle or (size > 1.6 * middle).mean() > 0.2 or middle < 1:
         return None
     for _ in range(4):
-        size, way = _rays(polygon, center, limit)
+        size, way = _rays(walls, center, limit)
         if size.min() <= 0:
             return None
         cap = np.minimum(size, 1.45 * np.median(size))
@@ -794,6 +808,49 @@ def _assemble(ribbons, polygon, cfg):
     return columns, degree
 
 
+class _Layout:
+    """Columns of one component, how they meet, and the column that comes first."""
+
+    def __init__(self, ribbons, polygon, cfg):
+        self.flowers = find_rosettes(ribbons, polygon, cfg)
+        ribbons, self.centers = _attach(ribbons, self.flowers)
+        self.columns, self.degree = [], {}
+        if not ribbons:
+            return
+        self.columns, self.degree = _assemble(ribbons, polygon, cfg)
+        if len(self.columns) > 1500:
+            raise ValueError("column budget")
+        # Which columns pass through each node, and which only end there.
+        self.passing = defaultdict(list)
+        for c, col in enumerate(self.columns):
+            for i, node in col.nodes:
+                self.passing[node].append((c, i))
+        # Side strokes that end on a column make it a good root.
+        rank = []
+        for c, col in enumerate(self.columns):
+            hosts = sum(
+                1
+                for i, node in col.nodes
+                if self.through(c, i)
+                for d, j in self.passing[node]
+                if d != c and not self.through(d, j)
+            )
+            rank.append((hosts * 3 + col.length * 0.1, c))
+        self.root = max(rank, key=lambda v: (v[0], -v[1]))[1]
+
+    def through(self, c, i):
+        col = self.columns[c]
+        return col.closed or 0 < i < len(col.points) - 1
+
+
+def other_start(ribbons, polygon, cfg=None):
+    """The far end of the first column, or None when only one start exists."""
+    plan = _Layout(ribbons, polygon, cfg or ColumnConfig())
+    if not plan.columns or plan.columns[plan.root].closed:
+        return None
+    return tuple(map(float, plan.columns[plan.root].points[-1]))
+
+
 def digitize(ribbons, polygon, cfg=None, *, near=None):
     """Sew one connected stroke component. Returns (needles, kinds, report)."""
     cfg = cfg or ColumnConfig()
@@ -802,34 +859,12 @@ def digitize(ribbons, polygon, cfg=None, *, near=None):
     if not ribbons:
         raise ValueError("no strokes")
     prepare(polygon)
-    flowers = find_rosettes(ribbons, polygon, cfg)
-    ribbons, centers = _attach(ribbons, flowers)
-    if not ribbons:
+    plan = _Layout(ribbons, polygon, cfg)
+    flowers, centers = plan.flowers, plan.centers
+    if not plan.columns:
         return _lone_rosette(flowers[0], polygon, cfg)
-    columns, degree = _assemble(ribbons, polygon, cfg)
-    if len(columns) > 1500:
-        raise ValueError("column budget")
-    # Which columns pass through each node, and which only end there.
-    passing = defaultdict(list)
-    for c, col in enumerate(columns):
-        for i, node in col.nodes:
-            passing[node].append((c, i))
-
-    def through(c, i):
-        return columns[c].closed or 0 < i < len(columns[c].points) - 1
-
-    # Side strokes that end on a column make it a good root.
-    rank = []
-    for c, col in enumerate(columns):
-        hosts = sum(
-            1
-            for i, node in col.nodes
-            if through(c, i)
-            for d, j in passing[node]
-            if d != c and not through(d, j)
-        )
-        rank.append((hosts * 3 + col.length * 0.1, c))
-    root = max(rank, key=lambda v: (v[0], -v[1]))[1]
+    columns, degree, root = plan.columns, plan.degree, plan.root
+    passing, through = plan.passing, plan.through
     sections = []
     for c, col in enumerate(columns):
         last = len(col.points) - 1

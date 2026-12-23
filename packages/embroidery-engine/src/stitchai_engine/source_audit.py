@@ -46,6 +46,25 @@ def _paper(rgb):
     return np.stack(planes, axis=-1)
 
 
+def _other_thread(rgb, paper, contrast, limit=30.0):
+    """1 where a pixel is neither cloth nor cloth blended with its darkest neighbor."""
+    wide = np.pad(contrast, 2, mode="edge")
+    tone = np.pad(rgb, ((2, 2), (2, 2), (0, 0)), mode="edge")
+    h, w = contrast.shape
+    best, dark = contrast.copy(), rgb.copy()
+    for j in range(5):
+        for i in range(5):
+            near = wide[j : j + h, i : i + w]
+            more = near > best
+            best = np.where(more, near, best)
+            dark[more] = tone[j : j + h, i : i + w][more]
+    line = dark - paper
+    size = np.maximum((line**2).sum(axis=2), 1.0)
+    part = np.clip(((rgb - paper) * line).sum(axis=2) / size, 0, 1)
+    off = np.linalg.norm(rgb - paper - part[..., None] * line, axis=2)
+    return ((off > limit) & (contrast > 45)).astype(np.float32)
+
+
 def _tone(rgb):
     """The border tone if it is even, or else the usual bright tone."""
     border = np.concatenate([rgb[0], rgb[-1], rgb[:, 0], rgb[:, -1]])
@@ -77,8 +96,15 @@ def _clusters(mask, floor, unit, place, limit=12):
     return out
 
 
-def audit(raw, graph, document):
-    """Return measured differences between the picture and the sewn thread."""
+class Scene:
+    """The picture and the sewn thread on one raster. Read by every comparison."""
+
+    def __init__(self, **values):
+        self.__dict__.update(values)
+
+
+def scene(raw, graph, document):
+    """Rasterize source ink and final thread at one scale and position."""
     im = Image.open(io.BytesIO(raw))
     im.load()
     if im.mode in ("RGBA", "LA", "P"):
@@ -105,6 +131,9 @@ def audit(raw, graph, document):
     peak = imaging.window_max(contrast, 2)
     fine = imaging.resize(contrast, k)
     ink = (fine > 0.55 * imaging.resize(peak, k)) & (fine > 45)
+    # Pale thread beside dark thread is weaker than half of its neighbor. It is still
+    # thread, because no mix of the neighbor and the cloth has its color.
+    ink |= (imaging.resize(_other_thread(rgb, paper, contrast), k) > 0.5) & (fine > 45)
 
     def pixel(x, y):
         return ((x / mm + cx - x0) * k, (cy - y0 - y / mm) * k)
@@ -142,8 +171,31 @@ def audit(raw, graph, document):
         elif c["point"]:
             last = pixel(*c["point"])
     owner = np.asarray(top)
-    sewn = owner > 0
     ink &= ~outside
+    return Scene(
+        im=im,
+        rgb=rgb,
+        paper=paper,
+        mm=mm,
+        k=k,
+        unit=unit,
+        size=size,
+        ink=ink,
+        owner=owner,
+        sewn=owner > 0,
+        outside=outside,
+        names=names,
+        pixel=pixel,
+        place=place,
+    )
+
+
+def audit(raw, graph, document, seen=None):
+    """Return measured differences between the picture and the sewn thread."""
+    v = seen or scene(raw, graph, document)
+    im, rgb, paper, mm, k, unit = v.im, v.rgb, v.paper, v.mm, v.k, v.unit
+    ink, owner, sewn, outside, names = v.ink, v.owner, v.sewn, v.outside, v.names
+    pixel, place = v.pixel, v.place
 
     slack = max(0.25, 0.75 * mm)
     reach = int(math.ceil((slack + 0.2) / unit)) + 1
@@ -202,12 +254,15 @@ def audit(raw, graph, document):
     )
     kept = opened = 0
     closed = []
+    room = clear = 0.0
     floor = 1.0 / unit**2
     covered = np.bincount(labels.ravel(), weights=sewn.ravel(), minlength=len(counts))
     for j in np.flatnonzero(counts >= floor):
         if not j or j in edge:
             continue
         opened += 1
+        room += float(counts[j])
+        clear += float(counts[j] - covered[j])
         if covered[j] <= 0.5 * counts[j]:
             kept += 1
         elif len(closed) < 12:
@@ -216,7 +271,7 @@ def audit(raw, graph, document):
             closed.append([round(float(x), 2), round(float(y), 2)])
     lost = _lost(ink, to_thread <= slack, graph, unit, pixel, place)
     return dict(
-        method="source-pixels-1",
+        method="source-pixels-2",
         sample_mm=round(unit, 4),
         tolerance_mm=round(slack, 3),
         source_ink_mm2=round(total * unit**2, 2),
@@ -233,6 +288,8 @@ def audit(raw, graph, document):
         openings=opened,
         openings_kept=kept,
         openings_closed_at_mm=closed,
+        # An opening may stay open and still get smaller. This share shows that.
+        open_area_kept=round(clear / room, 5) if room else None,
         excluded_mm2=round(float(outside.sum()) * unit**2, 2),
     )
 
