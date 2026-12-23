@@ -7,6 +7,7 @@ an independent comparison with the source pixels agrees.
 
 from dataclasses import dataclass, field
 
+from .fabric import prepare
 from .interpret import InterpretConfig, interpret
 from .object_digitizer import digitize, hold_for_review
 from .object_graph import GraphError, ObjectGraph, apply_edits
@@ -102,8 +103,17 @@ def replay(graph, revisions):
             raise GraphError("invalid saved revision")
         if item["parent_sha256"] != graph.sha256:
             raise GraphError("the saved edit belongs to another interpretation")
-        graph = apply_edits(graph, item["edits"])
+        graph = revise(graph, item["edits"])
     return graph
+
+
+def revise(graph, edits):
+    """Fabric preparation widens every object, so it is always a revision of its own."""
+    if any(isinstance(e, dict) and e.get("op") == "fabric" for e in edits):
+        if len(edits) != 1 or set(edits[0]) != {"op", "name"}:
+            raise GraphError("fabric preparation must be the only edit")
+        return prepare(graph, edits[0]["name"])
+    return apply_edits(graph, edits)
 
 
 def convert(raw, cfg=None, *, name="Artwork", revisions=(), progress=lambda *_: None):

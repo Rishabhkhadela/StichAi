@@ -27,7 +27,8 @@ from pydantic import (
 from starlette.concurrency import run_in_threadpool
 from stitchai_api.config import ENGINE, Design, Problem, Settings
 from stitchai_api.pipeline import digest, png, process, validate
-from stitchai_engine.object_graph import GraphError, ObjectGraph, apply_edits
+from stitchai_engine.object_conversion import revise
+from stitchai_engine.object_graph import GraphError, ObjectGraph
 from stitchai_engine.palette_review import analyze
 from stitchai_engine.stai import canonical
 
@@ -158,6 +159,17 @@ def settings_model(raw):
     return kind.model_validate_json(raw)
 
 
+def _screen(geometry):
+    """The page draws Y downward. Native geometry points Y upward."""
+    if not geometry:
+        return dict(type="Polygon", coordinates=[])
+
+    def turn(v):
+        return [v[0], -v[1]] if isinstance(v[0], (int, float)) else list(map(turn, v))
+
+    return dict(type=geometry["type"], coordinates=turn(geometry["coordinates"]))
+
+
 def object_record(config, report, files):
     """Inspector data for object interpretation, from published bytes only."""
     from collections import Counter
@@ -184,7 +196,7 @@ def object_record(config, report, files):
                 source_color=color,
                 source_rgb=graph["colors"][o["color"]],
                 thread=color,
-                geometry=geometry or dict(type="Polygon", coordinates=[]),
+                geometry=_screen(geometry),
                 stitches=counts[item["region"], "STITCH"],
                 cuts=counts[item["region"], "TRIM"],
                 options=None,
@@ -222,6 +234,7 @@ def object_record(config, report, files):
         regeneration="full",
         graph=report["interpretation"]["graph_sha256"],
         decisions=report["interpretation"]["decisions"],
+        fabric=graph["metrics"].get("fabric", {}).get("name"),
     )
 
 
@@ -622,7 +635,7 @@ class Store:
                 json.loads(self.read(key, "object_graph.json"))
             )
             try:
-                apply_edits(graph, edit.edits)
+                revise(graph, edit.edits)
             except GraphError as error:
                 raise HTTPException(422, str(error)) from error
             keep = set(LocalDesign.model_fields) - {

@@ -6,8 +6,10 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import numpy as np
 import pytest
 from PIL import Image, ImageDraw
+from shapely.geometry import shape
 from stitchai_api.config import Design
 from stitchai_api.pipeline import process
 from stitchai_engine.object_conversion import convert, replay
@@ -98,8 +100,42 @@ def test_object_job_edit_and_undo(tmp_path):
             c.get(f"/api/jobs/{second['id']}/object_graph.json").json()
         )
         assert graph.parent_sha256 == record["graph"]
+        # The page draws each outline over the picture. A point inside an outline
+        # must show that object's own color, never the mirrored place.
+        picture = np.asarray(Image.open(io.BytesIO(raw)).convert("RGB")).astype(int)
+        t = record["transform"]
+        for row in record["regions"]:
+            if not row["geometry"]["coordinates"]:
+                continue
+            spot = shape(row["geometry"]).representative_point()
+            px = spot.x / t["mm_per_pixel"] + t["source_bounds_px"][2] / 2
+            py = spot.y / t["mm_per_pixel"] + t["source_bounds_px"][3] / 2
+            seen = picture[int(py), int(px)]
+            assert np.abs(seen - row["source_rgb"]).max() < 40, row["object"]
         # The parent version is still there, unchanged.
         assert c.get(base + "editing.json").json() == record
+
+
+def test_fabric_preparation_is_a_saved_version_of_its_own(tmp_path):
+    store = Store(tmp_path)
+    with client(store) as c:
+        job = submit(c, drawing(), width_mm=60, interpretation="objects")
+        assert finish(store, job["id"])["status"] == "done"
+        base = f"/api/jobs/{job['id']}/"
+        record = c.get(base + "editing.json").json()
+        assert record["fabric"] is None
+        cloth = dict(op="fabric", name="denim")
+        mixed = [cloth, dict(op="accept_omissions")]
+        for bad in (mixed, [dict(cloth, name="silk")], [dict(cloth, extra=1)]):
+            got = c.post(
+                base + "objects", json=dict(edits=bad, expected=record["native"])
+            )
+            assert got.status_code == 422
+        body = dict(edits=[cloth], expected=record["native"])
+        second = c.post(base + "objects", json=body).json()
+        assert finish(store, second["id"])["status"] == "done"
+        got = c.get(f"/api/jobs/{second['id']}/editing.json").json()
+        assert got["fabric"] == "denim" and got["quality"] == "SUPPORTED"
 
 
 def test_saved_edit_never_applies_to_another_reading():

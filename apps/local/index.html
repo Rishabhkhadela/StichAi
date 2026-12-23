@@ -104,6 +104,21 @@
           <small id="threadOrder"></small>
           <p id="help"></p>
           <div id="decisions"></div>
+          <div id="fabricRow" hidden>
+            <label
+              >Prepare for fabric · experimental<select id="cloth">
+                <option value="">Choose a fabric</option>
+                <option value="cotton">Cotton</option>
+                <option value="polyester">Polyester</option>
+                <option value="denim">Denim</option>
+                <option value="knit">Knit</option>
+              </select></label
+            >
+            <button id="prepare" type="button" disabled>
+              Widen and underlay in a new version
+            </button>
+            <small id="clothNote"></small>
+          </div>
           <form id="objectForm" hidden>
             <h2 id="objectName"></h2>
             <div id="objectFacts"></div>

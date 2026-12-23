@@ -115,11 +115,76 @@ def _attempt(o, technique, near, spacing, turn=0.0):
     raise ValueError("no stitches requested")
 
 
+class _Below:
+    """Stitches placed before the visible ones, joined by travel inside the shape."""
+
+    def __init__(self, polygon):
+        self.polygon = polygon
+        self.router = Travel(polygon)
+        self.points = []
+        self.made = []
+
+    def _append(self, points):
+        for p in points:
+            if self.points and p == self.points[-1]:
+                continue
+            if self.points:
+                size = math.dist(self.points[-1], p)
+                leg = LineString((self.points[-1], p))
+                if not 0.5 - 1e-9 <= size <= 7 or not self.polygon.covers(leg):
+                    return False
+            self.points.append(p)
+        return True
+
+    def reach(self, goal):
+        """Travel in lattice steps. Undone completely when it cannot arrive."""
+        if not self.points or self.points[-1] == goal:
+            return True
+        mark = len(self.points)
+        steps = self.router.path(self.points[-1], goal)
+        if steps and self._append(steps[1:]) and self.points[-1] == goal:
+            return True
+        del self.points[mark:]
+        return False
+
+    def add(self, points):
+        mark = len(self.points)
+        if self.reach(points[0]) and self._append(points):
+            self.made.append(len(self.points) - mark)
+            return True
+        del self.points[mark:]
+        return False
+
+    def add_outline(self, insets):
+        """A run beside the outline, as close to the edge as it can be sewn."""
+        for inset in insets:
+            # Opening removes hairpin tips that a run could not turn around in.
+            inner = self.polygon.buffer(-inset - 0.2, quad_segs=4)
+            inner = inner.buffer(0.2, quad_segs=4)
+            for g in getattr(inner, "geoms", [inner]):
+                if g.is_empty:
+                    continue
+                for ring in (g.exterior, *g.interiors):
+                    if ring.length > 2.5:
+                        outline = list(ring.simplify(0.04).coords)
+                        steps = column_satin.divide(outline, self.polygon)
+                        if steps:
+                            self.add(steps)
+            if self.made:
+                break
+
+    def before(self, needles, kinds):
+        """The whole path, or None when nothing was placed or it cannot join."""
+        if not self.points or not self.reach(needles[0]):
+            return None
+        path = [*self.points, *needles[1:]]
+        return path, ["walk"] * (len(self.points) - 1) + list(kinds)
+
+
 def _repair(needles, kinds, polygon, spacing):
     """Sew bare spots and the edge first, below the visible stitches.
 
-    The visible path is kept point for point. A run beside the outline and short rows
-    in bare spots are placed before it, joined by travel inside the same shape.
+    The visible path is kept point for point.
     """
     thread = linework.imprint(needles)
     bare = polygon.difference(thread)
@@ -130,56 +195,9 @@ def _repair(needles, kinds, polygon, spacing):
         if g.geom_type == "Polygon" and g.area > 0.3
     ]
     parts = sorted(parts, key=lambda g: -g.area)[:60]
-    router = Travel(polygon)
-    start = needles[0]
-    fresh, made = [], []
-
-    def append(points):
-        for p in points:
-            if fresh and p == fresh[-1]:
-                continue
-            if fresh:
-                size = math.dist(fresh[-1], p)
-                leg = LineString((fresh[-1], p))
-                if not 0.5 - 1e-9 <= size <= 7 or not polygon.covers(leg):
-                    return False
-            fresh.append(p)
-        return True
-
-    def reach(goal):
-        """Travel in lattice steps. Undone completely when it cannot arrive."""
-        if not fresh or fresh[-1] == goal:
-            return True
-        mark = len(fresh)
-        steps = router.path(fresh[-1], goal)
-        if steps and append(steps[1:]) and fresh[-1] == goal:
-            return True
-        del fresh[mark:]
-        return False
-
-    def add(points):
-        mark = len(fresh)
-        if reach(points[0]) and append(points):
-            made.append(len(fresh) - mark)
-            return True
-        del fresh[mark:]
-        return False
-
-    for inset in (0.25, 0.4):
-        # Opening removes hairpin tips that a run could not turn around in.
-        inner = polygon.buffer(-inset - 0.2, quad_segs=4).buffer(0.2, quad_segs=4)
-        for g in getattr(inner, "geoms", [inner]):
-            if g.is_empty:
-                continue
-            for ring in (g.exterior, *g.interiors):
-                if ring.length > 2.5:
-                    outline = list(ring.simplify(0.04).coords)
-                    steps = column_satin.divide(outline, polygon)
-                    if steps:
-                        add(steps)
-        if made:
-            break
-    here = fresh[-1] if fresh else start
+    below = _Below(polygon)
+    below.add_outline((0.25, 0.4))
+    here = below.points[-1] if below.points else needles[0]
     while parts:
         g = min(parts, key=lambda g: g.distance(Point(here)))
         parts.remove(g)
@@ -188,12 +206,69 @@ def _repair(needles, kinds, polygon, spacing):
             rows, *_ = direction_fill.digitize(g.simplify(0.02), cfg, near=here)
         except ValueError:
             continue
-        if add(rows):
-            here = fresh[-1]
-    if not fresh or not reach(start):
-        return None
-    path = [*fresh, *needles[1:]]
-    return path, ["walk"] * (len(fresh) - 1) + list(kinds)
+        if below.add(rows):
+            here = below.points[-1]
+    return below.before(needles, kinds)
+
+
+def _foundation(needles, kinds, polygon, strategy, fabric):
+    """Fabric foundation: an edge run, and rows across the fill for loose cloth."""
+    if strategy == "satin" and not fabric["rows"]:
+        # Every satin column already starts with a run along its center.
+        return needles, kinds, "center run"
+    below = _Below(polygon)
+    below.add_outline((fabric["inset_mm"], 0.4, 0.3))
+    name = "edge run" if below.made else None
+    if fabric["rows"]:
+        count = len(below.made)
+        legs = np.diff(np.array(needles, dtype=float), axis=0)
+        size = np.hypot(*legs.T)
+        turn = np.arctan2(legs[:, 1], legs[:, 0])
+        # Doubling the angle makes opposite rows count as one direction.
+        along = 0.5 * math.atan2(
+            (size * np.sin(2 * turn)).sum(), (size * np.cos(2 * turn)).sum()
+        )
+        for row in _across(polygon, along + math.pi / 2, fabric):
+            below.add(row)
+        if len(below.made) > count:
+            name = "edge run and cross rows" if name else "cross rows"
+    got = below.before(needles, kinds) if name else None
+    if got:
+        return *got, name
+    return needles, kinds, "center run" if strategy == "satin" else None
+
+
+def _across(polygon, angle, fabric):
+    """Widely spaced rows, alternating in direction, inside the inset shape."""
+    inner = polygon.buffer(-fabric["inset_mm"])
+    if inner.is_empty:
+        return
+    u = np.array([math.cos(angle), math.sin(angle)])
+    v = np.array([-u[1], u[0]])
+    ring = np.array(inner.envelope.exterior.coords)
+    lo, hi = (ring @ v).min(), (ring @ v).max()
+    a, b = (ring @ u).min() - 1, (ring @ u).max() + 1
+    flip = False
+    level = lo + 0.5 * ((hi - lo) % fabric["pitch_mm"] or fabric["pitch_mm"])
+    while level < hi:
+        chord = LineString((a * u + level * v, b * u + level * v)).intersection(inner)
+        spans = [
+            sorted(g.coords, key=lambda p: float(np.dot(p, u)))
+            for g in getattr(chord, "geoms", [chord])
+            if g.geom_type == "LineString" and g.length > 1
+        ]
+        for span in sorted(spans, key=lambda s: float(np.dot(s[0], u)), reverse=flip):
+            p, q = np.array(span[0]), np.array(span[-1])
+            if flip:
+                p, q = q, p
+            n = max(1, math.ceil(math.dist(p, q) / fabric["length_mm"]))
+            row = [
+                tuple(float(c) for c in np.round((p + (q - p) * k / n) * 10) / 10)
+                for k in range(n + 1)
+            ]
+            yield [w for k, w in enumerate(row) if not k or w != row[k - 1]]
+        flip = not flip
+        level += fabric["pitch_mm"]
 
 
 def _long_axis(g):
@@ -227,7 +302,7 @@ def _measure(needles, polygon, report):
     )
 
 
-def plan_object(o, *, near=None):
+def plan_object(o, *, near=None, fabric=None):
     """Digitize one object. Fallbacks and refusals are always recorded."""
     tries = []
     if o.kind == "mark":
@@ -261,6 +336,10 @@ def plan_object(o, *, near=None):
                     if report["area_ratio"] > got[5]["area_ratio"]:
                         got = (*fixed, *got[2:5], report)
                         repaired = True
+            if fabric and not line:
+                *path, under = _foundation(*got[:3], got[4], fabric)
+                report = dict(got[5], fabric_foundation=under)
+                got = (*path, *got[2:5], report)
             got = (*got, _checked(o, *got[:5]))
         except ValueError as error:
             tries.append(dict(technique=technique, error=str(error)))
@@ -529,7 +608,7 @@ def color_blocks(graph, sewn):
     return out, {color_id(c): set(map(color_id, v)) for c, v in needs.items()}
 
 
-def _ways(o, plan, limit=4):
+def _ways(o, plan, fabric=None, limit=4):
     """The same object sewn from other ends, when that moves its last stitch."""
 
     def last(p):
@@ -539,7 +618,7 @@ def _ways(o, plan, limit=4):
     out = [plan]
     ring = np.array(shape(plan["original"]).exterior.simplify(0.3).coords)
     for near in _spread(ring, 6):
-        other = plan_object(o, near=tuple(map(float, near)))
+        other = plan_object(o, near=tuple(map(float, near)), fabric=fabric)
         if other["status"] != plan["status"] or not other["layers"]:
             continue
         if min(math.dist(last(other), last(p)) for p in out) > 4:
@@ -629,11 +708,12 @@ def digitize(graph, *, settings=None, progress=lambda *_: None):
     from .stai import make_document
 
     objects = {o.id: o for o in graph.active}
+    fabric = graph.metrics.get("fabric")
     plans = {}
     for o in graph.active:
         # A caller may stop the work here. Nothing is published before the end.
         progress("sewing " + o.id)
-        plans[o.id] = plan_object(o)
+        plans[o.id] = plan_object(o, fabric=fabric)
     sewn = {k for k, p in plans.items() if p["layers"]}
     below = {k: set() for k in sewn}
     pairs = set()
@@ -670,7 +750,7 @@ def digitize(graph, *, settings=None, progress=lambda *_: None):
             for k in dict.fromkeys(k for pair in travel["long_moves"] for k in pair):
                 if plans[k]["strategy"] != "running":
                     progress("rejoining " + k)
-                    ways[k] = _ways(objects[k], plans[k])
+                    ways[k] = _ways(objects[k], plans[k], fabric)
             stops = [stop(k) for k in base]
             tries = min(48, max(4, 1000 // len(stops)))
             for trial in block_orders(blocks, needs, tries):
@@ -686,7 +766,7 @@ def digitize(graph, *, settings=None, progress=lambda *_: None):
             plans[k] = ways[k][slots[k][place]] if len(ways[k]) > 1 else plans[k]
             if plans[k]["strategy"] == "running":
                 if plans[k]["object"]["technique"] == "double_running":
-                    moved = plan_object(objects[k], near=entry)
+                    moved = plan_object(objects[k], near=entry, fabric=fabric)
                     if moved["status"] == plans[k]["status"]:
                         plans[k] = moved
             else:

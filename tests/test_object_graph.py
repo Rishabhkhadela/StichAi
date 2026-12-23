@@ -20,6 +20,7 @@ from stitchai_engine import (
 )
 from stitchai_engine.controller import compile_controller
 from stitchai_engine.geometry_analysis import zhang_suen_skeletonize
+from stitchai_engine.fabric import FABRICS, prepare
 from stitchai_engine.interpret import InterpretConfig, interpret
 from stitchai_engine.object_digitizer import digitize, plan_object
 from stitchai_engine.object_graph import (
@@ -657,3 +658,60 @@ def test_thread_orders_respect_layers():
     assert got[0] == ["a", "b", "c"] and len(got) == 3
     assert all(v.index("a") < v.index("b") for v in got)
     assert len(block_orders(list("abcdef"), {}, limit=10)) == 10
+
+
+# --- fabric preparation --------------------------------------------------------
+
+
+def joined():
+    """A ring, a bar beside it at 0.3 mm, and a second color that touches the bar."""
+
+    def draw(d, k):
+        d.rectangle([10 * k, 10 * k, 70 * k, 90 * k], fill=(30, 50, 110))
+        d.rectangle([30 * k, 35 * k, 50 * k, 65 * k], fill="white")
+        d.rectangle([72 * k, 10 * k, 100 * k, 90 * k], fill=(30, 50, 110))
+        d.rectangle([100 * k, 10 * k, 130 * k, 90 * k], fill=(196, 150, 70))
+
+    return interpret(png((140, 100), draw), InterpretConfig(width_mm=24))
+
+
+@pytest.mark.parametrize("name", sorted(FABRICS))
+def test_fabric_widens_only_into_free_cloth(name):
+    graph = joined()
+    ready = prepare(graph, name)
+    assert ready.parent_sha256 == graph.sha256 and graph.revision == 1
+    assert ObjectGraph.from_dict(ready.to_dict()) == ready
+    amount = FABRICS[name].allowance_mm
+    old = {o.id: o.polygon for o in graph.active}
+    new = {o.id: o.polygon for o in ready.active}
+    ordered = {frozenset((r.a, r.b)) for r in ready.relations if r.kind == "above"}
+    for k, g in new.items():
+        assert g.covers(old[k]) and g.area > old[k].area
+        assert old[k].buffer(2 * amount + 0.01).covers(g)
+        assert len(g.interiors) == len(old[k].interiors), "openings stay"
+        for j, h in new.items():
+            if j < k and frozenset((j, k)) not in ordered:
+                assert g.intersection(h).area < 1e-9
+    proposed = [r for r in ready.relations if "Proposed" in r.note]
+    assert proposed and all(r.evidence == "inferred" for r in proposed)
+    document, _ = digitize(ready)
+    assert document["status"] == "supported"
+    for p in document["plans"]:
+        assert p["object"]["report"]["fabric_foundation"]
+        # Everything below the visible stitches stays inside the widened shape.
+        path = p["layers"][0]["paths"][0]["needle_positions"]
+        line = LineString([(q["x_mm"], q["y_mm"]) for q in path])
+        assert new[p["object"]["id"]].buffer(1e-6).covers(line)
+
+
+def test_fabric_is_never_automatic():
+    graph = joined()
+    document, _ = digitize(graph)
+    assert "fabric" not in graph.metrics
+    assert all(
+        "fabric_foundation" not in p["object"]["report"] for p in document["plans"]
+    )
+    with pytest.raises(GraphError, match="unknown fabric"):
+        prepare(graph, "silk")
+    with pytest.raises(GraphError, match="already"):
+        prepare(prepare(graph, "knit"), "cotton")

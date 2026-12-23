@@ -321,6 +321,23 @@ export function mount({
   $("help").textContent = objects ? "" : guidance(report);
   $("regionForm").hidden = objects;
   $("objectForm").hidden = !objects;
+  $("fabricRow").hidden = !objects;
+  $("cloth").value = data.fabric || "";
+  $("cloth").disabled = !!data.fabric;
+  $("prepare").disabled = true;
+  $("clothNote").textContent = data.fabric
+    ? "Prepared for " + data.fabric + ". Sew a sample before using it."
+    : "The amounts are starting points. No sample has been sewn.";
+  listen($("cloth"), "change", () => {
+    $("prepare").disabled = !$("cloth").value || dirty;
+  });
+  listen($("prepare"), "click", () => {
+    if (!dirty && $("cloth").value)
+      save({
+        edits: [{ op: "fabric", name: $("cloth").value }],
+        expected: data.native,
+      });
+  });
   $("decisions").replaceChildren();
   for (const item of (objects && data.decisions) || []) {
     const box = text($("decisions"), "div", "");
@@ -548,9 +565,11 @@ export function mount({
       data.parent.slice(0, 6) +
       " → " +
       job.id.slice(0, 6) +
-      " · R" +
-      (active + 1) +
-      " edited"
+      (data.change?.edits?.[0]?.op === "accept_omissions"
+        ? " · small marks left out"
+        : data.change?.edits?.[0]?.op === "fabric"
+          ? " · prepared for " + data.change.edits[0].name
+        : " · R" + (active + 1) + " edited")
     : "Original version · " + job.id.slice(0, 6);
   $("comparison").hidden = !parentPreview;
   if (parentPreview) {

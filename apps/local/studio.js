@@ -387,15 +387,14 @@ async function openJob(j, select = true, internal = false) {
       (d.trims?.length ?? 0) +
       " cuts",
   );
-  for (const t of d.trims || [])
-    add(
-      "details",
-      "p",
-      "Cut at " +
-        t.at.map((v) => v.toFixed(2)).join(", ") +
-        " mm · " +
-        t.reason,
-    );
+  if (d.trims?.length) {
+    const cuts = add("details", "details", "");
+    cuts.appendChild(document.createElement("summary")).textContent =
+      "Where the thread is cut";
+    for (const t of d.trims)
+      cuts.appendChild(document.createElement("p")).textContent =
+        t.at.map((v) => v.toFixed(2)).join(", ") + " mm · " + t.reason;
+  }
   for (const [i, q] of r.regions.entries()) {
     const a = add("details", "details", "");
     a.open = i === 0;

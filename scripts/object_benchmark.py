@@ -27,7 +27,6 @@ from stitchai_engine.grid_planning import compile_planned
 from stitchai_engine.interpret import InterpretConfig
 from stitchai_engine.machine_export import Profile
 from stitchai_engine.object_conversion import convert, decisions
-from stitchai_engine.object_digitizer import region_id
 from stitchai_engine.stai import canonical, parse, verify
 
 ALLOWED = {
