@@ -44,7 +44,7 @@ A picture blends a thin line with the cloth, and two threads where they meet. Th
 | Optimized at this size | Proposes visible changes one by one. Examples are enlarging a tiny mark or keeping a narrow opening visible. Each accepted change is a version of its own. |
 | Enlarged | Reads the picture again at a larger width and plans every physical value anew. |
 
-A mark is enlarged by up to three times. If it needs more, the only proposal is to leave it out, and that is never applied by itself. Two similar threads are never merged without a decision. A machine file made from proposed changes goes to an `experimental` folder.
+A mark is enlarged by up to three times. If it needs more, the only proposal is to leave it out, and that is never applied by itself. Two similar threads are never merged without a decision. A machine file made from proposed changes goes to an `experimental` folder. A change that takes the thread from another mark of the picture is taken back, so that both stay visible or stay listed. A design with more than 500 changes gets one version for each 500.
 
 `size_limits` names one cause for each detail: too small for thread, too coarse in the picture, solved by another stitch type, waiting for a decision, or an engine fault. Widths come from trial plans.
 

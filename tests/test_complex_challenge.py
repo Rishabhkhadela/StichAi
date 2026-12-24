@@ -1,6 +1,7 @@
 """The artwork challenge: a locked set stays locked, and no failed design is hidden."""
 
 import hashlib
+import io
 import json
 from types import SimpleNamespace
 
@@ -13,7 +14,8 @@ from PIL import Image, ImageDraw
 from stitchai_engine.grid_planning import compile_planned
 from stitchai_engine.interpret import InterpretConfig, interpret
 from stitchai_engine.machine_export import Profile
-from stitchai_engine.object_digitizer import digitize
+from stitchai_engine.object_digitizer import digitize, plan_object
+from stitchai_engine.object_graph import apply_edits
 from stitchai_engine.source_audit import Scene
 
 
@@ -174,3 +176,34 @@ def test_the_cloth_color_is_named_and_drawn_under_the_decoded_file(tmp_path):
         )
     assert np.abs(np.subtract(edge, (184, 67, 15))).max() < 12
     assert min(middle) > 150
+
+
+def test_an_edited_object_never_gets_its_older_plan(monkeypatch):
+    """The edit keeps the name. The older plan then sewed the older shape."""
+    im = Image.new("RGB", (400, 400), "white")
+    pen = ImageDraw.Draw(im)
+    pen.rectangle([60, 60, 340, 200], fill=(20, 40, 90))
+    pen.rectangle([200, 300, 202, 302], fill=(20, 40, 90))
+    raw = io.BytesIO()
+    im.save(raw, "PNG")
+    graph = interpret(raw.getvalue(), InterpretConfig(width_mm=40))
+    (plate,) = [o for o in graph.active if o.kind != "mark"]
+    assert [o for o in graph.active if o.kind == "mark"]
+    (x0, y0, x1, y1) = plate.polygon.bounds
+    x, y = (x0 + x1) / 2, (y0 + y1) / 2
+    ring = [[x - 2, y - 1], [x + 2, y - 1], [x + 2, y + 1], [x - 2, y + 1]]
+    edit = dict(op="widen_opening", object=plate.id, outline=ring)
+    opened = apply_edits(graph, [edit])
+    monkeypatch.setattr(challenge, "PLANS", [(plate, plan_object(plate))])
+    changed, doc = challenge.again_without_marks(opened, None)
+    assert doc["commands"] == digitize(changed)[0]["commands"]
+    # The plan of an unchanged object is still used again.
+    sewn = [0]
+
+    def count(*a, **k):
+        sewn[0] += 1
+        return plan_object(*a, **k)
+
+    monkeypatch.setattr(challenge.object_digitizer, "plan_object", count)
+    challenge.again_without_marks(graph, None)
+    assert sewn == [0]

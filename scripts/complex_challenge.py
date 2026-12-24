@@ -449,13 +449,16 @@ def optimize(raw, done):
 
 def again_without_marks(graph, doc):
     """Digitize once more with tiny marks left out. Unchanged objects are reused."""
-    known = {o.id: o for o in graph.active}
-    plans = {p["object"]["id"]: p for p in PLANS}
+    plans = {}
+    for o, plan in PLANS:
+        plans.setdefault(o.id, []).append((o, plan))
     real = object_digitizer.plan_object
 
     def reuse(o, *, near=None, fabric=None):
-        if near is None and o.id in plans and known.get(o.id) == o:
-            return copy.deepcopy(plans[o.id])
+        # An edit keeps the name of an object. Its older plan no longer fits it.
+        for drawn, plan in plans.get(o.id, ()) if near is fabric is None else ():
+            if drawn == o:
+                return copy.deepcopy(plan)
         return real(o, near=near, fabric=fabric)
 
     object_digitizer.plan_object = reuse
@@ -494,11 +497,11 @@ def remember():
 
     def keep(o, *, near=None, fabric=None):
         p = real(o, near=near, fabric=fabric)
-        if near is None:
-            PLANS.append(copy.deepcopy(p))
+        if near is fabric is None:
+            PLANS.append((o, copy.deepcopy(p)))
         return p
 
-    object_digitizer.plan_object = keep
+    object_digitizer.plan_object = design_modes.plan_object = keep
     object_order.arrange, object_digitizer._ways = arrange, rejoined
 
 
