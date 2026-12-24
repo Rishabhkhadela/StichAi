@@ -21,6 +21,8 @@ StitchAI uses three classes. A class needs all of its evidence. Converting every
 | Hosted checks with live Supabase, gateway, backup and alerts | Not done. Needs accounts and a private host | PRIVATE_STAGING_GUIDE.md |
 | Container images built and restarted | Not done here. No container engine on this computer | RELEASE_CHECKLIST.md |
 | Independent evaluation | Run once: 5 of 5 converted. Too small and too simple for a claim about customer artwork | OBJECT_EVALUATION_PROTOCOL.md |
+| Complex artwork from museums, seen during development | At 100 mm 18 of 20 convert and 14 give experimental files, only 2 with every mark. No strict DST | REAL_WORLD_COMPLEX_ARTWORK_CHALLENGE.md |
+| Complex artwork not seen before | Ten pictures are reserved and locked. Not run | COMPLEX_ARTWORK_PROTOCOL.md |
 | Any sewn sample | None | `scripts/object_sewout.py` |
 | Controller import and cut behavior on a real machine | None | MACHINE_CAPABILITY_PROFILES.md |
 | WORKER INTERRUPTED on the affected computer | Cause not confirmed | WINDOWS_TROUBLESHOOTING.md |

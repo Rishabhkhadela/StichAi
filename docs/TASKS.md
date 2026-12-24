@@ -218,6 +218,9 @@ Digital gates passed for bounded routing, immutable local region editing, the st
 - [x] Check controller files with an independent reader against the makers' documents.
 - [x] Write one safe report about stopped conversions with `diagnose-local.ps1`.
 - [x] Write the runner for the independent evaluation and rehearse it with disclosed designs.
+- [x] Convert 20 real, complex pictures from museums and Wikimedia Commons at four sizes. See REAL_WORLD_COMPLEX_ARTWORK_CHALLENGE.md.
+- [x] Read scans and photographs with paper grain, uneven light and brush shades.
+- [x] Keep every mark and the order of the threads in the optimized mode.
 
 Waiting for the owner:
 
@@ -228,9 +231,17 @@ Waiting for the owner:
 - [ ] Name a qualified operator and a machine for the sew-out packets.
 - [ ] Provide a private host and test accounts for the live checks in PRIVATE_STAGING_GUIDE.md.
 - [ ] Supply larger pictures of the references. They would help more than any setting.
+- [ ] Allow the run of the ten reserved complex pictures at the frozen commit. See COMPLEX_ARTWORK_PROTOCOL.md.
 
 Open engineering work:
 
 - [ ] Calibrate fabric amounts and promote a machine profile. Both need sewn samples first.
 - [ ] Build and restart the containers, and test the hard time limit and the memory limit on Linux.
 - [ ] Separate shades of one hue in photographs.
+- [ ] Offer to sew pale parts that lie inside the artwork. Today they are only named.
+- [ ] Offer the smallest area in Studio. The engine names it when it refuses a picture with too many shapes.
+- [ ] Tell the cloth in a photograph from the wall behind it.
+- [ ] Shorten the optimized mode on designs with several hundred objects.
+- [ ] Follow the direction of visible thread in photographs of embroidery.
+- [ ] Store native designs above about 90,000 stitches within 32 MB.
+- [ ] Find out why the Melco check refuses the initial F at 150 mm.
