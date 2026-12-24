@@ -1,5 +1,5 @@
 {
-  "name": "object-evaluation-1",
+  "name": "object-evaluation-2",
   "status": "prepared, not run",
   "authorization": "Needs a written decision by the owner for one named cohort and one frozen commit. Without it, nobody opens, runs, scores or replaces an independent case.",
   "sets": {
@@ -13,7 +13,7 @@
     },
     "independent": {
       "manifests": [],
-      "use": "Locked. The run records only its manifest hash before authorization."
+      "use": "Locked. Nobody opens it before authorization. The run then records its manifest hash and every input hash first."
     }
   },
   "settings": {
@@ -22,6 +22,7 @@
     "edits": "None. No choice, no omission and no proposed change is accepted.",
     "fabric": "None. Fabric preparation is a separate study.",
     "seconds_per_case": 180,
+    "seconds_note": "For the conversion. Measuring and drawing the results afterwards is not counted.",
     "attempts_per_case": 1
   },
   "outcomes": ["supported", "review", "unsupported", "refused", "timeout", "crash"],
@@ -42,13 +43,16 @@
   },
   "report_per_case": [
     "outcome and reasons", "objects, marks waiting and marks lost", "openings in the picture and openings kept",
-    "missing, extra and wrong-color share", "center line and boundary deviation, median and 95th percentile",
+    "missing and extra share", "wrong-color share, with the allowance for blends, without it, and the part beside another thread",
+    "center line and boundary deviation, median and 95th percentile", "density: most landings in a cell of 0.5 mm",
     "stitch types by area", "stitches, cuts, needle-up distance and longest move", "shortest and longest stitch",
     "strict, J4, J5 and J8 result with the exact refusal", "seconds and peak memory", "input, graph, native and machine file hashes"
   ],
   "rules": [
     "All cases run in manifest order, also after a failure.",
     "Every case stays in the denominator, including refusals, timeouts and crashes.",
+    "Native designs, strict files and experimental files are counted apart and never added up.",
+    "The measures are those of source-fidelity-1 and source-pixels-4. None is redefined after the freeze.",
     "Development, reference and independent results never share a total.",
     "Modeled coverage is one measure. It is not called accuracy.",
     "No result states a physical quality. Only a sewn sample with an operator record can.",

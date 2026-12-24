@@ -22,6 +22,7 @@ CODE = (
     "services/api/stitchai_api",
     "services/local",
     "scripts/object_benchmark.py",
+    "scripts/object_evaluate.py",
 )
 
 

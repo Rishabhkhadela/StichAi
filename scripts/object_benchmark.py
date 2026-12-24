@@ -20,7 +20,7 @@ import psutil
 from benchmark_phase9 import external
 from PIL import Image, ImageDraw
 from shapely.geometry import shape
-from stitchai_engine import column_satin, linework
+from stitchai_engine import column_satin, fidelity, linework
 from stitchai_engine.controller import compile_controller
 from stitchai_engine.dst_reader import decode
 from stitchai_engine.grid_planning import compile_planned
@@ -377,6 +377,7 @@ def run(case, out):
         travel=travel(doc),
         density=density,
         audit={k: v for k, v in done.audit.items() if not isinstance(v, list)},
+        fidelity=fidelity.measure(raw, graph, doc)[0],
         lost_marks=len(done.audit["lost_marks"]),
         rail_reversals=sum(r["reversed_rail_steps"] for r in rails),
         line_techniques=lines,
