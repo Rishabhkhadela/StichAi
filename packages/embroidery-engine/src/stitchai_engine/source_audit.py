@@ -8,6 +8,7 @@ an interpretation error cannot hide here. Only the scale and position are shared
 
 import io
 import math
+from dataclasses import dataclass
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -19,6 +20,8 @@ THREAD = 0.4
 COLOR_LIMIT = 30.0
 # Where two threads meet, a picture mixes them over about this many of its pixels.
 EDGE_PX = 1.25
+# Largest change of hue, in Lab, that uneven light and paper can explain.
+HUE_DRIFT = 9.0
 # Smallest opening, in source pixels, for a count that does not depend on the size.
 OPENING_PX = 6
 
@@ -31,6 +34,7 @@ def _paper(rgb):
     ny, nx = max(1, round(h / size)), max(1, round(w / size))
     grid = np.tile(base.astype(np.float32), (ny, nx, 1))
     if base.min() > 150:
+        own = _lab(base[None].astype(np.float32))
         for j in range(ny):
             for i in range(nx):
                 cell = rgb[
@@ -40,7 +44,10 @@ def _paper(rgb):
                 calm = cell[np.abs(cell - base).max(axis=1) <= 60]
                 even = calm[np.ptp(calm, axis=1) <= np.ptp(base) + 22]
                 if len(even) >= 0.15 * len(cell):
-                    grid[j, i] = np.median(even, axis=0)
+                    tone = np.median(even, axis=0)
+                    # Light makes the ground brighter or darker, but keeps its hue.
+                    if np.hypot(*(_lab(tone[None]) - own)[0, 1:]) <= HUE_DRIFT:
+                        grid[j, i] = tone
     planes = [
         np.asarray(
             Image.fromarray(grid[..., k]).resize((w, h), Image.Resampling.BILINEAR)
@@ -78,7 +85,32 @@ def _tone(rgb):
     pale = rgb[rgb.min(axis=2) > 150]
     if len(pale) > 0.12 * rgb.shape[0] * rgb.shape[1]:
         return np.median(pale, axis=0)
-    return np.median(border, axis=0)
+    return _commonest(border)
+
+
+def _commonest(pixels, close=40.0):
+    """The tone that most pixels are near to. It always is a tone of the picture.
+
+    The median of each channel can mix black, orange and green into a brown that the
+    artwork does not have. That happens where a pattern runs off the picture.
+    """
+    cell = np.floor(np.asarray(pixels) / 16).astype(np.int64)
+    cube = np.zeros((18, 18, 18))
+    np.add.at(cube, tuple(cell.T + 1), 1)
+    near = sum(
+        np.roll(cube, (i, j, k), axis=(0, 1, 2))
+        for i in (-1, 0, 1)
+        for j in (-1, 0, 1)
+        for k in (-1, 0, 1)
+    )
+    seat = np.array(np.unravel_index(int(near.argmax()), near.shape)) - 1
+    tone = 16.0 * seat + 8
+    for _ in range(3):
+        mine = pixels[np.linalg.norm(pixels - tone, axis=1) < close]
+        if not len(mine):
+            break
+        tone = np.median(mine, axis=0)
+    return tone
 
 
 def _clusters(mask, floor, unit, place, limit=12):
@@ -201,6 +233,11 @@ def scene(raw, graph, document):
     )
 
 
+def tolerance(mm):
+    """Distance in millimeters up to which thread counts for a drawn pixel."""
+    return max(0.25, 0.75 * mm)
+
+
 def audit(raw, graph, document, seen=None):
     """Return measured differences between the picture and the sewn thread."""
     v = seen or scene(raw, graph, document)
@@ -208,7 +245,7 @@ def audit(raw, graph, document, seen=None):
     ink, owner, sewn, outside, names = v.ink, v.owner, v.sewn, v.outside, v.names
     pixel, place = v.pixel, v.place
 
-    slack = max(0.25, 0.75 * mm)
+    slack = tolerance(mm)
     reach = int(math.ceil((slack + 0.2) / unit)) + 1
     to_thread = imaging.distance(~sewn, limit=reach) * unit
     to_ink = imaging.distance(~ink, limit=reach) * unit
@@ -304,6 +341,8 @@ def audit(raw, graph, document, seen=None):
     same = counts >= OPENING_PX * k * k
     same[edge] = same[0] = False
     lost = _lost(ink, to_thread <= slack, graph, unit, pixel, place)
+    # For drawings of the result. The numbers below come from these very masks.
+    v.masks = dict(missing=missing, extra=extra, wrong=wrong)
     return dict(
         method="source-pixels-4",
         sample_mm=round(unit, 4),
@@ -338,15 +377,112 @@ def audit(raw, graph, document, seen=None):
     )
 
 
-def _lost(ink, reached, graph, unit, pixel, place, floor=0.12):
-    """Separate source marks without thread that no listed object accounts for."""
-    labels, counts = imaging.components(ink)
-    hit = np.bincount(labels.ravel(), weights=reached.ravel(), minlength=len(counts))
-    alone = (hit < 0.25 * counts) & (counts * unit**2 >= floor)
-    alone[0] = False
-    if not alone.any():
-        return []
-    known = Image.new("1", ink.shape[::-1])
+def unlisted(raw, graph, sewn=None, tiny=0.35):
+    """Visible marks that no object of a new graph accounts for.
+
+    A mark of a few pixels gets lost when a large picture is reduced. Each one is
+    returned with its outline box, area, nearest thread and its own pixels.
+    `sewn` holds {id: area under its thread} for objects that already have a plan.
+    """
+    v = scene(raw, graph, dict(commands=()))
+    known = np.zeros(v.size[::-1], dtype=bool)
+    for o in graph.active:
+        if o.kind == "mark":
+            continue
+        if sewn and o.id in sewn:
+            # What the thread really reaches. An outline can hold a bare corner.
+            _paint(known, sewn[o.id], v)
+        elif o.kind == "line_drawing" and o.strokes:
+            # Thread follows the lines, which may miss a blob inside the outline.
+            wide = max(1, round((THREAD + 2 * o.intent.spread_mm) / v.unit))
+            lines = Image.new("1", v.size)
+            pen = ImageDraw.Draw(lines)
+            for s in o.strokes:
+                pen.line([v.pixel(*p) for p in s.points], fill=1, width=wide)
+            known |= np.asarray(lines)
+        elif o.polygon is not None:
+            _paint(known, o.polygon, v)
+    # The same distance as in `audit`, so that both agree about every mark.
+    slack = tolerance(v.mm)
+    reach = int(math.ceil((slack + 0.2) / v.unit)) + 1
+    known = imaging.distance(~known, limit=reach) * v.unit <= slack
+    names = sorted(graph.colors)
+    palette = _lab(np.array([graph.colors[n] for n in names], dtype=np.float32))
+    out = []
+    labels, counts = imaging.components(v.ink, limit=400000)
+    hit = np.bincount(labels.ravel(), weights=known.ravel(), minlength=len(counts))
+    # The audit asks for a quarter. A path still moves a little when its start is chosen
+    # later on, so a mark that is only just reached counts as missed here. On a mark that
+    # is too small to sew, and so is only named, a stitch more or less decides.
+    size = counts * v.unit**2
+    some = (hit < np.where(size < tiny, 0.6, 0.4) * counts) & (size >= LOST)
+    named = _listed(graph, known.shape, v.unit, v.pixel).ravel()
+    some &= np.bincount(labels.ravel(), named, len(counts)) < 0.5 * counts
+    some[0] = False
+    if not some.any():
+        return out
+    ys, xs = np.nonzero(some[labels])
+    which = labels[ys, xs]
+    order = np.argsort(which, kind="stable")
+    ys, xs, which = ys[order], xs[order], which[order]
+    for part in np.split(np.arange(len(which)), np.flatnonzero(np.diff(which)) + 1):
+        x, y = xs[part], ys[part]
+        a, b = v.place(x.min(), y.max() + 1), v.place(x.max() + 1, y.min())
+        tone = np.median(v.rgb[y // v.k, x // v.k], axis=0).astype(np.float32)
+        k = int(np.linalg.norm(palette - _lab(tone[None]), axis=1).argmin())
+        mask = np.zeros((np.ptp(y) + 9, np.ptp(x) + 9), dtype=bool)
+        mask[y - y.min() + 4, x - x.min() + 4] = True
+        out.append(
+            Unlisted(
+                box=(a, (b[0], a[1]), b, (a[0], b[1])),
+                area=float(len(part)) * v.unit**2,
+                color=names[k],
+                mask=mask,
+                corner=v.place(x.min() - 4, y.min() - 4),
+                unit=v.unit,
+            )
+        )
+    return out
+
+
+def _paint(mask, shape, v):
+    """Set the pixels of an area in millimeters. Its holes stay as they are."""
+    for g in getattr(shape, "geoms", [shape]):
+        if g.geom_type != "Polygon" or g.is_empty:
+            continue
+        ring = np.array([v.pixel(*p) for p in g.exterior.coords])
+        x0, y0 = np.maximum(np.floor(ring.min(axis=0)).astype(int) - 1, 0)
+        x1, y1 = np.minimum(np.ceil(ring.max(axis=0)).astype(int) + 2, v.size)
+        if x1 <= x0 or y1 <= y0:
+            continue
+        part = Image.new("1", (int(x1 - x0), int(y1 - y0)))
+        pen = ImageDraw.Draw(part)
+        pen.polygon([(x - x0, y - y0) for x, y in ring.tolist()], fill=1)
+        for hole in g.interiors:
+            inner = [v.pixel(*p) for p in hole.coords]
+            pen.polygon([(x - x0, y - y0) for x, y in inner], fill=0)
+        mask[y0:y1, x0:x1] |= np.asarray(part)
+
+
+@dataclass(frozen=True)
+class Unlisted:
+    """A visible mark that a reading missed. All lengths are in millimeters."""
+
+    box: tuple
+    area: float
+    color: str
+    mask: np.ndarray
+    corner: tuple
+    unit: float
+
+
+# Marks below this many square millimeters are grain. Nobody would miss them.
+LOST = 0.12
+
+
+def _listed(graph, shape, unit, pixel):
+    """Pixels at the marks that are named in the graph, but not sewn."""
+    known = Image.new("1", shape[::-1])
     pen = ImageDraw.Draw(known)
     for o in graph.objects:
         if o.kind != "mark" and o.review != "excluded":
@@ -359,9 +495,19 @@ def _lost(ink, reached, graph, unit, pixel, place, floor=0.12):
         r = 0.5 / unit
         xs, ys = zip(*spots)
         pen.rectangle([min(xs) - r, min(ys) - r, max(xs) + r, max(ys) + r], fill=1)
-    listed = np.bincount(
-        labels.ravel(), weights=np.asarray(known).ravel(), minlength=len(counts)
-    )
+    return np.asarray(known)
+
+
+def _lost(ink, reached, graph, unit, pixel, place, floor=LOST):
+    """Separate source marks without thread that no listed object accounts for."""
+    labels, counts = imaging.components(ink)
+    hit = np.bincount(labels.ravel(), weights=reached.ravel(), minlength=len(counts))
+    alone = (hit < 0.25 * counts) & (counts * unit**2 >= floor)
+    alone[0] = False
+    if not alone.any():
+        return []
+    known = _listed(graph, ink.shape, unit, pixel)
+    listed = np.bincount(labels.ravel(), weights=known.ravel(), minlength=len(counts))
     out = []
     for k in np.flatnonzero(alone & (listed < 0.5 * counts)):
         ys, xs = np.nonzero(labels == k)

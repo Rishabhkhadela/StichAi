@@ -169,6 +169,7 @@ def _lines_on_top(objects, pairs, relations):
     return out
 
 
+SOLID_PART = "solid part"
 KIND = dict(fill=0, lattice=1, column=2, ring=2, rosette=2, line_drawing=3)
 
 
@@ -189,6 +190,11 @@ def _color_rank(colors, chosen, solid):
     return {c: i for i, c in enumerate(out)}
 
 
+def _level(o):
+    """Order within one thread. A solid spot of a line drawing covers its lines."""
+    return 4 if o.label == SOLID_PART else KIND[o.kind]
+
+
 def _leftovers(objects, relations, rank):
     """Traced edges may overlap by a hair. One global thread order settles them."""
     solid = [
@@ -207,8 +213,8 @@ def _leftovers(objects, relations, rank):
                 continue
             if shapes[i].intersection(shapes[j]).area <= 1e-8:
                 continue
-            x = (rank[a.color], KIND[a.kind], i)
-            y = (rank[b.color], KIND[b.kind], j)
+            x = (rank[a.color], _level(a), i)
+            y = (rank[b.color], _level(b), j)
             if a.color == b.color and "lattice" in (a.kind, b.kind):
                 # Bar ends and joining runs of a grid belong below its solid border.
                 x, y = (a.kind != "lattice", x), (b.kind != "lattice", y)

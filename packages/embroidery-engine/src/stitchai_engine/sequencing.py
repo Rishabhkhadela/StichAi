@@ -121,7 +121,8 @@ def read_inputs(plans, cfg, constraints):
     allowed = {"paths", "regions", "region_order", "groups", "color_order"}
     if not isinstance(constraints, dict) or set(constraints) - allowed:
         raise PlanError("unknown ordering constraints")
-    if len(plans) > cfg.max_paths:
+    # A plan without layers is only listed. It adds no path.
+    if sum(bool(p.get("layers", True)) for p in plans) > cfg.max_paths:
         raise PlanError("region limit")
     total = 0
     for plan in plans:

@@ -16,6 +16,7 @@ import heapq
 import math
 from collections import Counter
 from dataclasses import asdict, dataclass
+from functools import cached_property
 
 import numpy as np
 from shapely import buffer, covers, linestrings, prepare, union_all
@@ -99,7 +100,8 @@ class Line:
     points: tuple[tuple[float, float], ...]
     width: float
 
-    @property
+    # Route searches ask for it millions of times on a large drawing.
+    @cached_property
     def length(self):
         return math.fsum(map(math.dist, self.points, self.points[1:]))
 
@@ -399,7 +401,7 @@ def place(points, landing, cfg, guard):
         while end > 0 and not math.isfinite(best[end]):
             end -= 1
         if end == 0:
-            raise ValueError("line shorter than one stitch")
+            raise NoFirstStitch("line shorter than one stitch")
         chain = [end]
         while chain[-1] != 0:
             chain.append(int(prior[chain[-1]]))
@@ -445,8 +447,66 @@ def _start(lines, near):
     return min(spot, key=lambda k: (math.dist(spot[k], near), k)), degree
 
 
+class NoFirstStitch(ValueError):
+    """No permitted stitch leaves the start of the line."""
+
+
 def digitize(lines, cfg=None, *, near=None):
-    """Return the needle path, its permitted corridor and an honest detail report."""
+    """Return the needle path, its permitted corridor and an honest detail report.
+
+    A tight curl can leave no room for the first stitch. The line is then started from
+    its other ends, the nearest one first.
+    """
+    try:
+        return _digitize(lines, cfg, near)
+    except NoFirstStitch:
+        start, degree = _start(lines, near)
+        ends = {}
+        for s in lines:
+            ends[s.a], ends[s.b] = s.points[0], s.points[-1]
+        others = [k for k, v in degree.items() if v == 1 and k != start]
+        others.sort(key=lambda k: (math.dist(ends[k], ends[start]), k))
+        for k in others[:4]:
+            try:
+                return _digitize(lines, cfg, ends[k])
+            except NoFirstStitch:
+                continue
+        raise
+
+
+# Drawn line in millimeters that may lie beside the thread of one whole drawing.
+UNREACHED = 0.5
+
+
+def _digitize(lines, cfg, near):
+    """One path. With too many small gaps it is placed again with landings there.
+
+    A path may stop a tenth of a millimeter before the tip of a line, and at a junction
+    every pass takes the inner corner. In a large net these tiny gaps add up.
+    """
+    got = _sew(lines, cfg, near, ())
+    wanted = []
+    for _ in range(3):
+        if got[3]["missing_length_mm"] < UNREACHED:
+            break
+        for m in got[3]["missing"]:
+            line = [s for s in lines if s.length > 1e-6][m["line"]]
+            tip = min(
+                line.points[0], line.points[-1], key=lambda p: math.dist(p, m["at_mm"])
+            )
+            at_tip = math.dist(tip, m["at_mm"]) < 0.5 * m["length_mm"] + 0.02
+            wanted.append(tip if at_tip else m["at_mm"])
+        try:
+            again = _sew(lines, cfg, near, wanted)
+        except ValueError:
+            break
+        if again[3]["missing_length_mm"] >= got[3]["missing_length_mm"]:
+            break
+        got = again
+    return got
+
+
+def _sew(lines, cfg, near, wanted):
     cfg = cfg or LineConfig()
     lines = [s for s in lines if s.length > 1e-6]
     if not lines:
@@ -475,6 +535,9 @@ def digitize(lines, cfg=None, *, near=None):
     points, landing, owner = _trace(lines, walk, cfg, degree)
     if len(points) > 400_000:
         raise ValueError("line budget")
+    for x, y in wanted:
+        away = np.hypot(points[:, 0] - x, points[:, 1] - y)
+        landing -= 6.0 * np.clip(1 - away / 0.12, 0, 1)
     guard = corridor(lines, cfg)
     prepare(guard)
     chain, lost, tail = place(points, landing, cfg, guard)

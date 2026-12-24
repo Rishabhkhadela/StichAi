@@ -40,7 +40,9 @@ TECHNIQUES = (
 RELATIONS = ("above", "adjacent", "inside")
 EVIDENCE = ("visible", "inferred", "user")
 REVIEW = ("automatic", "needs_confirmation", "confirmed", "excluded")
-MAX_OBJECTS = 2000
+# A dotted ground alone has thousands of marks that are listed and not sewn. How many
+# objects may be sewn is a smaller limit of its own, `InterpretConfig.max_objects`.
+MAX_OBJECTS = 5000
 IDENT = re.compile(r"[a-z0-9][a-z0-9-]{0,79}")
 
 
@@ -550,11 +552,43 @@ def _opened(o, outline):
     return replace(o, geometry=polygon_record(main), review="confirmed")
 
 
+def _rounded(polygon, digits):
+    """Rounded shape for outlines on which the library's own rounding gives up.
+
+    Rounding each corner alone can let two sides cross by one grid step. Repairing that
+    moves the outline by no more than that step. Splinters that come loose are dropped,
+    and a real loss of area is refused.
+    """
+    from shapely import make_valid, set_precision, transform
+
+    step = 10**-digits
+    g = make_valid(transform(polygon, lambda p: p.round(digits)))
+    parts = [
+        v
+        for v in getattr(g, "geoms", [g])
+        if v.geom_type in ("Polygon", "MultiPolygon")
+    ]
+    parts = [v for g in parts for v in getattr(g, "geoms", [g])]
+    if not parts:
+        raise GraphError("polygon collapses at storage precision")
+    main = max(parts, key=lambda v: v.area)
+    main = set_precision(main, step, mode="pointwise")
+    if (
+        not main.is_valid
+        or abs(main.area - polygon.area) > step * polygon.length + 1e-6
+    ):
+        raise GraphError("polygon collapses at storage precision")
+    return main
+
+
 def polygon_record(polygon, digits=4):
     """GeoJSON polygon with bounded precision that stays valid."""
-    from shapely import set_precision
+    from shapely import GEOSException, set_precision
 
-    g = set_precision(polygon, 10**-digits)
+    try:
+        g = set_precision(polygon, 10**-digits)
+    except GEOSException:
+        g = _rounded(polygon, digits)
     if g.geom_type != "Polygon" or not g.is_valid or g.is_empty:
         raise GraphError("polygon collapses at storage precision")
     return json.loads(json.dumps(mapping(g)))

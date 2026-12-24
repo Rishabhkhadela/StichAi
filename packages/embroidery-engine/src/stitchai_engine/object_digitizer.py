@@ -2,13 +2,14 @@
 
 import math
 from collections import Counter
-from dataclasses import asdict, fields
+from dataclasses import asdict, fields, replace
 
 import numpy as np
 from shapely.geometry import LineString, MultiLineString, Point, mapping, shape
 
 from . import column_satin, direction_fill, linework
 from .layered import Settings, StitchLayer
+from .object_graph import Stroke
 from .stitch_models import StitchCommand, StitchPath, StitchPathStatistics, StitchPoint
 from .travel import Travel
 
@@ -16,6 +17,8 @@ TARGET = 0.95
 LINES = ("double_running", "running", "bean")
 # Below this area in square millimeters more row directions are tried.
 SMALL = 12.0
+# Below this area a plain mark is a handful of stitches.
+DOT = 6.0
 FILLED = ("satin", "radial_satin", "directional_fill")
 # How often one exact segment may repeat within a declared technique.
 REPEATS = dict(running=2, double_running=2, bean=6, satin=3, tatami=3)
@@ -305,6 +308,79 @@ def _measure(needles, polygon, report):
     )
 
 
+def _is_dot(o):
+    """A small mark, where a few stitches decide."""
+    return o.polygon is not None and o.polygon.area < DOT
+
+
+def _bar(o, turn, inset):
+    """The same mark with its satin turned: one short bar across the whole mark."""
+    t = math.radians(turn)
+    u = np.array([math.cos(t), math.sin(t)])
+    n = np.array([-u[1], u[0]])
+    ring = np.array(o.polygon.exterior.coords)
+    along, across = ring @ u, ring @ n
+    ends = along.min() + inset, along.max() - inset
+    middle = n * (across.min() + across.max()) / 2
+    points = tuple(
+        tuple(np.round(middle + u * v, 4).tolist()) for v in np.linspace(*ends, 5)
+    )
+    wide = round(float(np.ptp(across)), 4)
+    return replace(o, strokes=(Stroke(0, 1, points, (wide,) * 5),))
+
+
+def _dot(o, near, fabric):
+    """On a mark this small four or five stitches decide. Try every direction.
+
+    The target stays the same. Returns nothing when no direction reaches it.
+    """
+    ring = np.array(o.polygon.exterior.coords)
+    around = [int(f * len(ring)) for f in (0, 0.5, 0.25, 0.75)]
+    starts = [near, *(tuple(ring[k].tolist()) for k in around)]
+    kinds = ("satin", 0.15), ("satin", 0.3), ("directional_fill", 0)
+    ways, between = [
+        [
+            (first + turn, *kind, pitch)
+            for turn in range(0, 180, 15)
+            for kind in kinds
+            for pitch in pitches
+        ]
+        for first, pitches in ((0, (0.4, 0.34, 0.3)), (7.5, (0.44, 0.4, 0.37)))
+    ]
+    for start in starts:
+        close = []
+        for turn, technique, inset, pitch in ways:
+            line = technique == "satin"
+            one, rows = (_bar(o, turn, inset), 0.0) if line else (o, float(turn))
+            try:
+                got = _attempt(one, technique, start, pitch, rows)
+                if got[5]["area_ratio"] < 0.6:
+                    continue
+                fixed = _repair(got[0], got[1], got[2], pitch)
+                if fixed:
+                    report = _measure(fixed[0], got[2], got[5])
+                    if report["area_ratio"] > got[5]["area_ratio"]:
+                        got = (*fixed, *got[2:5], report)
+                if got[5]["area_ratio"] >= TARGET - 0.05:
+                    close.append((turn, technique, inset, pitch))
+                if got[5]["area_ratio"] < TARGET:
+                    continue
+                if fabric:
+                    *path, under = _foundation(*got[:3], got[4], fabric)
+                    report = dict(got[5], fabric_foundation=under)
+                    got = (*path, *got[2:5], report)
+                got = (*got, _checked(one, *got[:5]))
+            except ValueError:
+                continue
+            if not got[6][2]:
+                return technique, float(turn), pitch, got
+        # Another start changes little. Only a near miss is worth a second look, and
+        # the directions in between: once in full, then with rows alone.
+        ways = close + [way for way in between if way not in close]
+        between = [way for way in between if way[1] == "directional_fill"]
+    return None
+
+
 def plan_object(o, *, near=None, fabric=None):
     """Digitize one object. Fallbacks and refusals are always recorded."""
     tries = []
@@ -375,6 +451,22 @@ def plan_object(o, *, near=None, fabric=None):
             best = (score, technique, got, full, pitch)
         if score[0]:
             break
+    if best is not None and not best[3] and best[1] not in LINES and _is_dot(o):
+        found = _dot(o, near, fabric)
+        if found:
+            technique, turn, pitch, got = found
+            ratio = got[5]["area_ratio"]
+            best = ((True, ratio), technique, got, True, pitch)
+            tries.append(
+                dict(
+                    technique=technique,
+                    spacing_mm=pitch,
+                    turned_deg=turn,
+                    ratio=round(ratio, 5),
+                    full=True,
+                    repaired=True,
+                )
+            )
     if best is None:
         return _refused(o, tries)
     _, technique, got, full, spacing = best
@@ -582,13 +674,14 @@ def sequence_hint(graph):
         if r.kind == "above" and r.a in below and r.b in below:
             below[r.a].add(r.b)
 
-    def spot(o):
+    def middle(o):
         if o.geometry is not None:
             x0, y0, x1, y1 = shape(o.geometry).bounds
             return (x0 + x1) / 2, (y0 + y1) / 2
         p = o.strokes[0].points[0]
         return p[0], p[1]
 
+    spots = {o.id: middle(o) for o in graph.active}
     left = {o.id: o for o in graph.active}
     out, here, color = [], None, None
     while left:
@@ -611,10 +704,13 @@ def sequence_hint(graph):
         pool = [o for o in same if depth[o.id] == level] or same
         o = min(
             pool,
-            key=lambda o: (math.dist(spot(o), here) if here else sum(spot(o)), o.id),
+            key=lambda o: (
+                math.dist(spots[o.id], here) if here else sum(spots[o.id]),
+                o.id,
+            ),
         )
         out.append(o)
-        here = spot(o)
+        here = spots[o.id]
         del left[o.id]
     return out
 
@@ -654,6 +750,9 @@ def _ways(o, plan, fabric=None, limit=4):
 
     out = [plan]
     ring = np.array(shape(plan["original"]).exterior.simplify(0.3).coords)
+    if math.hypot(*np.ptp(ring, axis=0)) < 3:
+        # No two ends inside such a small mark are far enough apart, see below.
+        return out
     starts = _spread(ring, 6)
     if plan["strategy"] == "satin":
         # A satin path begins at one of two ends. The given plan uses the first.
@@ -844,8 +943,12 @@ def _enter(o, plan, entry, *, exact=False):
     return dict(plan, layers=[_record(layer)], statistics=stats, object=info)
 
 
-def digitize(graph, *, settings=None, progress=lambda *_: None):
-    """Return (native document, travel report). Every active object is listed in it."""
+def digitize(graph, *, settings=None, progress=lambda *_: None, known=None):
+    """Return (native document, travel report). Every active object is listed in it.
+
+    `known` holds {id: (object, first plan)} from `interpret`. A plan is used again only
+    for exactly the same object without a fabric.
+    """
     from .object_order import LONG, Stop, arrange, block_orders, rank
     from .stai import make_document
 
@@ -855,7 +958,10 @@ def digitize(graph, *, settings=None, progress=lambda *_: None):
     for o in graph.active:
         # A caller may stop the work here. Nothing is published before the end.
         progress("sewing " + o.id)
-        plans[o.id] = plan_object(o, fabric=fabric)
+        same, plan = (known or {}).get(o.id, (None, None))
+        if fabric or same != o:
+            plan = plan_object(o, fabric=fabric)
+        plans[o.id] = plan
     sewn = {k for k, p in plans.items() if p["layers"]}
     below = {k: set() for k in sewn}
     pairs = set()
@@ -886,7 +992,8 @@ def digitize(graph, *, settings=None, progress=lambda *_: None):
 
         stops = [stop(k) for k in order]
         base = list(order)
-        order, entries, travel = arrange(stops, blocks)
+        earlier = {}
+        order, entries, travel = arrange(stops, blocks, earlier=earlier)
         tried = set()
         while travel["long_moves"]:
             # A cut marker cannot carry these moves. Sew the objects before them
@@ -905,10 +1012,11 @@ def digitize(graph, *, settings=None, progress=lambda *_: None):
                 ways[k] = _ways(objects[k], plans[k], fabric)
             tried |= {None, *fresh}
             stops = [stop(k) for k in base]
+            memo = {}
             tries = min(48, max(4, 1000 // len(stops)))
             for trial in block_orders(blocks, needs, tries):
                 progress("ordering threads")
-                got = arrange(stops, trial, rounds=3)
+                got = arrange(stops, trial, rounds=3, memo=memo, earlier=earlier)
                 if rank(got[2]) < rank(travel):
                     order, entries, travel = got
                     blocks = trial

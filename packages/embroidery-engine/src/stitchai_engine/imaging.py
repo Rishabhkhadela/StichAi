@@ -21,6 +21,8 @@ class ImagingLimit(ValueError):
 
 
 BAND = 48
+# Up to this reach in pixels, trying every step is faster than building an envelope.
+WIDE = 384
 
 
 def gaussian(values, sigma):
@@ -187,7 +189,7 @@ def _distance(mask, cap):
     squared = np.minimum(column, cap) ** 2
     peak = np.minimum(column.max(axis=1), cap)
     out = np.empty_like(squared)
-    wide = peak > 24
+    wide = peak > WIDE
     if wide.any():
         out[wide] = _envelope(squared[wide], cap)
     narrow = np.flatnonzero(~wide)

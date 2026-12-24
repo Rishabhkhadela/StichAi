@@ -70,7 +70,8 @@ def make_document(
         or cfg.max_commands > 200000
         or cfg.max_edges > 100000
         or cfg.candidates > 128
-        or len(plans) > cfg.max_paths
+        # A plan without layers is only listed. It adds no path.
+        or sum(bool(p.get("layers", True)) for p in plans) > cfg.max_paths
     ):
         raise ValueError("native sequencing resource limit")
     result = sequence(plans, cfg, constraints or {})

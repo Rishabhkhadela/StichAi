@@ -171,12 +171,14 @@ def digitize(polygon, cfg=None, *, near=None):
 
     if cfg.foundation:
         _edge_walk(polygon, needles, walk_path, travel, near)
+    # Where a cell can be entered does not depend on what is sewn before it.
+    gates = [list(corners(cell)) for cell in todo]
     slivers = 0
     while todo:
         here = needles[-1] if needles else near
         best = None
-        for i, cell in enumerate(todo):
-            for p, flip, side in corners(cell):
+        for i, ways in enumerate(gates):
+            for p, flip, side in ways:
                 d = math.dist(here, p) if here else p[0] + p[1]
                 if best is None or d < best[0]:
                     best = (d, i, p, flip, side)
@@ -186,8 +188,8 @@ def digitize(polygon, cfg=None, *, near=None):
             # Refine by true inside distance among the nearest few entries.
             pool = sorted(
                 (math.dist(here, p), i, p, flip, side)
-                for i, cell in enumerate(todo)
-                for p, flip, side in corners(cell)
+                for i, ways in enumerate(gates)
+                for p, flip, side in ways
             )[:6]
             ranked = []
             for d, i, p, flip, side in pool:
@@ -198,6 +200,7 @@ def digitize(polygon, cfg=None, *, near=None):
                 best = min(ranked)
         _, i, entry, flip, side = best
         cell = todo.pop(i)
+        gates.pop(i)
         travel(entry)
         for k, (lo, hi) in cell[::-1] if flip else cell:
             level = rows[k][0]

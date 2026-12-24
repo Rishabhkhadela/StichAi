@@ -155,6 +155,9 @@ def part(polygon, half, smallest):
         for g in out:
             shapes = [q for s in shapes for q in _polygons(s.difference(g))]
         out.extend(q for q in shapes if q.area >= smallest)
+    if sum(q.area for q in out) < 0.8 * polygon.area:
+        # Mostly thin lines. They have no core, but they are no waste either.
+        return [polygon]
     return sorted(out, key=lambda p: -p.area)
 
 

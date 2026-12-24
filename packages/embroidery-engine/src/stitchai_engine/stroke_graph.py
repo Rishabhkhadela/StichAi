@@ -127,7 +127,9 @@ def thin(mask, *, max_iterations=1000):
                     active = np.union1d(active, near[field[near]])
             else:
                 gone = np.concatenate(recent)
-                near = np.unique((gone[:, None] + around).ravel())
+                near = np.sort((gone[:, None] + around).ravel())
+                # Each one once. This is faster here than `np.unique`.
+                near = near[np.diff(near, prepend=-1) > 0]
                 active = near[field[near]]
             code = field[active[:, None] + around] @ bits
             gone = active[_REMOVE[phase][code]]
@@ -695,6 +697,9 @@ def _merge_close(edges, centers, disc):
 def _bridge(edges, centers, density, reach, support):
     """Close short interruptions that still show continuous faint ink."""
     found = []
+    if not edges:
+        # Dots alone have no line that could be interrupted.
+        return edges, found
     for _ in range(12):
         degree = _degree(edges)
         cloud = np.array([p for e in edges for p in e[2]])

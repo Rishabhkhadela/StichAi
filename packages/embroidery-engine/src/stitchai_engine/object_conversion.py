@@ -134,9 +134,10 @@ def revise(graph, edits):
 def convert(raw, cfg=None, *, name="Artwork", revisions=(), progress=lambda *_: None):
     """Interpret, edit, digitize and audit. Deterministic for equal input."""
     progress("reading artwork")
-    graph = interpret(raw, cfg or InterpretConfig(), name=name)
+    plans = {}
+    graph = interpret(raw, cfg or InterpretConfig(), name=name, plans=plans)
     graph = replay(graph, revisions)
-    document, travel = digitize(graph, progress=progress)
+    document, travel = digitize(graph, progress=progress, known=plans)
     progress("comparing with source")
     result = audit(raw, graph, document)
     reasons = differences(result)

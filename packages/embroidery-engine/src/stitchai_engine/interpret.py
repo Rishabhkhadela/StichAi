@@ -15,8 +15,9 @@ from shapely import affinity, buffer, contains_xy, linestrings
 from shapely.geometry import LineString, MultiLineString, MultiPolygon, Point, Polygon
 from shapely.ops import linemerge, unary_union
 
-from . import folds, grids, imaging, linework, rings, stroke_graph
+from . import folds, grids, imaging, linework, necks, painted, rings, stroke_graph
 from . import mesh as open_grid
+from .layer_order import SOLID_PART
 from .object_graph import (
     EmbroideryObject,
     Evidence,
@@ -26,7 +27,9 @@ from .object_graph import (
     Stroke,
     polygon_record,
 )
+from .object_order import CROWD
 from .ruling import straighten
+from .source_audit import unlisted
 
 UP = 4
 
@@ -50,8 +53,13 @@ class InterpretConfig:
     tuck: float = 0.35
     detect_frames: bool = True
     max_objects: int = 600
+    # "auto" decides from the picture. "hue" reads shaded thread or print on pale cloth,
+    # "colors" reduces a painting, scan or photo on any ground to solid thread colors.
+    color_reading: str = "auto"
 
     def __post_init__(self):
+        if self.color_reading not in ("auto", "hue", "colors"):
+            raise ValueError("invalid color_reading")
         for k in (
             "width_mm",
             "line_width",
@@ -136,6 +144,79 @@ def _reduce(im, notes, limit=700):
     notes.append(f"image was reduced to {k:.2f} of its size for tracing")
     size = (round(im.width * k), round(im.height * k))
     return im.resize(size, Image.Resampling.LANCZOS), k
+
+
+def _solid_colors(im, cfg, skip, flat):
+    """Reading of a painting, scan or photo as solid colors, or None."""
+    if cfg.color_reading == "hue":
+        return None
+    if cfg.color_reading == "auto" and not painted.wanted(im, flat, skip):
+        return None
+    outside, inside = painted.smallest_pixels(
+        cfg.width_mm / im.width, cfg.smallest_area
+    )
+    solid = painted.read(
+        im,
+        exclude=skip,
+        max_colors=cfg.max_inks,
+        smallest_px=outside,
+        inner_px=inside,
+        # Chosen by hand, this reading also sews what hardly differs from the ground.
+        pale=cfg.color_reading == "colors",
+    )
+    if solid and len(solid.shapes) > cfg.max_objects:
+        # Large shapes are divided later on, so some room is kept.
+        keep = int(0.85 * cfg.max_objects)
+        area = float(solid.shapes[keep]) * (cfg.width_mm / im.width) ** 2
+        area = math.ceil(20 * area + 1) / 20
+        error = TooManyShapes(
+            f"more than {cfg.max_objects} objects: this picture has "
+            f"{len(solid.shapes)} separate shapes that are large enough to sew at this "
+            f"size. A smallest area of {area:g} mm² would keep about {keep} of them"
+        )
+        error.smallest_area = area
+        raise error
+    return solid
+
+
+class TooManyShapes(ValueError):
+    """The picture has more shapes than one design may hold.
+
+    `smallest_area` is the setting that would keep the larger ones. It is a proposal.
+    Nothing is left out unless a user chooses that value.
+    """
+
+    smallest_area = None
+
+
+def _lightness(im):
+    """Tone from dark 0 to light 1, for the direction of visible thread."""
+    rgb = np.asarray(im.convert("RGB")).astype(np.float32) / 255
+    return rgb @ np.array([0.299, 0.587, 0.114], dtype=np.float32)
+
+
+def prepared_picture(raw, cfg=None):
+    """The picture as solid colors, as `interpret` uses it, or None for other readings.
+
+    For review only. The comparison with the source never reads it.
+    """
+    cfg = cfg or InterpretConfig()
+    im = _open(raw)
+    im, _ = _select(im, cfg, [])
+    im, k = _reduce(im, [])
+    skip = _skipped(cfg, k)
+    flat = imaging.flat_art(im, exclude=skip, max_colors=cfg.max_inks)
+    solid = _solid_colors(im, cfg, skip, flat)
+    art = solid.art if solid else flat
+    if art is None:
+        return None
+    tones = np.array(art.palette, dtype=np.float32)
+    out = np.tensordot(art.coverage, tones, axes=(0, 0))
+    return Image.fromarray(np.clip(out + 0.5, 0, 255).astype(np.uint8))
+
+
+def _skipped(cfg, k):
+    return [tuple(round(v * k) for v in box) for box in cfg.exclude]
 
 
 def _halo(mask, others, up):
@@ -673,8 +754,26 @@ def _girth(strokes):
     return dict(p10=q(0.1), p50=q(0.5), p90=q(0.9), p98=q(0.98), length=float(m[-1]))
 
 
-def _lattice(polygon, scale, density):
-    """Regular open grid: many small similar openings to bare cloth at an even pitch."""
+def _alike(holes):
+    """True for openings of one size and one plain shape, as between crossing bars."""
+    size = np.array([h.area for h in holes])
+    same = np.abs(np.log2(size / np.median(size))) < 1
+    plain = [h.area > 0.6 * h.minimum_rotated_rectangle.area for h in holes]
+    return float((same & np.array(plain)).mean()) >= 0.6
+
+
+def _heavy(poly, line=0.9, share=0.15):
+    """True for a shape in mm with much area that no double line covers."""
+    body = poly.buffer(-line / 2).buffer(line / 2 + 0.05).intersection(poly)
+    return body.area > share * poly.area
+
+
+def _lattice(polygon, scale, density, painted=False):
+    """Regular open grid: many small similar openings to bare cloth at an even pitch.
+
+    In a painting, leaves and scrolls that touch enclose many openings as well. There
+    the openings must also look alike.
+    """
     holes = []
     for r in polygon.interiors:
         h = Polygon(r)
@@ -682,7 +781,7 @@ def _lattice(polygon, scale, density):
         if density[int(y), int(x)] < 0.35:
             holes.append(h)
     small = [h for h in holes if h.area * scale**2 < 9]
-    if len(small) < 9:
+    if len(small) < 9 or (painted and not _alike(small)):
         return None
     c = np.array([h.centroid.coords[0] for h in small])
     gap = np.hypot(*(c[:, None] - c[None]).transpose(2, 0, 1))
@@ -754,8 +853,12 @@ def _soft_shade(g, density, center, r):
     return len(inside) > 0 and float(np.quantile(inside, 0.95)) < 0.26
 
 
-def interpret(raw, cfg=None, *, name="Artwork"):
-    """Return an ObjectGraph for image bytes. Deterministic for equal input."""
+def interpret(raw, cfg=None, *, name="Artwork", plans=None):
+    """Return an ObjectGraph for image bytes. Deterministic for equal input.
+
+    `plans` receives {id: (object, first plan)} for objects that were tried here, so
+    that `digitize` need not plan them again.
+    """
     cfg = cfg or InterpretConfig()
     sewn_line = cfg.line_width
     notes, metrics = [], {}
@@ -763,11 +866,18 @@ def interpret(raw, cfg=None, *, name="Artwork"):
     size = im.size
     im, box = _select(im, cfg, notes)
     im, k = _reduce(im, notes)
-    skip = [
-        tuple(round(v * k) for v in (x - 0, y - 0, w, h)) for x, y, w, h in cfg.exclude
-    ]
+    skip = _skipped(cfg, k)
     flat = imaging.flat_art(im, exclude=skip, max_colors=cfg.max_inks)
-    if flat:
+    painting = _solid_colors(im, cfg, skip, flat)
+    if painting:
+        flat = painting.art
+        inks, density, drawn, owner = _flat_masks(flat)
+        names = list(range(len(inks)))
+        metrics["color_reading"] = "shades reduced to solid colors"
+        metrics["prepared"] = painting.metrics
+        notes += painting.notes
+        notes.append("the background color was read as cloth and is not sewn")
+    elif flat:
         inks, density, drawn, owner = _flat_masks(flat)
         names = list(range(len(inks)))
         metrics["color_reading"] = "exact flat colors"
@@ -977,13 +1087,25 @@ def interpret(raw, cfg=None, *, name="Artwork"):
     if not flat:
         b.texture = field.absorbance.mean(axis=2)
         b.own = {inks[i].name: owner == slot for slot, i in enumerate(names)}
+    if painting:
+        # Painted shapes touch in many places. None of them was ever one satin shape.
+        b.crowded = 24
+        b.touching = True
+        b.texture = _lightness(im)
+        b.own = {inks[i].name: owner == slot for slot, i in enumerate(names)}
     b.run()
+    # Simple artwork keeps the exact result of the older readings. The audit still names
+    # every mark that they overlook.
+    careful = painting or len(b.objects) - b.marks > CROWD
+    if careful:
+        b.plans = {} if plans is None else plans
+        b.fit_all({ink.name: ink for ink in inks})
     objects, relations = b.objects, b.relations
     if not objects:
         raise ValueError("nothing in this artwork is large enough to sew at this size")
     colors = {ink.name: list(ink.rgb) for ink, *_ in layers}
     used = {o.color for o in objects}
-    return ObjectGraph(
+    graph = ObjectGraph(
         name=name,
         width_mm=(x1 - x0) * frame.scale + 2 * pad,
         height_mm=(y1 - y0) * frame.scale + 2 * pad,
@@ -993,7 +1115,9 @@ def interpret(raw, cfg=None, *, name="Artwork"):
             crop_px=list(box),
             exclude_px=[list(v) for v in cfg.exclude],
             settings={
-                k: v for k, v in asdict(cfg).items() if k not in ("crop", "exclude")
+                k: v
+                for k, v in asdict(cfg).items()
+                if k not in ("crop", "exclude") and (k, v) != ("color_reading", "auto")
             },
         ),
         colors={k: v for k, v in colors.items() if k in used},
@@ -1002,6 +1126,22 @@ def interpret(raw, cfg=None, *, name="Artwork"):
         notes=tuple(notes),
         metrics=metrics,
     )
+    if not careful:
+        return graph
+    missed = unlisted(raw, graph, b.thread(), cfg.smallest_area)
+    if missed:
+        n, named = len(b.objects), {ink.name: ink for ink in inks}
+        b.recover(missed, named)
+        b.fit_all(named, n)
+        used = {o.color for o in b.objects}
+        graph = replace(
+            graph,
+            objects=tuple(b.objects),
+            relations=tuple(b.relations),
+            colors={k: v for k, v in colors.items() if k in used},
+            notes=tuple(notes),
+        )
+    return graph
 
 
 class _Builder:
@@ -1016,6 +1156,7 @@ class _Builder:
         self.cells = self.support_mask = self.texture = self.room = None
         self.own = {}
         self.circles, self.nets, self.bare = [], [], None
+        self.marks = 0
 
     def name(self, kind):
         self.count[kind] = self.count.get(kind, 0) + 1
@@ -1028,6 +1169,7 @@ class _Builder:
         self.stack_rings(
             [v for m in made for v in m[0]], [v for m in made for v in m[1]]
         )
+        done, sizes = 0, [g.area for *_, parts in self.layers for g in parts]
         for ink, mask, parts in self.layers:
             parts = self.drawing(ink, mask, parts)
             parts, mask = self.open_grids(ink, mask, parts)
@@ -1035,8 +1177,10 @@ class _Builder:
             if self.support:
                 parts = [g if id(g) in self.framed else self.sharpen(g) for g in parts]
             for g in sorted(parts, key=lambda g: (-g.area, g.bounds)):
-                if len(self.objects) >= self.cfg.max_objects:
-                    raise ValueError(f"more than {self.cfg.max_objects} objects")
+                # A mark that is too small to sew is only listed. It costs no work.
+                if len(self.objects) - self.marks >= self.most():
+                    raise self.too_many(done, sizes)
+                done += 1
                 if id(g) in self.framed:
                     self.add_frame(ink, g)
                 else:
@@ -1052,6 +1196,28 @@ class _Builder:
                 f"{len(self.tiny)} marks are smaller than one stitch at this size. "
                 "Enlarge the design or accept leaving them out"
             )
+
+    def most(self):
+        """Objects allowed. Parts of a divided shape are small and quick to plan."""
+        return int((1.25 if self.touching else 1) * self.cfg.max_objects)
+
+    def too_many(self, done, sizes):
+        """The error for a picture whose shapes make more objects than allowed."""
+        most = self.most()
+        error = TooManyShapes(f"more than {most} objects")
+        if not self.touching:
+            return error
+        # Touching shapes were divided. Each one gave this many objects so far.
+        each = max(1.0, (len(self.objects) - self.marks) / max(1, done))
+        keep = min(int(0.8 * most / each), len(sizes) - 1)
+        area = sorted(sizes, reverse=True)[keep] * self.frame.scale**2
+        area = max(area, 1.2 * self.cfg.smallest_area)
+        error.smallest_area = area = math.ceil(20 * area + 1) / 20
+        error.args = (
+            f"more than {most} objects: touching shapes had to be divided. A smallest "
+            f"area of {area:g} mm² would keep about {keep} of {len(sizes)} shapes",
+        )
+        return error
 
     scraps = 0
     thread_line = InterpretConfig.line_width
@@ -1595,8 +1761,8 @@ class _Builder:
                 )
             )
             return
-        grid = _lattice(g, s, self.density)
-        if grid:
+        grid = _lattice(g, s, self.density, self.touching)
+        if grid and not (self.touching and _heavy(self.frame.shape(g))):
             self.add_lattice(ink, g, grid)
             return
         pieces, cuts = self.fold(ink, g)
@@ -1667,14 +1833,27 @@ class _Builder:
             self.push_blob(ink, poly, visible, parent, label)
             return
         girth = _girth(strokes)
+        if self.touching and girth["length"] < 1.0:
+            # A dot has a centerline too, but no line of stitches fits on it.
+            self.push_blob(ink, poly, visible, parent, label)
+            return
         if girth["p90"] <= cfg.line_width:
             fine, _ = self.trace(g, line=True)
+            n = len(self.objects)
             self.push_lines(ink, poly, fine or strokes, girth, visible, parent, label)
+            if label != SOLID_PART:
+                self.solids(ink, poly, self.objects[n:], parent)
             return
+        if self.touching:
+            parts = necks.separate(poly, strokes)
+            if self.push_parts(ink, parts, parent, label):
+                return
         slender = girth["length"] / max(girth["p50"], 1e-6)
         lone_ring = len(poly.interiors) == 1 and all(s.a == s.b for s in strokes)
         full = poly.area / poly.minimum_rotated_rectangle.area
         limit = self.satin_limit()
+        if girth["p98"] <= limit and self.divide(ink, poly, strokes, parent, label):
+            return
         if girth["p98"] <= limit and (slender >= 1.8 or lone_ring or len(strokes) > 1):
             kind = "ring" if lone_ring else "column"
             alternatives = ("directional_fill",)
@@ -1699,12 +1878,39 @@ class _Builder:
         if girth["p10"] < 0.4 * girth["p98"] and full < 0.55 and not plain:
             if self.split(ink, g, girth, visible, parent):
                 return
+            if self.divide(ink, poly, strokes, parent, label):
+                return
         if self.cuts is not None and g.intersects(self.cuts):
             # Rows run across a groove that does not separate two columns.
             healed = g.buffer(3.0).buffer(-3.0).intersection(self.whole)
             if healed.geom_type == "Polygon":
                 poly = self.frame.shape(healed)
         self.push_fill(ink, poly, strokes, visible, parent, label)
+
+    # More branches than this in one shape are too many for one continuous path.
+    crowded = 80
+    # True for paintings, where shapes that merely touch are not one object.
+    touching = False
+
+    def divide(self, ink, poly, strokes, parent, label):
+        """Sew a shape with very many branches as several objects."""
+        if len(strokes) <= self.crowded:
+            return False
+        return self.push_parts(ink, necks.divide(poly, strokes), parent, label)
+
+    def push_parts(self, ink, parts, parent, label):
+        if len(parts) < 2:
+            return False
+        self.metrics["shapes_divided"] = self.metrics.get("shapes_divided", 0) + 1
+        self.metrics["divided_into"] = self.metrics.get("divided_into", 0) + len(parts)
+        f, s = self.frame, 1 / self.frame.scale
+        for part in parts:
+            g = affinity.affine_transform(part, [s, 0, 0, -s, f.cx, f.cy])
+            if part.area < self.cfg.smallest_area:
+                self.add(ink, g)
+            else:
+                self.add_plain(ink, g, parent, label or "part")
+        return True
 
     def satin_limit(self):
         """Widest satin here. Folds are the evidence that satin was sewn this wide."""
@@ -1805,6 +2011,37 @@ class _Builder:
             return None
         # Tone changes across a thread. The thread runs at a right angle to that.
         return -(0.5 * math.degrees(math.atan2(2 * xy, xx - yy)) + 90) % 180
+
+    def solids(self, ink, poly, lines, parent):
+        """Fill the solid spots of a line drawing, which its centerlines leave bare.
+
+        The lines stay whole below them, because they hold the drawing together.
+        """
+        r = 0.5 * self.cfg.line_width
+        body = poly.buffer(-r).buffer(r).intersection(poly)
+        spots = [p for p in getattr(body, "geoms", [body]) if p.area >= 1.5]
+        lines = [o for o in lines if o.kind != "mark"]
+        if any("satin" in o.intent.technique for o in lines):
+            # Satin along the lines already covers their full width.
+            return
+        thread = unary_union(
+            [
+                LineString(s.points).buffer(0.45 + o.intent.spread_mm)
+                for o in lines
+                for s in o.strokes
+            ]
+        )
+        if sum(p.area for p in spots) > 0.6 * poly.area:
+            # This is one short thick line. Its own thread covers it, up to the rim.
+            spots = [p for p in spots if p.difference(thread).area >= 1]
+        if sum(p.area for p in spots) < 0.03 * poly.area:
+            return
+        n, f, s = len(self.objects), self.frame, 1 / self.frame.scale
+        for p in spots:
+            g = affinity.affine_transform(p, [s, 0, 0, -s, f.cx, f.cy])
+            self.add_plain(ink, g, parent, SOLID_PART)
+        note = "a solid part covers the lines of the same drawing"
+        self.stack(self.objects[n:], lines, note)
 
     def split(self, ink, g, girth, evidence, parent):
         """Separate broad areas from slender arms of the same color."""
@@ -2023,8 +2260,40 @@ class _Builder:
         )
         return True
 
-    def push_mark(self, ink, poly, strokes, area, need):
+    def recover(self, missed, inks):
+        """Add marks that only the unreduced picture shows. Tiny ones are only listed."""
+        sewn = listed = 0
+        for m in missed:
+            n = len(self.objects)
+            if m.area >= self.cfg.smallest_area:
+                f, u = self.frame, m.unit / self.frame.scale
+                x = m.corner[0] / f.scale + f.cx
+                y = f.cy - m.corner[1] / f.scale
+                # The outline is traced on a finer grid, as for every other shape.
+                fine = np.kron(m.mask, np.ones((3, 3), dtype=bool))
+                for g in _polygons(fine):
+                    g = affinity.affine_transform(g, [u / 3, 0, 0, u / 3, x, y])
+                    if g.area * f.scale**2 >= 0.5 * self.cfg.smallest_area:
+                        self.add_plain(inks[m.color], g, None, "small mark")
+            if len(self.objects) == n:
+                mark = Polygon(m.box)
+                need = self.cfg.width_mm * linework.mark_scale(mark)
+                chosen = m.area >= InterpretConfig.smallest_area
+                reason = "smaller than the chosen smallest area" if chosen else None
+                self.push_mark(inks[m.color], mark, (), m.area, need, reason)
+                listed += 1
+            else:
+                sewn += 1
+        if len(self.objects) - self.marks > self.most():
+            raise ValueError(f"more than {self.most()} objects")
+        if sewn:
+            self.notes.append(f"{sewn} small marks were added from the full picture")
+        if listed:
+            self.notes.append(f"{listed} small marks are listed but not sewn")
+
+    def push_mark(self, ink, poly, strokes, area, need, reason=None):
         """A visible mark below one stitch stays listed until the user decides."""
+        self.marks += 1
         self.objects.append(
             EmbroideryObject(
                 self.name("mark"),
@@ -2034,9 +2303,9 @@ class _Builder:
                 None if poly is None else polygon_record(poly),
                 tuple(strokes),
                 Evidence(round(float(area), 4), basis="visible small mark"),
-                Intent("none", reason="shorter than one stitch at this size"),
+                Intent("none", reason=reason or "shorter than one stitch at this size"),
                 review="needs_confirmation",
-                reasons=("too small to sew at this size",),
+                reasons=(reason or "too small to sew at this size",),
                 minimum_design_width_mm=round(float(need), 1),
             )
         )
@@ -2079,6 +2348,120 @@ class _Builder:
             )
         )
 
+    def thread(self):
+        """Area under the thread of every object that was tried."""
+        out = {}
+        for o in self.objects:
+            known = self.plans.get(o.id)
+            if known and known[1]["layers"]:
+                path = known[1]["layers"][0]["paths"][-1]["needle_positions"]
+                out[o.id] = linework.imprint([(q["x_mm"], q["y_mm"]) for q in path])
+        return out
+
+    # First plan of every object that was tried, or None for the older readings.
+    plans = None
+
+    def plan(self, o):
+        from . import object_digitizer
+
+        self.plans[o.id] = o, object_digitizer.plan_object(o)
+        return _filled(self.plans[o.id][1])
+
+    def fit_all(self, inks, since=0):
+        """Divide every object from number `since` on that no stitch path fills.
+
+        This comes after the layers are settled, because that step moves edges. So the
+        plans made here are the final ones, and digitizing takes them as they are.
+        """
+        out, parts = self.objects[:since], {}
+        for o in self.objects[since:]:
+            made = [o]
+            if o.kind in FILLED:
+                made = self.fit(o, inks[o.color], parts)
+            elif o.kind == "line_drawing":
+                made = self.curl(o, inks[o.color])
+                if made != [o]:
+                    parts[o.id] = [p.id for p in made]
+            out += made
+        if not parts:
+            return
+
+        def ends(name):
+            """Final objects for one name. A part can be divided again."""
+            if name in parts:
+                return [k for p in parts[name] for k in ends(p)]
+            return [name] if name in kept else []
+
+        kept = {o.id for o in out}
+        self.objects = [
+            replace(o, parent=next(iter(ends(o.parent)), None)) if o.parent else o
+            for o in out
+        ]
+        # A division that was given up leaves relations without objects. They go too.
+        self.relations = [
+            replace(r, a=a, b=b)
+            for r in self.relations
+            for a in ends(r.a)
+            for b in ends(r.b)
+        ]
+        self.metrics["fitted"] = len(parts)
+
+    def fit(self, o, ink, parts, level=0):
+        """The object, or its parts if they cover more of it together."""
+        from .object_digitizer import TARGET
+
+        before = self.plan(o)
+        if before >= TARGET or level >= 5:
+            return [o]
+        best = None
+        for shapes in necks.halves(o.polygon, o.strokes):
+            others, self.objects = self.objects, []
+            f, s = self.frame, 1 / self.frame.scale
+            for part in shapes:
+                g = affinity.affine_transform(part, [s, 0, 0, -s, f.cx, f.cy])
+                self.add_plain(ink, g, o.parent, o.label or "part")
+            made, self.objects = self.objects, others
+            out, below, after = [], {}, 0.0
+            for p in made:
+                if p.kind in FILLED:
+                    out += self.fit(p, ink, below, level + 1)
+                else:
+                    self.plan(p)
+                    out.append(p)
+            size = 0.0
+            for p in out:
+                if p.polygon is not None:
+                    size += p.polygon.area
+                    after += p.polygon.area * _filled(self.plans[p.id][1])
+            # Parts of a line overlap a little. Nothing counts twice.
+            after *= min(1.0, o.polygon.area / max(size, 1e-9))
+            if best is None or after > best[0]:
+                best = after, out, below | {o.id: [p.id for p in made]}
+            if after >= TARGET * o.polygon.area:
+                break
+        if best is None or best[0] <= before * o.polygon.area + 0.1:
+            return [o]
+        parts.update(best[2])
+        return best[1]
+
+    def curl(self, o, ink):
+        """A line that is curled up more tightly than one stitch is a dot."""
+        self.plan(o)
+        if self.plans[o.id][1]["layers"]:
+            return [o]
+        others, self.objects = self.objects, []
+        dot = unary_union(
+            [LineString(v.points).buffer(max(v.widths) / 2) for v in o.strokes]
+        )
+        if dot.geom_type != "Polygon" or not self.short_mark(ink, dot):
+            shape_ = dot if dot.geom_type == "Polygon" else dot.convex_hull
+            need = self.cfg.width_mm * linework.mark_scale(shape_)
+            self.push_mark(ink, shape_, o.strokes, dot.area, need)
+        made, self.objects = self.objects, others
+        for p in made:
+            self.plan(p)
+        return made
+
     def stack(self, upper, lower, note):
         for a in upper:
             for b in lower:
@@ -2102,6 +2485,19 @@ class _Builder:
         self.objects, self.relations = settle(
             self.objects, self.relations, self.cfg, self.metrics, self.notes
         )
+
+
+# Kinds that a satin or a set of rows has to fill.
+FILLED = ("column", "ring", "fill")
+
+
+def _filled(plan):
+    """Share of an object that its first plan covers."""
+    if not plan["layers"]:
+        return 0.0
+    if plan["status"] == "supported":
+        return 1.0
+    return max((t.get("ratio", 0.0) for t in plan["object"]["attempts"]), default=0.0)
 
 
 def _cut_ring(poly, cloth):
