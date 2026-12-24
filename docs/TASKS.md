@@ -208,7 +208,7 @@ Digital gates passed for bounded routing, immutable local region editing, the st
 - [x] Build and compare maximum fidelity, optimized and enlarged candidates. Explain every detail that cannot be sewn as drawn.
 - [x] Review proposals, limits, threads, sewing order and versions in Studio, and approve the artwork of one exact version.
 - [x] Say why a conversion stopped. See WINDOWS_TROUBLESHOOTING.md.
-- [x] Prepare a frozen protocol for an independent evaluation. It has not been used.
+- [x] Prepare a frozen protocol for an independent evaluation.
 - [x] Shorten large conversions by 17 to 40 percent without changing a stitch.
 - [x] Find a J5 route for enlarged A. Diya and B have none, because two parts of one thread lie too far apart for any order. The machine list says so.
 - [x] Spread the landings of split satin, so that they no longer form two rows.
@@ -222,8 +222,8 @@ Digital gates passed for bounded routing, immutable local region editing, the st
 Waiting for the owner:
 
 - [ ] Accept or refuse the four small marks and the narrow openings of reference A, each on its own.
-
-- [ ] Allow one run of the independent cohort with a permission file for the frozen commit.
+- [x] Allow one run of the independent cohort. Run on 2026-12-24 at `305694c`: 5 of 5 converted. The set is now development.
+- [ ] Supply a new set of customer artwork with confirmed rights, not looked at before its run.
 - [ ] Run `diagnose-local.ps1` on the computer that reports WORKER INTERRUPTED. The cause there is not confirmed. Here the message appeared only after closing Studio during a job, and Retry finished the job.
 - [ ] Name a qualified operator and a machine for the sew-out packets.
 - [ ] Provide a private host and test accounts for the live checks in PRIVATE_STAGING_GUIDE.md.

@@ -44,3 +44,5 @@ foreach ($item in (Get-Content datasets/dst1321/development.json -Raw | ConvertF
 For any later authorized independent run freeze the source commit, exact input hashes, settings, categories, metrics script and all thresholds first. Count every attempt including failures and publish separately. No authorization is implied by this document.
 
 The final unchanged-palette guard was replayed on all 18 inputs after b5a52a9. Native bytes, DST bytes and statuses matched. The package BUILD_COMMIT and evaluation-freeze.json identify the final source and scoring files. Earlier regression tests that already use legacy fixtures remain part of the project suite. The new independent split and Phase 13.2 AI evaluation were not executed.
+
+The independent split was run once on 2026-12-24 with the object path, after the owner allowed it. See OBJECT_EVALUATION_PROTOCOL.md. It is observed now, and later runs on it are development.

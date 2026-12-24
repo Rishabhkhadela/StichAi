@@ -48,7 +48,7 @@ A mark is enlarged by up to three times. If it needs more, the only proposal is 
 
 ## Results
 
-Development and challenge designs come from the disclosed manifests. The independent cohort stays locked. J5 and J8 are experimental Brother PR1050X profiles with a jump count of five and eight. J4 is the experimental Melco SUMMIT profile. Every file was decoded by the project's reader and by pyembroidery. No decoded stitch left its shape.
+Development and challenge designs come from the disclosed manifests. The independent cohort was run once after all this work. Its result is in OBJECT_EVALUATION_PROTOCOL.md. J5 and J8 are experimental Brother PR1050X profiles with a jump count of five and eight. J4 is the experimental Melco SUMMIT profile. Every file was decoded by the project's reader and by pyembroidery. No decoded stitch left its shape.
 
 | Set | Native | Strict DST | J5 | J4 | J8 |
 |---|---:|---:|---:|---:|---:|
@@ -224,7 +224,7 @@ Complete conversions as Studio runs them. The code before this step and today's 
 
 Shapes, layouts and paths are now kept instead of calculated again, and the order search looks at many moves at once. The stitches of all 31 test designs stayed the same in that step. The limit is still 180 seconds. No single function takes more than a tenth of the time now, so a much faster engine would need another design.
 
-`OBJECT_EVALUATION_PROTOCOL.md` holds the frozen rules for a later independent evaluation. WINDOWS_TROUBLESHOOTING.md explains the messages of a stopped job.
+`OBJECT_EVALUATION_PROTOCOL.md` holds the frozen rules and the result of the one independent evaluation. WINDOWS_TROUBLESHOOTING.md explains the messages of a stopped job.
 
 ## Reproduction
 

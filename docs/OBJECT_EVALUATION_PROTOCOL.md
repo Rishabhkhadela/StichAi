@@ -1,6 +1,6 @@
 # Evaluation protocol for object digitizing
 
-The rules for one later, independent evaluation of the object path. They are prepared and have not been used. The exact limits are in `docs/schemas/object-evaluation-protocol.json`. A test keeps them equal to the limits in the code.
+The rules for one independent evaluation of the object path. They were used once, on 2026-12-24. The result is at the end. The exact limits are in `docs/schemas/object-evaluation-protocol.json`. A test keeps them equal to the limits in the code.
 
 ## Three separate sets
 
@@ -8,7 +8,7 @@ The rules for one later, independent evaluation of the object path. They are pre
 |---|---|---|
 | Development | Disclosed designs and the project's own ornaments | Yes |
 | Reference experiments | The three pictures supplied by the owner | Yes. Never counted as independent |
-| Independent | The locked cohort named in `REAL_WORLD_DST_BENCHMARK.md` | No. Closed until the owner decides in writing |
+| Independent | The locked cohort named in `REAL_WORLD_DST_BENCHMARK.md` | No, until its one run. Since 2026-12-24 it counts as development |
 
 Results of the three sets never share a total.
 
@@ -47,3 +47,25 @@ Native designs, strict files and experimental files are three separate counts.
 No digital result describes physical quality. That needs a sewn sample with an operator record.
 
 After one run the cases are observed. A later run on them is development.
+
+## The run of 2026-12-24
+
+The owner allowed it. Frozen commit `305694c`, manifest hash `5b21544e…5316`, five designs, each run once. The engine was not changed for it or after it.
+
+| Design | Kind | Width | Outcome | Missing | Edge, 95% within | Stitches | Cuts | Strict file | J5, J8, J4 |
+|---|---|---:|---|---:|---:|---:|---:|---|---|
+| slant | simple | 18 mm | supported | 0.006% | 0.19 mm | 132 | 0 | yes | all |
+| elbow | medium | 23 mm | supported | 0.032% | 0.05 mm | 251 | 0 | yes | all |
+| clasp | medium | 26 mm | supported | 0.008% | 0.26 mm | 419 | 2 | no, needs cuts | all |
+| range | complex | 24 mm | supported | 0.000% | 0.27 mm | 481 | 2 | no, needs cuts | all |
+| lantern | complex | 28 mm | supported | 0.022% | 0.14 mm | 489 | 2 | no, needs cuts | all |
+
+Five of five native designs, two strict files, five files for each experimental profile, and no decoded stitch outside its shape. The largest wrong-color share is 0.23%, and it is the same without the allowance for blended pixels. The one opening stayed open. Each conversion took less than one second.
+
+Looking at the pictures shows what the numbers do not fail:
+
+* Rows of fill end in steps where they meet a slanted edge. See slant and range.
+* Thin light lines show between some rows of clasp.
+* lantern has small notches in the ring and at one end of the roof. elbow has a notch at its corner in the artwork, and it is sewn slightly rounded.
+
+**What this does not show.** Five designs are too few for a rate. They are small, clean drawings of at most three parts by the author of the project, at 256 pixels. They say nothing about photographs, lettering, detailed artwork or customer files. The project's kind "complex" means several parts here, not the detail of the references. Nothing was sewn. A claim about customer artwork needs a new, larger set from other people that nobody has looked at.

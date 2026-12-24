@@ -20,7 +20,7 @@ StitchAI uses three classes. A class needs all of its evidence. Converting every
 | Hosted jobs, tenants, storage, cancel, retry, limits | Pass with local PostgreSQL, Redis and private file storage | AUTHORIZATION_POLICY.md, JOB_PROCESSING_SPECIFICATION.md |
 | Hosted checks with live Supabase, gateway, backup and alerts | Not done. Needs accounts and a private host | PRIVATE_STAGING_GUIDE.md |
 | Container images built and restarted | Not done here. No container engine on this computer | RELEASE_CHECKLIST.md |
-| Independent evaluation | Prepared. Needs the owner's written permission | OBJECT_EVALUATION_PROTOCOL.md |
+| Independent evaluation | Run once: 5 of 5 converted. Too small and too simple for a claim about customer artwork | OBJECT_EVALUATION_PROTOCOL.md |
 | Any sewn sample | None | `scripts/object_sewout.py` |
 | Controller import and cut behavior on a real machine | None | MACHINE_CAPABILITY_PROFILES.md |
 | WORKER INTERRUPTED on the affected computer | Cause not confirmed | WINDOWS_TROUBLESHOOTING.md |
@@ -54,7 +54,7 @@ A user must see on each result which class it belongs to. The web app shows stri
 
 | Nr | Blocker | Who can clear it | How |
 |---:|---|---|---|
-| 5 | No result on artwork that nobody tuned for | The owner allows it | One run under the frozen protocol. Later claims need a fresh set |
+| 5 | No result on real customer artwork that nobody tuned for. The five designs run so far are small drawings by the project's author | The owner supplies a set with rights | A suggested 30 or more pictures from other people, chosen before anyone converts them, and one run under a new freeze |
 | 6 | No experimental profile was confirmed on its machine | A qualified operator | Group 4, with every cut and color change checked |
 | 7 | Fabric amounts are not calibrated | A qualified operator | Group 7, with measured widths |
 | 8 | Rights for the reference pictures are not confirmed | The owner | Written permission, or other artwork |
