@@ -137,7 +137,11 @@ def cloth_color(case, graph):
     """The background tone of the picture, which the design leaves open."""
     with Image.open(case["file"]) as im:
         x0, y0, x1, y1 = graph.source["crop_px"]
-        part = im.convert("RGB").crop((int(x0), int(y0), int(x1), int(y1)))
+        # Like the engine: an open background is read as white.
+        full = im.convert("RGBA")
+        white = Image.new("RGBA", full.size, "white")
+        full = Image.alpha_composite(white, full).convert("RGB")
+    part = full.crop((int(x0), int(y0), int(x1), int(y1)))
     part.thumbnail((700, 700))
     tone = _tone(np.asarray(part, dtype=np.float32))
     return "#" + "".join(f"{round(float(c)):02x}" for c in tone)

@@ -178,6 +178,11 @@ def test_the_cloth_color_is_named_and_drawn_under_the_decoded_file(tmp_path):
             seen.getpixel((w // 2, h // 2)),
         )
     assert np.abs(np.subtract(edge, (184, 67, 15))).max() < 12
+    # An open background is not black.
+    clear = Image.new("RGBA", (300, 300), (0, 0, 0, 0))
+    ImageDraw.Draw(clear).rectangle([60, 60, 240, 240], fill=(20, 40, 90, 255))
+    clear.save(source)
+    assert report.cloth_color(dict(file=str(source)), graph) == "#ffffff"
     assert min(middle) > 150
 
 
