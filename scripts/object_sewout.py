@@ -148,6 +148,7 @@ A qualified operator must watch every sample from the first stitch.
 6. GROUP5
 7. Compare the samples of the linework group and of the cloth group side by side. Within
    a group the files differ in one point only, so a difference on the cloth has one cause.
+   Sew both samples of a pair on the same machine with the same jump count.
 8. No file widens a shape against pull except the ones named after a cloth. Satin and
    fills will sew out narrower than drawn. The measured difference is the result we need.
 """
@@ -196,7 +197,7 @@ def underlay(doc):
         if look(p)[2]:
             below = "added rows" if below == "none" else below + " and added rows"
         out.setdefault(kind, set()).add(below)
-    return "; ".join(f"{k}: {', '.join(sorted(v))}" for k, v in sorted(out.items()))
+    return "; ".join(f"{k}: {' or '.join(sorted(v))}" for k, v in sorted(out.items()))
 
 
 def widening(graph):
@@ -367,8 +368,13 @@ def main(out, private=False):
             targets["strict"] = compile_planned(doc, limits)[0]
         except ValueError:
             for profile in PROFILES:
-                if profile == "brother-pr1050x-j8" and "brother-pr1050x-j5" in targets:
+                if (
+                    profile == "brother-pr1050x-j8"
+                    and "brother-pr1050x-j5" in targets
+                    and not sample.lines
+                ):
                     # The usual count works. A second Brother file only invites mistakes.
+                    # A pair to compare keeps both, so that one count fits both samples.
                     continue
                 try:
                     targets[profile] = compile_controller(doc, profile, limits)[0]
