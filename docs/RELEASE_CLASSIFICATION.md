@@ -41,6 +41,25 @@ These stay outside the beta: AI artwork generation without an approved provider,
 
 A user must see on each result which class it belongs to. The web app shows strict files, experimental files and designs without a machine file as three different things, and asks for a confirmation before an experimental download.
 
+## What blocks a private beta
+
+| Nr | Blocker | Who can clear it | How |
+|---:|---|---|---|
+| 1 | No file was ever sewn | A qualified operator | Groups 1 to 3 of the sew-out packets on one named machine, with filled records |
+| 2 | No private host, no live accounts | The owner | A Linux host behind a gateway, a Supabase project and two test users. Then the steps in PRIVATE_STAGING_GUIDE.md |
+| 3 | Containers, hard time limit and memory limit untested | Development, on Linux | Build the images and run the hosted tests there. The largest reference needed 107 seconds of 180 here, and a slower host needs its own measurement |
+| 4 | WORKER INTERRUPTED on one computer is unexplained | The owner | Run `diagnose-local.ps1` there. This blocks local installations, not the hosted beta |
+
+## What also blocks a commercial release
+
+| Nr | Blocker | Who can clear it | How |
+|---:|---|---|---|
+| 5 | No result on artwork that nobody tuned for | The owner allows it | One run under the frozen protocol. Later claims need a fresh set |
+| 6 | No experimental profile was confirmed on its machine | A qualified operator | Group 4, with every cut and color change checked |
+| 7 | Fabric amounts are not calibrated | A qualified operator | Group 7, with measured widths |
+| 8 | Rights for the reference pictures are not confirmed | The owner | Written permission, or other artwork |
+| 9 | Backup, restore, alerts and support are not rehearsed | Development with the owner | RELEASE_CHECKLIST.md on the private host |
+
 ## Moving up
 
 1. Record the commit, the packet hash, the machine, its firmware and the operator for each piece of evidence.
