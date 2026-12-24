@@ -219,7 +219,7 @@ def audit(raw, graph, document, seen=None):
     # Color is judged away from edges, where the picture itself is blended.
     inner = imaging.distance(ink, limit=max(reach, 2 * k + 1))
     core = (inner > max(0.8 * k, 1)) & sewn
-    mean_error = wrong_share = blended_share = None
+    mean_error = wrong_share = blended_share = beside_share = None
     threads = {}
     wrong = np.zeros_like(core)
     if core.any():
@@ -243,16 +243,20 @@ def audit(raw, graph, document, seen=None):
                 gap[thin], np.linalg.norm(_lab(seen[thin]) - _lab(mix), axis=1)
             )
         blended_share = round(float((gap > COLOR_LIMIT).sum()) / total, 5)
+        first, touching = gap > COLOR_LIMIT, np.zeros(len(gap), dtype=bool)
         # The picture also blends two threads that meet, over about one of its pixels.
         # A mix that holds a good part of the sewn thread is no wrong color there.
         for i in range(len(names)):
             beside = imaging.dilate(owner == i + 1, EDGE_PX * k)[ys, xs]
-            beside &= (owner[core] != i + 1) & (gap > COLOR_LIMIT)
+            beside &= owner[core] != i + 1
+            touching |= beside
+            beside &= gap > COLOR_LIMIT
             for part in (0.4, 0.55, 0.7, 0.85):
                 mix = part * thread[beside] + (1 - part) * palette[i]
                 gap[beside] = np.minimum(
                     gap[beside], np.linalg.norm(_lab(seen[beside]) - _lab(mix), axis=1)
                 )
+        beside_share = round(float((first & touching).sum()) / total, 5)
         mean_error = round(float(gap.mean()), 2)
         wrong[ys, xs] = gap > COLOR_LIMIT
         wrong_share = round(float(wrong.sum()) / total, 5)
@@ -316,6 +320,9 @@ def audit(raw, graph, document, seen=None):
         wrong_color_share=wrong_share,
         # The same without any allowance where two threads meet.
         wrong_color_share_with_edges=blended_share,
+        # The part of it that lies right beside another thread. More threads mean more
+        # such borders, and the picture blurs every one of them.
+        wrong_color_share_at_borders=beside_share,
         wrong_color=_clusters(wrong, 0.3, unit**2, place),
         openings=opened,
         openings_kept=kept,

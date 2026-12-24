@@ -548,6 +548,7 @@ class _Sewer:
         self.gaps = []
         self.router = None
         self.detours = 0
+        self.throws = 0
         self.line = LineConfig(
             target=cfg.walk, minimum=cfg.minimum, maximum=3.2, deviation=0.1
         )
@@ -752,7 +753,11 @@ class _Sewer:
         if size <= self.cfg.split_above:
             return self.stitch(spot, "satin")
         parts = math.ceil(size / 4.0)
-        phase = (len(self.kinds) % 4) * 0.12 - 0.18
+        # Equal steps of the golden section never line up, so no groove appears.
+        # Every second throw runs the other way. Both count from the same rail.
+        phase = 0.6 * ((self.throws * 0.381966) % 1.0) - 0.3
+        phase = phase if self.throws % 2 else -phase
+        self.throws += 1
         middle = []
         for k in range(1, parts):
             f = (k + phase) / parts

@@ -672,6 +672,8 @@ def _ways(o, plan, fabric=None, limit=4):
 
 # Up to this many objects count as a small design.
 FEW = 40
+# Neighbors of a far object that are planned from their other ends as well.
+NEAR = 6
 
 
 def _worth_rejoining(moves, objects):
@@ -691,7 +693,43 @@ def _worth_rejoining(moves, objects):
         gap = _outline(objects[a]).distance(_outline(objects[b])) / math.sqrt(2)
         if any(gap <= limit < move for limit in (LONG, FAR)):
             out[a] = None
+    if not reachable(objects.values(), LONG):
+        return list(out)
+    for _, b, move in moves:
+        if move <= LONG:
+            continue
+        # Another neighbor of the same thread may lead there from its other end.
+        goal = _outline(objects[b])
+        near = sorted(
+            (_outline(o).distance(goal), k)
+            for k, o in objects.items()
+            if k != b and o.color == objects[b].color and o.polygon is not None
+        )
+        out |= dict.fromkeys(k for gap, k in near[:NEAR] if gap <= LONG)
     return list(out)
+
+
+def reachable(objects, limit):
+    """False when no order can sew every thread at once with moves up to `limit`.
+
+    Some thread then has two groups of parts that lie farther apart, in millimeters
+    per axis. True only means that this simple bound does not exclude it.
+    """
+    groups = {}
+    for o in objects:
+        if o.review != "excluded" and o.intent.technique != "none":
+            groups.setdefault(o.color, []).append(_outline(o))
+    for shapes in groups.values():
+        # Moves are limited per axis. No path is shorter than the gap between boxes.
+        x0, y0, x1, y1 = np.array([g.bounds for g in shapes]).T
+        gap = np.maximum(x0[:, None] - x1, y0[:, None] - y1)
+        near = np.maximum(gap, gap.T) <= limit
+        seen = near[0]
+        while (more := near[seen].any(axis=0) | seen).sum() > seen.sum():
+            seen = more
+        if not seen.all():
+            return False
+    return True
 
 
 def _outline(o):
@@ -808,7 +846,7 @@ def _enter(o, plan, entry, *, exact=False):
 
 def digitize(graph, *, settings=None, progress=lambda *_: None):
     """Return (native document, travel report). Every active object is listed in it."""
-    from .object_order import Stop, arrange, block_orders, rank
+    from .object_order import LONG, Stop, arrange, block_orders, rank
     from .stai import make_document
 
     objects = {o.id: o for o in graph.active}
@@ -849,13 +887,23 @@ def digitize(graph, *, settings=None, progress=lambda *_: None):
         stops = [stop(k) for k in order]
         base = list(order)
         order, entries, travel = arrange(stops, blocks)
-        if travel["long_moves"]:
+        tried = set()
+        while travel["long_moves"]:
             # A cut marker cannot carry these moves. Sew the objects before them
             # from another end, and swap threads that no layer relation orders.
-            for k in _worth_rejoining(travel["long_moves"], objects):
-                if plans[k]["strategy"] != "running":
-                    progress("rejoining " + k)
-                    ways[k] = _ways(objects[k], plans[k], fabric)
+            fresh = [
+                k
+                for k in _worth_rejoining(travel["long_moves"], objects)
+                if k not in tried and plans[k]["strategy"] != "running"
+            ]
+            # A better order can leave one long move between two other objects.
+            again = fresh and travel["moves_over_three_jumps"]
+            if tried and not (again and reachable(objects.values(), LONG)):
+                break
+            for k in fresh:
+                progress("rejoining " + k)
+                ways[k] = _ways(objects[k], plans[k], fabric)
+            tried |= {None, *fresh}
             stops = [stop(k) for k in base]
             tries = min(48, max(4, 1000 // len(stops)))
             for trial in block_orders(blocks, needs, tries):

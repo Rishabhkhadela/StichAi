@@ -6,12 +6,13 @@ from time import perf_counter
 from PIL import Image, ImageDraw
 from shapely.geometry import shape
 from stitchai_engine import design_modes, size_limits
-from stitchai_engine.controller import PROFILES, WARNING
+from stitchai_engine.controller import CARRY, PROFILES, WARNING
 from stitchai_engine.decomposition import cuts
 from stitchai_engine.grid_planning import capability
 from stitchai_engine.interpret import InterpretConfig
 from stitchai_engine.machine_export import Profile
 from stitchai_engine.object_conversion import convert, decisions
+from stitchai_engine.object_digitizer import reachable
 from stitchai_engine.object_graph import GraphError
 from stitchai_engine.simulation import load_scene
 from stitchai_engine.simulation_cli import viewer
@@ -124,6 +125,13 @@ def compatibility(graph, doc, status, reason):
             problem = "The design is not complete."
         elif not field["fits"]:
             problem = "The design is larger than the sewing field."
+        elif doc["constraints"].get("color_order") and not reachable(
+            graph.active, CARRY[key]
+        ):
+            problem = (
+                f"Two parts of one thread lie more than {CARRY[key]:.0f} mm apart. "
+                f"A jump count of {count} can't carry that move in any sewing order."
+            )
         rows.append(
             dict(
                 profile=key,

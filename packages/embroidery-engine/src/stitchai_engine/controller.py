@@ -32,6 +32,11 @@ PROFILES = {
 # of a long move may therefore follow the marker in the same run. Brother documents
 # only an equal number, so a longer run stays forbidden there.
 AT_LEAST = {"melco-summit-j4"}
+# A cut code needs two of its own jumps. The rest of the count can carry the needle.
+CARRY = {
+    key: math.inf if key in AT_LEAST else 12.1 * (count - 2)
+    for key, (count, _) in PROFILES.items()
+}
 WARNING = (
     "Experimental digital check only. Confirm count support, no filtered jumps, "
     "movement after each cut, color order, tie settings and hoop clearance "
