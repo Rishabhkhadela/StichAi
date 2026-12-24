@@ -53,3 +53,7 @@ See MODEL_LICENSES.md for the separate PyTorch and Hugging Face environment. No 
 ## Supplemental release artwork
 
 See [artwork provenance and CC BY 4.0 attribution](../datasets/release_candidates/RIGHTS.md) for four Twemoji-derived examples. Inkscape was used offline for rasterization. No runtime dependency was added.
+
+## Complex artwork set
+
+`datasets/complex_artwork` holds 20 pictures by other people: 16 under CC0 1.0 from the Smithsonian (Cooper Hewitt) and the Cleveland Museum of Art, and 4 in the public domain from Wikimedia Commons. See [sources, artists, licenses and hashes](../datasets/complex_artwork/RIGHTS.md). The museums do not endorse this project. No runtime dependency was added.

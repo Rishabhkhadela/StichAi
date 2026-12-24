@@ -128,3 +128,17 @@ def test_a_file_without_tiny_marks_never_reads_like_a_complete_one():
         assert "needs approval" in report.state(dict(row, mode=mode))
     assert report.state(dict(row, experimental=[])) == "no machine file"
     assert report.state(dict(row, technical="failed")) == "not converted"
+
+
+def test_a_time_measured_alone_counts_only_for_the_same_stitches(tmp_path):
+    for name, stitches in (("bar", "aa"), ("dot", "bb")):
+        (tmp_path / f"{name}-100").mkdir()
+        row = dict(id=name, width_mm=100, seconds=200.0, native_sha256=stitches)
+        row["technical"] = "over the time limit"
+        (tmp_path / f"{name}-100" / "row.json").write_text(json.dumps(row))
+    (tmp_path / "started.json").write_text('{"inputs": {"bar": "", "dot": ""}}')
+    alone = {f"{n}-100": dict(seconds=90.0, native_sha256="aa") for n in ("bar", "dot")}
+    (tmp_path / "timing.json").write_text(json.dumps(alone))
+    bar, dot = summary.load(tmp_path)
+    assert (bar["seconds"], bar["technical"]) == (90.0, "complete")
+    assert (dot["seconds"], dot["technical"]) == (200.0, "over the time limit")

@@ -7,7 +7,9 @@ StitchAI can read a picture as embroidery objects before it plans stitches. An o
 | Step | Module | What it does |
 |---|---|---|
 | Read colors | `imaging` | Keeps exact colors in flat artwork. In photographs, light and shadow of one hue become one thread. |
+| Read paintings and scans | `painted` | On tinted or dark ground: follows the ground, evens out slow changes of light, and reduces grain and brush shades to solid thread colors. |
 | Find objects | `interpret`, `stroke_graph`, `ruling`, `mesh` | Splits each color into lines, columns and broad areas, straightens ruled lines, sets an embroidery hoop aside. |
+| Separate shapes | `necks` | Divides shapes that only touch, at their narrow necks. |
 | Find structure | `folds`, `rings`, `grids` | Divides scrolls along the dark grooves between their columns. Reads ring systems and small colored grids whole. |
 | Order layers | `layer_order` | Uses interrupted outlines as evidence. Hidden edges are marked as inferred. |
 | Store | `object_graph` | A typed, versioned document with evidence, intent, review state and edits. |
@@ -206,6 +208,11 @@ A qualified operator must supervise every sample.
 ## Limits
 
 * Photographs cannot separate two threads of one hue. Use flat artwork for that.
+* The most common color at the border counts as the ground. In a photograph of a cut piece of cloth that is the wall behind it, so the cloth itself gets sewn. Crop the picture to the cloth.
+* Parts that hardly differ from the ground are not sewn. A note names their color and their share of the picture. Examples are white petals on pale green paper and gold thread on gold cloth.
+* A picture may hold up to 600 shapes, a painting up to 750 objects after division. Above that the engine refuses it and names a smallest area that would fit. Studio does not offer that setting yet.
+* A native file may be up to 32 MB. That is about 90,000 stitches.
+* Results on 20 real pictures, with every failure, are in REAL_WORLD_COMPLEX_ARTWORK_CHALLENGE.md.
 * Detailed pictures take 25 to 110 seconds on a six-core laptop and up to 700 MB. See the next section.
 * Landings inside split satin no longer line up on the screen. Only a sewn sample shows whether a line is visible on cloth.
 * Digital checks say nothing about pull, puckering, tie security or thread breaks.

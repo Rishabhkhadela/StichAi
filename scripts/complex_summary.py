@@ -20,7 +20,19 @@ MISSING, WRONG, NATIVE, FILES, OPENINGS = 0.02, 0.02, 0.95, 0.90, 0.95
 
 
 def load(folder):
-    rows = [json.loads(p.read_text("utf-8")) for p in folder.glob("*/row.json")]
+    alone = folder / "timing.json"
+    alone = json.loads(alone.read_text("utf-8")) if alone.is_file() else {}
+    rows = []
+    for p in folder.glob("*/row.json"):
+        row = json.loads(p.read_text("utf-8"))
+        # Measured again with nothing else running. Only for exactly the same stitches.
+        again = alone.get(p.parent.name)
+        if again and again["native_sha256"] == row["native_sha256"]:
+            row["seconds"] = again["seconds"]
+            row["technical"] = (
+                "complete" if row["seconds"] <= LIMIT_S else "over the time limit"
+            )
+        rows.append(row)
     begun = folder / "started.json"
     if begun.is_file():
         names = json.loads(begun.read_text("utf-8"))["inputs"]
