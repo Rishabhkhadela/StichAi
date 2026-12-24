@@ -372,6 +372,8 @@ None of these changes knows the name of a picture. No limit was changed.
 | Two threads of one hue were merged. Olive leaves became gold | Colors that are equally light and differ in hue stay separate |
 | Touching edges of one thread contradicted each other and stopped the conversion | Only such edges are turned around. A loop between different threads is still an error |
 | Ordering several hundred objects took minutes | The search looks at many moves at once, with the same result |
+| A dot beside a listed dot was neither sewn nor listed | Every dot gets a line of its own |
+| Enlarging marks could hide another mark, or leave no possible order of the threads | Such a change is taken back, and the mark stays listed. The optimized mode also works with more than 500 changes and needs about 29% less time in the median |
 | Pale parts vanished without a word | They are named with color and share. They are still not sewn |
 
 ## Artificial intelligence
@@ -439,7 +441,7 @@ For development:
 
 | What | Where |
 |---|---|
-| Interactive comparison with zoom, all views and overlays | `index.html` in the evidence folder |
+| Interactive comparison with zoom, all views and overlays | `index.html` in the evidence folder `evidence/complex/run` |
 | Native design, files and measurements of each run | One folder per design and size, with `row.json` |
 | Tables of this report | `python scripts/complex_summary.py RUN` |
 | Run again | `python scripts/complex_challenge.py run OUTPUT --sizes 50,100,150,200 --optimized 100,200` |
