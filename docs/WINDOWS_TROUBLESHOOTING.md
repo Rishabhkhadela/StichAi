@@ -31,9 +31,37 @@ Use the automatically opened tab. Press Ctrl+C in the running terminal to stop, 
 py -3.12 scripts/local.py stop --root "$trial" --port 8877
 ```
 
+## One report from the affected computer
+
+This is the quickest way to find out what happened. Run it on the computer where conversions stop, after a conversion has stopped there. It works offline and changes nothing.
+
+1. Open PowerShell in the StitchAI folder. Do not run it as administrator.
+2. Run the first line. With a data folder of your own, run the second line with that folder.
+
+```powershell
+.\scripts\diagnose-local.ps1
+py -3.12 scripts\diagnose_local.py --root "D:\StitchAIData"
+```
+
+3. Read the short list on the screen. It names the reason of each stopped conversion.
+4. Send back the file `StitchAI-diagnostic-….json` from the same folder.
+
+| The report holds | Where it comes from |
+|---|---|
+| Python, Node and npm versions, 64-bit check, free memory, processors | The computer |
+| Exit code, reason and message of the last 12 conversions | Studio's own record |
+| Whether you cancelled, whether the time limit was reached, whether Studio was closed | Studio's own record |
+| Highest memory use and lowest free memory during each conversion | Studio's own record |
+| Whether the results were published and still match their checksums | The data folder |
+| Crashes of Python or Node, low memory and unexpected restarts in the last 7 days | The Windows event log |
+
+It holds no artwork, file names, project names, folder paths or session tokens. Crashes of other programs are only counted.
+
+The free memory during a conversion is recorded from this version on. Older conversions show it as empty.
+
 ## Collect evidence safely
 
-Share only the smoke JSON and, for a failed conversion, **Download diagnostics** from that job. If setup itself fails, report the failing step and error code with personal paths removed. Never upload session.json, the tokenized browser URL, the workspace database, an environment dump, raw logs or private artwork. Check the original checkout separately with git rev-parse HEAD and git status --short when Git metadata exists. Do not reset or merge folders.
+Share only the report above, the smoke JSON and, for a failed conversion, **Download diagnostics** from that job. If setup itself fails, report the failing step and error code with personal paths removed. Never upload session.json, the tokenized browser URL, the workspace database, an environment dump, raw logs or private artwork. Check the original checkout separately with git rev-parse HEAD and git status --short when Git metadata exists. Do not reset or merge folders.
 
 | Last observation | Investigate next |
 | --- | --- |
@@ -82,4 +110,4 @@ After any of these, the artwork, settings and earlier versions stay as they were
 
 An exit code used by Task Manager can also come from security software. The message therefore names both and claims neither.
 
-The owner's WORKER INTERRUPTED report is still open. Closing Studio during a job gave the same status on a clean Windows 11 computer, but nothing from the affected computer confirms that this was the cause. The next report from there should include **Download diagnostics** of the stopped job.
+The owner's WORKER INTERRUPTED report is still open. Closing Studio during a job gave the same status on a clean Windows 11 computer, but nothing from the affected computer confirms that this was the cause. The next report from there should be the file of `diagnose-local.ps1`. Tests run five real conversions, end them in different ways and check that the report tells them apart: ended from outside, cancelled, Studio closed, too slow, and finished.

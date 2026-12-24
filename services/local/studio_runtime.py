@@ -69,6 +69,31 @@ def memory():
     return None
 
 
+def free_memory():
+    """Free physical memory in MiB, or None when the system does not say."""
+    with suppress(Exception):
+        if os.name == "nt":
+            import ctypes as c
+
+            class Status(c.Structure):
+                _fields_ = [
+                    ("length", c.c_ulong),
+                    ("load", c.c_ulong),
+                    ("total", c.c_ulonglong),
+                    ("free", c.c_ulonglong),
+                    ("others", c.c_ulonglong * 5),
+                ]
+
+            info = Status()
+            info.length = c.sizeof(info)
+            if c.windll.kernel32.GlobalMemoryStatusEx(c.byref(info)):
+                return info.free // 2**20
+        else:
+            text = Path("/proc/meminfo").read_text()
+            return int(re.search(r"MemAvailable:\s+(\d+)", text)[1]) // 1024
+    return None
+
+
 def failure(exc):
     frames = []
     tb = exc.__traceback__
@@ -255,11 +280,11 @@ def launch(root, key, settings, pipe, cancel, expected):
 
     def pulse():
         while not done.wait(3):
-            ch.send(("heartbeat", dict(peak_kib=memory())))
+            ch.send(("heartbeat", dict(peak_kib=memory(), free_mib=free_memory())))
 
     try:
         ch.send(("started", dict(pid=os.getpid(), parent=os.getppid(), **identity())))
-        ch.send(("heartbeat", dict(peak_kib=memory())))
+        ch.send(("heartbeat", dict(peak_kib=memory(), free_mib=free_memory())))
         threading.Thread(target=pulse, daemon=True).start()
         if __package__:
             from .standalone import convert

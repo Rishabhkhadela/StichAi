@@ -7,11 +7,12 @@ import subprocess
 import sys
 import time
 
+import diagnose_local
 import pytest
 
 from services.local import studio_runtime as runtime
 from services.local.standalone import Store
-from tests.test_local123 import artwork, client, submit
+from tests.test_local123 import Design, artwork, client, submit
 
 
 def run(*extra, code=None, started=True):
@@ -202,3 +203,89 @@ def test_a_lost_studio_is_reported_after_the_restart(tmp_path):
         found = stopped(c, key)
     assert found["cause"] == "studio_ended"
     assert found["can_convert_again"]
+
+
+def test_one_report_tells_the_causes_apart_and_holds_nothing_private(tmp_path):
+    """Five real workers: ended, cancelled, closed, too slow and finished."""
+    name, root = "Secret client", tmp_path / "Hidden folder"
+
+    def begin(store):
+        key = store.enqueue(name, artwork("multi"), Design())["id"]
+        until(lambda: started(store, key))
+        return key
+
+    def finished(store, key):
+        states = ("done", "failed", "cancelled")
+        until(lambda: store.get(key)["status"] in states, 120)
+
+    store = Store(root)
+    with client(store):
+        key = begin(store)
+        end(started(store, key))
+        finished(store, key)
+        key = begin(store)
+        store.cancel(key)
+        finished(store, key)
+        begin(store)
+    store = Store(root, timeout=0.5)
+    with client(store):
+        key = store.enqueue(name, artwork("multi"), Design())["id"]
+        finished(store, key)
+    store = Store(root)
+    with client(store):
+        finished(store, begin(store))
+
+    found = diagnose_local.conversions(root)
+    rows = found["last"][::-1]
+    assert [r["cause"] for r in rows] == [
+        "worker_ended",
+        "cancelled",
+        "studio_closed",
+        "time_limit",
+        None,
+    ]
+    assert len({r["message"] for r in rows}) == 5
+    assert [r["cancelled_by_user"] for r in rows] == [False, True, False, False, False]
+    assert [r["time_limit_reached"] for r in rows] == [False, False, False, True, False]
+    assert [r["studio_closed_during_it"] for r in rows] == [
+        False,
+        False,
+        True,
+        False,
+        False,
+    ]
+    assert rows[3]["time_limit_seconds"] == 0.5
+    assert rows[0]["worker_exit_code"] not in (0, None)
+    assert rows[4]["worker_exit_code"] == 0
+    assert [r["results"]["published"] for r in rows] == [False] * 4 + [True]
+    assert rows[4]["results"]["files"] > 5 and rows[4]["results"]["damaged"] == 0
+    assert rows[4]["peak_memory_mib"] and rows[4]["least_free_memory_mib"]
+
+    text = json.dumps(found)
+    for private in (name, "Hidden", tmp_path.name, os.path.expanduser("~"), "Users"):
+        assert private not in text
+    lines = diagnose_local.summary(
+        dict(computer=diagnose_local.measure(), conversions=found, windows_log=None)
+    )
+    assert len(lines) >= 6 and any("time_limit" in v for v in lines)
+    # A damaged or missing result shows, and nothing in the folder was changed.
+    key = store.sql("SELECT id FROM jobs ORDER BY rowid DESC LIMIT 1")[0]["id"]
+    (root / (key + ".out") / "design.stai").write_bytes(b"x")
+    assert diagnose_local.conversions(root)["last"][0]["results"]["damaged"] == 1
+    assert diagnose_local.conversions(tmp_path / "empty") == dict(found=False)
+
+
+def test_unknown_event_fields_stay_on_the_computer():
+    got = diagnose_local.clean(
+        "exit",
+        0,
+        dict(
+            code=1,
+            reason="C:/Users/name/art.png",
+            executable="D:/private/python.exe",
+            token="abc",
+            trace=[["D:\\Private person\\standalone.py", "convert", 3]],
+        ),
+    )
+    assert got["code"] == 1 and got["trace"] == [["standalone.py", "convert", "3"]]
+    assert set(got) == {"time", "event", "code", "trace"}
