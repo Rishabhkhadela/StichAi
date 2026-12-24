@@ -1,0 +1,278 @@
+"""Interactive visual comparison of a complex artwork run, as one local web page.
+
+    complex_report.py RUN_FOLDER [--before SUMMARY.json]
+
+The page needs no server and loads nothing from the network. Pictures stay in the run
+folder. Everything it shows is a simulation, not a photograph of embroidery.
+"""
+
+import argparse
+import html
+import json
+from pathlib import Path
+
+VIEWS = (
+    ("original", "Original picture"),
+    ("prepared", "Prepared artwork"),
+    ("objects", "Detected objects"),
+    ("families", "Stitch families"),
+    ("stitches", "Stitch plan"),
+    ("decoded", "Decoded DST"),
+)
+OVERLAYS = (
+    ("missing", "Missing thread", "#e0008c"),
+    ("wrong", "Wrong color", "#ff7a00"),
+    ("extra", "Thread on bare ground", "#1c5fd1"),
+    ("unsupported", "Unsupported details", "#8a2be2"),
+)
+
+PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Complex artwork: visual comparison</title>
+<style>
+:root{--bg:#f7f5f0;--card:#fff;--ink:#23211c;--soft:#6b665b;--line:#ddd7ca;--on:#1f5f4a;
+--good:#1f7a4d;--part:#a86400;--bad:#b3261e}
+@media (prefers-color-scheme:dark){:root{--bg:#1b1a17;--card:#262420;--ink:#f0ece2;
+--soft:#aaa394;--line:#3d3a33;--on:#7fd1b2;--good:#7ed3a3;--part:#f0b35c;--bad:#ff8f86}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);
+font:15px/1.45 system-ui,"Segoe UI",sans-serif}
+header{padding:18px 22px 10px}h1{font-size:21px;margin:0 0 4px}p{margin:4px 0;color:var(--soft)}
+main{display:grid;grid-template-columns:270px minmax(0,1fr);gap:16px;padding:0 22px 30px}
+nav{max-height:86vh;overflow:auto;border:1px solid var(--line);border-radius:8px;
+background:var(--card);position:sticky;top:10px}
+nav button{display:grid;grid-template-columns:10px 1fr;gap:2px 9px;width:100%;border:0;
+border-bottom:1px solid var(--line);background:none;color:inherit;text-align:left;
+padding:8px 11px;font:inherit;cursor:pointer}
+nav button[aria-current=true]{background:color-mix(in srgb,var(--on) 15%,transparent)}
+nav i{width:10px;height:10px;border-radius:50%;margin-top:6px}
+nav small{grid-column:2;color:var(--soft)}
+.good{background:var(--good)}.part{background:var(--part)}.bad{background:var(--bad)}
+.bar{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:0 0 9px}
+.bar label{display:inline-flex;gap:5px;align-items:center}
+.bar button,select{font:inherit;padding:4px 10px;border:1px solid var(--line);
+border-radius:6px;background:var(--card);color:inherit;cursor:pointer}
+.bar button[aria-pressed=true]{border-color:var(--on);outline:1px solid var(--on)}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.pane{position:relative;height:62vh;overflow:hidden;border:1px solid var(--line);
+border-radius:8px;background:#e9e5da;cursor:grab;touch-action:none}
+.pane img{position:absolute;left:0;top:0;transform-origin:0 0;max-width:none}
+.pane b{position:absolute;left:8px;top:8px;background:#000a;color:#fff;font-weight:500;
+padding:2px 8px;border-radius:5px;font-size:13px}
+.key{width:12px;height:12px;border-radius:3px;display:inline-block}
+section{background:var(--card);border:1px solid var(--line);border-radius:8px;
+padding:12px 16px;margin-top:14px;overflow-x:auto}h2{font-size:16px;margin:0 0 6px}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:4px 14px 4px 0;
+border-bottom:1px solid var(--line);vertical-align:top;font-weight:400}
+th{color:var(--soft)}td{font-variant-numeric:tabular-nums}
+@media (max-width:900px){main{grid-template-columns:1fr}nav{position:static;max-height:230px}
+.pair{grid-template-columns:1fr}.pane{height:52vh}}
+</style></head><body>
+<header><h1>Complex artwork: visual comparison</h1>
+<p>Simulated stitches, compared with the original pictures. No design was sewn on a machine.
+Scroll to zoom and drag to move. Both views move together.</p></header>
+<main><nav id="list" aria-label="Designs"></nav><div>
+<div class="bar" id="sizes" role="group" aria-label="Size"></div>
+<div class="bar"><label>Left <select id="a"></select></label>
+<label>Right <select id="b"></select></label><span id="marks"></span>
+<button id="fit" type="button">Fit</button></div>
+<div class="pair"><div class="pane" id="pa"></div><div class="pane" id="pb"></div></div>
+<div id="facts"></div></div></main>
+<script>
+const ROWS=__ROWS__,VIEWS=__VIEWS__,OVER=__OVER__;
+const $=id=>document.getElementById(id),pct=v=>v==null?"–":(100*v).toFixed(1)+" %";
+const ids=[...new Set(ROWS.map(r=>r.id))];let id=ids[0],run=null,z=1,x=0,y=0;
+const esc=t=>String(t??"–").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const rank=r=>r.technical=="failed"?"bad":r.clean?"good":"part";
+const word={good:"all targets met",part:"needs review",bad:"not converted"};
+function list(){$("list").innerHTML="";for(const k of ids){const rs=ROWS.filter(r=>r.id==k);
+const m=rs.find(r=>r.width_mm==100&&r.mode=="fidelity")||rs[0],b=document.createElement("button");
+b.type="button";b.setAttribute("aria-current",k==id);
+b.innerHTML=`<i class="${rank(m)}"></i><span>${esc(m.title)}</span><small>${esc(m.category)} · ${m.width_mm} mm: ${word[rank(m)]}</small>`;
+b.onclick=()=>{id=k;pick(null)};$("list").append(b)}}
+function pick(r){const rs=ROWS.filter(r=>r.id==id);run=r||rs.find(r=>r.width_mm==100&&r.mode=="fidelity")||rs[0];
+$("sizes").innerHTML="";for(const q of rs){const b=document.createElement("button");b.type="button";
+b.textContent=q.width_mm+" mm"+(q.mode=="fidelity"?"":" "+q.mode);b.setAttribute("aria-pressed",q==run);
+b.onclick=()=>pick(q);$("sizes").append(b)}list();panes();facts()}
+function panes(){for(const [s,p] of [["a","pa"],["b","pb"]]){const v=$(s).value,has=run.views.includes(v);
+$(p).innerHTML=`<b>${esc(VIEWS.find(w=>w[0]==v)[1])}${has?"":": not available"}</b>`;
+if(has)add(p,v);if(s=="b")for(const o of OVER)if($("o_"+o[0]).checked&&run.views.includes("overlay_"+o[0]))add(p,"overlay_"+o[0])}fit()}
+function add(p,v){const i=new Image();i.alt="";i.draggable=false;i.src=run.folder+"/"+run.files_of[v];i.onload=fit;$(p).prepend(i);
+if(v.startsWith("overlay"))$(p).querySelector("b").before(i)}
+function fit(){const i=$("pa").querySelector("img")||$("pb").querySelector("img");if(!i||!i.naturalWidth)return;
+const p=$("pa").getBoundingClientRect();z=Math.min(p.width/i.naturalWidth,p.height/i.naturalHeight);
+x=(p.width-z*i.naturalWidth)/2;y=(p.height-z*i.naturalHeight)/2;move()}
+function move(){for(const i of document.querySelectorAll(".pane img"))i.style.transform=`translate(${x}px,${y}px) scale(${z})`}
+for(const k of ["pa","pb"]){const p=$(k);let last=null;
+p.addEventListener("wheel",e=>{e.preventDefault();const r=p.getBoundingClientRect(),u=e.clientX-r.left,v=e.clientY-r.top,
+f=Math.exp(-e.deltaY*0.0015),n=Math.min(24,Math.max(0.05,z*f));x=u-(u-x)*n/z;y=v-(v-y)*n/z;z=n;move()},{passive:false});
+p.addEventListener("pointerdown",e=>{last=[e.clientX,e.clientY];p.setPointerCapture(e.pointerId)});
+p.addEventListener("pointermove",e=>{if(!last)return;x+=e.clientX-last[0];y+=e.clientY-last[1];last=[e.clientX,e.clientY];move()});
+p.addEventListener("pointerup",()=>last=null)}
+function table(rows){return "<table>"+rows.map(r=>`<tr>${r.map((c,i)=>`<${i?"td":"th"}>${esc(c)}</${i?"td":"th"}>`).join("")}</tr>`).join("")+"</table>"}
+function facts(){$("facts").innerHTML=run.facts.map(f=>`<section><h2>${esc(f[0])}</h2>${table(f[1])}</section>`).join("")}
+for(const s of ["a","b"]){for(const v of VIEWS)$(s).add(new Option(v[1],v[0]));$(s).onchange=panes}
+$("b").value="decoded";$("marks").innerHTML=OVER.map(o=>`<label><input type="checkbox" id="o_${o[0]}"><span class="key" style="background:${o[2]}"></span>${o[1]}</label>`).join(" ");
+for(const o of OVER)$("o_"+o[0]).onchange=panes;$("fit").onclick=fit;addEventListener("resize",fit);
+pick(null);if(!run.views.includes("decoded")){$("b").value="stitches";panes()}
+</script></body></html>
+"""
+
+
+def share(v):
+    return "not measured" if v is None else f"{v:.1%}"
+
+
+def facts(row, before):
+    """Every measurement of one run as titled tables."""
+    if row["technical"] == "failed":
+        out = [
+            (
+                "Result",
+                [
+                    ["Conversion", "not completed"],
+                    ["Stage", row.get("stage")],
+                    ["Reason", row["causes"][0][1]],
+                    ["Time", f"{row['seconds']} s"],
+                ],
+            )
+        ]
+    else:
+        f, t, o = row["fidelity"], row["travel"], row["objects"]
+        wide = row["decorative_openings"]
+        out = [
+            (
+                "Result",
+                [
+                    ["Conversion", row["technical"]],
+                    [
+                        "Native design",
+                        f"{row['native']}, {o['complete']} of {o['sewable']} objects",
+                    ],
+                    ["Strict DST", row["strict_dst"]],
+                    ["Basis of the files", row.get("basis", "no file was made")],
+                    ["Physical test", "none"],
+                ],
+            ),
+            (
+                "Open causes, the largest first",
+                [[k, v] for k, v in row["causes"]] or [["none", ""]],
+            ),
+            (
+                "Accuracy against the picture",
+                [
+                    ["Area without thread", share(f["missing_share"])],
+                    ["Thread on bare ground", share(f["extra_share"])],
+                    ["Wrong color, adjusted", share(f["wrong_color_share"])],
+                    [
+                        "Wrong color, unadjusted",
+                        share(f["wrong_color_share_with_edges"]),
+                    ],
+                    [
+                        "Other color in even areas, stricter look without a limit",
+                        share(row.get("color_shift", {}).get("share")),
+                    ],
+                    [
+                        "Openings kept, fixed measure",
+                        f"{f['openings']['kept']} of {f['openings']['found']}",
+                    ],
+                    ["Decorative openings kept", f"{wide['kept']} of {wide['found']}"],
+                    ["Marks not recognized", f["lost_marks"]],
+                    ["Marks too small to sew", o["too_small"]],
+                    ["Boundary deviation", f["boundary"]],
+                    ["Centerline deviation", f["centerline"]],
+                    ["Stitch direction", f["direction"]],
+                ],
+            ),
+            (
+                "Machine plan",
+                [
+                    ["Size and hoop", f"{row['size_mm']} mm in {row['hoop_mm']} mm"],
+                    ["Threads", row["threads"]],
+                    ["Stitches", t["stitches"]],
+                    ["Jumps", t["jumps"]],
+                    ["Cuts", t["cuts"]],
+                    ["Travel with the needle up", f"{t['jump_travel_mm']} mm"],
+                    ["Longest move", f"{t['longest_move_mm']} mm"],
+                    ["Color changes", t["color_changes"]],
+                    ["Shortest and longest stitch", f["stitch_mm"]],
+                    ["Overlap", f["overlap"]],
+                    ["Most landings in 0.5 × 0.5 mm", row["peak_landings"]],
+                    ["Time", f"{row['seconds']} s, processor {row['cpu_seconds']} s"],
+                    ["Peak memory", f"{row['peak_memory_mb']} MB"],
+                ],
+            ),
+        ]
+        files = row.get("files") or {}
+        if files:
+            out.append(
+                ("Machine compatibility", [machine(k, v) for k, v in files.items()])
+            )
+    if before:
+        out.append(("Before this work, same picture and size", [["Result", before]]))
+    return out
+
+
+def machine(key, f):
+    name = "strict DST" if key == "strict" else f"{key}, experimental"
+    if "blocked" in f:
+        return [name, "blocked: " + f["blocked"]]
+    return [
+        name,
+        f"exported, {f['records']} records, stitches {f['shortest_stitch_mm']} to "
+        f"{f['longest_stitch_mm']} mm, second reader {f['interop']}, "
+        f"{f['invalid_movements'] + f['decoded_outside']} violations",
+    ]
+
+
+def text(v):
+    if isinstance(v, dict):
+        return ", ".join(f"{k.replace('_', ' ')} {text(w)}" for k, w in v.items())
+    return v
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    p.add_argument("run", type=Path)
+    p.add_argument("--before", type=Path)
+    p.add_argument("--manifest", default="datasets/complex_artwork/development.json")
+    a = p.parse_args()
+    cases = json.loads(Path(a.manifest).read_text(encoding="utf-8"))["cases"]
+    known = {c["id"]: c for c in cases}
+    place = {c["id"]: n for n, c in enumerate(cases)}
+    before = json.loads(a.before.read_text(encoding="utf-8")) if a.before else {}
+    rows = []
+    for path in a.run.glob("*/row.json"):
+        row = json.loads(path.read_text(encoding="utf-8"))
+        files = {
+            f.stem: f.name
+            for f in path.parent.iterdir()
+            if f.suffix in (".webp", ".png", ".jpg")
+        }
+        tables = facts(row, before.get(f"{row['id']}-{row['width_mm']:g}"))
+        rows.append(
+            dict(
+                id=row["id"],
+                title=known[row["id"]]["title"],
+                category=known[row["id"]]["category"],
+                width_mm=row["width_mm"],
+                mode=row.get("mode", "fidelity"),
+                technical=row["technical"],
+                clean=row["native"] == "complete" and "files" in row,
+                folder=path.parent.name,
+                views=sorted(files),
+                files_of=files,
+                facts=[[t, [[text(c) for c in r] for r in body]] for t, body in tables],
+            )
+        )
+    rows.sort(key=lambda r: (place[r["id"]], r["mode"] != "fidelity", r["width_mm"]))
+    page = PAGE
+    for key, value in (("ROWS", rows), ("VIEWS", VIEWS), ("OVER", OVERLAYS)):
+        data = json.dumps(value, ensure_ascii=False).replace("</", "<\\/")
+        page = page.replace(f"__{key}__", data)
+    (a.run / "index.html").write_text(page, encoding="utf-8", newline="\n")
+    print(html.unescape(f"{len(rows)} runs in {a.run / 'index.html'}"))
+
+
+if __name__ == "__main__":
+    main()

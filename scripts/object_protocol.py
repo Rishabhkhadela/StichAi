@@ -23,6 +23,7 @@ CODE = (
     "services/local",
     "scripts/object_benchmark.py",
     "scripts/object_evaluate.py",
+    "scripts/complex_challenge.py",
 )
 
 

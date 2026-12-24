@@ -1,0 +1,667 @@
+{
+ "schema": "complex-artwork-1",
+ "set": "development",
+ "selected": "before any conversion, from the half of a hashed pool that may be viewed",
+ "date": "2026-12-24",
+ "cases": [
+  {
+   "id": "boteh",
+   "file": "datasets/complex_artwork/boteh.jpg",
+   "sha256": "27b82bc16b8d663c880a0b3ab39073265f0032eae3f8276d3be4361778b953a9",
+   "size_px": [
+    1522,
+    1800
+   ],
+   "crop": [
+    380,
+    380,
+    1165,
+    1600
+   ],
+   "category": "paisley or ornamental motif",
+   "class": "complex",
+   "features": [
+    "photographed cut paper",
+    "tinted ground lighter artwork",
+    "many small petals"
+   ],
+   "source": "Smithsonian Open Access, Cooper Hewitt",
+   "page": "https://collection.cooperhewitt.org/view/objects/asitem/id/16910",
+   "license": "CC0",
+   "title": "Design for Woven Paisley",
+   "artist": "not recorded",
+   "sizes_mm": [
+    50,
+    100,
+    150,
+    200
+   ]
+  },
+  {
+   "id": "columbine",
+   "file": "datasets/complex_artwork/columbine.jpg",
+   "sha256": "ef303e155aeb8b36970f8d97c92bdd5d4215d009c8f5eada83f2c03f838ab513",
+   "size_px": [
+    1131,
+    1800
+   ],
+   "crop": [
+    90,
+    190,
+    1105,
+    1420
+   ],
+   "category": "floral or botanical artwork",
+   "class": "complex",
+   "features": [
+    "hand painted",
+    "black outlines over color",
+    "tinted ground"
+   ],
+   "source": "Smithsonian Open Access, Cooper Hewitt",
+   "page": "https://collection.cooperhewitt.org/view/objects/asitem/id/17669",
+   "license": "CC0",
+   "title": "Woodblock Trial Proof for a Printed Textile",
+   "artist": "not recorded",
+   "sizes_mm": [
+    50,
+    100,
+    150,
+    200
+   ]
+  },
+  {
+   "id": "tulip",
+   "file": "datasets/complex_artwork/tulip.jpg",
+   "sha256": "ccd8a807eb65ceedb1f4b229da3de8d2803922421bdbd986adb9bcee2d53e4cf",
+   "size_px": [
+    1226,
+    1800
+   ],
+   "crop": [
+    40,
+    60,
+    1180,
+    1740
+   ],
+   "category": "overlapping objects with narrow features",
+   "class": "very complex",
+   "features": [
+    "dotted outlines",
+    "tiny multicolor figures",
+    "white areas on tinted ground"
+   ],
+   "source": "Smithsonian Open Access, Cooper Hewitt",
+   "page": "https://collection.cooperhewitt.org/view/objects/asitem/id/40244",
+   "license": "CC0",
+   "title": "Design for a Printed Fabric",
+   "artist": "not recorded",
+   "sizes_mm": [
+    50,
+    100,
+    150,
+    200
+   ]
+  },
+  {
+   "id": "bluebell",
+   "file": "datasets/complex_artwork/bluebell.jpg",
+   "sha256": "a3dd482dbc99e1ac5dbbb30b3cd1bf5c07404e35cde01214736b6dfbff303e7f",
+   "size_px": [
+    1280,
+    1262
+   ],
+   "crop": [
+    115,
+    100,
+    640,
+    620
+   ],
+   "category": "floral or botanical artwork",
+   "class": "complex",
+   "features": [
+    "dark ground",
+    "white and pale threads",
+    "shaded color"
+   ],
+   "source": "Smithsonian Open Access, Cooper Hewitt",
+   "page": "https://collection.cooperhewitt.org/view/objects/asitem/id/119982",
+   "license": "CC0",
+   "title": "Floral design for printed textile",
+   "artist": "Louis-Albert DuBois, Swiss, 1752–1818",
+   "sizes_mm": [
+    50,
+    100,
+    150,
+    200
+   ]
+  },
+  {
+   "id": "crown",
+   "file": "datasets/complex_artwork/crown.jpg",
+   "sha256": "29736c48ad2a3fd5e2675c76307a3e2fe4b9b75d6a5986eeaad65792c95f2ed4",
+   "size_px": [
+    1261,
+    1800
+   ],
+   "crop": [
+    190,
+    330,
+    980,
+    1410
+   ],
+   "category": "ornamental monogram",
+   "class": "very complex",
+   "features": [
+    "engraving with watercolor",
+    "twisted ribbon",
+    "many small flowers"
+   ],
+   "source": "Smithsonian Open Access, Cooper Hewitt",
+   "page": "https://collection.cooperhewitt.org/view/objects/asitem/id/34041",
+   "license": "CC0",
+   "title": "Decorative Monogram Design",
+   "artist": "Pierre Ranson, French, 1736–1786; Etienne Claude Voysard, French, 1746 - 1812; Jacques-François Chéreau, French, 1742–1794",
+   "sizes_mm": [
+    50,
+    100,
+    150,
+    200
+   ]
+  },
+  {
+   "id": "cipher",
+   "file": "datasets/complex_artwork/cipher.jpg",
+   "sha256": "a8fe001b7bebbacc71d6aa648ef8425834fd5f6d55d5dd8185e5a2101ad8f7c3",
+   "size_px": [
+    1799,
+    1236
+   ],
+   "crop": [
+    1100,
+    254,
+    1400,
+    560
+   ],
+   "category": "curved decorative lettering",
+   "class": "complex",
+   "features": [
+    "low resolution",
+    "fine engraved lines",
+    "gray blended edges"
+   ],
+   "source": "Smithsonian Open Access, Cooper Hewitt",
+   "page": "https://collection.cooperhewitt.org/view/objects/asitem/id/33815",
+   "license": "CC0",
+   "title": "Decorative Monogram Designs",
+   "artist": "Pierre Ranson, French, 1736–1786; Jacques Juillet, French, 1739- after 1784; Émilie-Louise Avaulez, French, active 1777 – 1779",
+   "sizes_mm": [
+    50,
+    100,
+    150,
+    200
+   ]
+  },
+  {
+   "id": "peacock",
+   "file": "datasets/complex_artwork/peacock.jpg",
+   "sha256": "4bc084012ef9556503a616db55b211019003e4e71fd1d3aa486bb431e5d45c58",
+   "size_px": [
+    1537,
+    1800
+   ],
+   "crop": [
+    790,
+    120,
+    1440,
+    1110
+   ],
+   "category": "photograph of existing embroidery",
+   "class": "very complex",
+   "features": [
+    "traditional Indian embroidery",
+    "colored cloth",
+    "second background",
+    "light and shade on thread"
+   ],
+   "source": "Smithsonian Open Access, Cooper Hewitt",
+   "page": "https://collection.cooperhewitt.org/view/objects/asitem/id/81353",
+   "license": "CC0",
+   "title": "Fragment",
+   "artist": "not recorded",
+   "sizes_mm": [
+    50,
+    100,
+    150,
+    200
+   ]
+  },
+  {
+   "id": "elephant",
+   "file": "datasets/complex_artwork/elephant.jpg",
+   "sha256": "d17ea64b45138bca92c0b50857ad853b1fe607bf87c9b80df47a5f91c5fe7491",
+   "size_px": [
+    1625,
+    1800
+   ],
+   "crop": [
+    690,
+    860,
+    1530,
+    1610
+   ],
+   "category": "traditional Indian embroidery",
+   "class": "very complex",
+   "features": [
+    "photograph of embroidery",
+    "colored cloth",
+    "pale lines on dark fill"
+   ],
+   "source": "Smithsonian Open Access, Cooper Hewitt",
+   "page": "https://collection.cooperhewitt.org/view/objects/asitem/id/81352",
+   "license": "CC0",
+   "title": "Fragment",
+   "artist": "not recorded",
+   "sizes_mm": [
+    50,
+    100,
+    150,
+    200
+   ]
+  },
+  {
+   "id": "towel",
+   "file": "datasets/complex_artwork/towel.jpg",
+   "sha256": "78732e5d1dcaa5421f428282e8547fb6119e6e6f16b39f20dfb98de29ea2663c",
+   "size_px": [
+    586,
+    893
+   ],
+   "crop": [
+    65,
+    335,
+    510,
+    835
+   ],
+   "category": "photograph of existing embroidery",
+   "class": "very complex",
+   "features": [
+    "woven cloth texture",
+    "fine stems",
+    "low resolution"
+   ],
+   "source": "Cleveland Museum of Art",
+   "page": "https://clevelandart.org/art/1956.679",
+   "license": "CC0",
+   "title": "Embroidered Sash (Uckur)",
+   "artist": "Turkey",
+   "sizes_mm": [
+    50,
+    100,
+    150,
+    200
+   ]
+  },
+  {
+   "id": "pencil",
+   "file": "datasets/complex_artwork/pencil.jpg",
+   "sha256": "54bad100e444f18c79ab0e6b65e0a4d1dbabbf68372b0ad4dd7dcfb3dd6aea2c",
+   "size_px": [
+    1345,
+    1800
+   ],
+   "crop": [
+    370,
+    360,
+    1160,
+    1160
+   ],
+   "category": "hand-drawn sketch",
+   "class": "complex",
+   "features": [
+    "faint pencil lines",
+    "tinted paper"
+   ],
+   "source": "Smithsonian Open Access, Cooper Hewitt",
+   "page": "https://collection.cooperhewitt.org/view/objects/asitem/id/72141",
+   "license": "CC0",
+   "title": "Oxalis, Zinnia, and Potato Blossom, East Hampton",
+   "artist": "Samuel Colman, American, 1832–1920",
+   "sizes_mm": [
+    50,
+    100,
+    150,
+    200
+   ]
+  },
+  {
+   "id": "cranes",
+   "file": "datasets/complex_artwork/cranes.jpg",
+   "sha256": "c8bc1a76fd4932c276cf151b775281066bc06a2c1d9ddf412ebae09f9d2d0ae2",
+   "size_px": [
+    1800,
+    1290
+   ],
+   "crop": [
+    190,
+    305,
+    1600,
+    1075
+   ],
+   "category": "bird, animal or detailed illustration",
+   "class": "very complex",
+   "features": [
+    "stencil",
+    "narrow lattice",
+    "fine silk net behind"
+   ],
+   "source": "Smithsonian Open Access, Cooper Hewitt",
+   "page": "https://collection.cooperhewitt.org/view/objects/asitem/id/155929",
+   "license": "CC0",
+   "title": "Animals, plants, and other abstract motifs",
+   "artist": "not recorded",
+   "sizes_mm": [
+    50,
+    100,
+    150,
+    200
+   ]
+  },
+  {
+   "id": "knotwork",
+   "file": "datasets/complex_artwork/knotwork.jpg",
+   "sha256": "d162e084d14160c5ce620d69239150f12362790362c1b463ccdd05f6ef3cad12",
+   "size_px": [
+    1426,
+    1800
+   ],
+   "crop": [
+    80,
+    380,
+    720,
+    1330
+   ],
+   "category": "multicolor geometric artwork",
+   "class": "very complex",
+   "features": [
+    "dark ground",
+    "interlaced bands",
+    "fine woven detail"
+   ],
+   "source": "Smithsonian Open Access, Cooper Hewitt",
+   "page": "https://collection.cooperhewitt.org/view/objects/asitem/id/155192",
+   "license": "CC0",
+   "title": "Drawing",
+   "artist": "not recorded",
+   "sizes_mm": [
+    50,
+    100,
+    150,
+    200
+   ]
+  },
+  {
+   "id": "silver",
+   "file": "datasets/complex_artwork/silver.jpg",
+   "sha256": "797c104ae6c3052eeed08a0769ab9e2f0de4fbb4eb04fb0b68cca9de210dfc20",
+   "size_px": [
+    1366,
+    1800
+   ],
+   "crop": [
+    440,
+    270,
+    1110,
+    1290
+   ],
+   "category": "floral or botanical artwork",
+   "class": "very complex",
+   "features": [
+    "pale artwork on brown paper",
+    "hairline leaves"
+   ],
+   "source": "Smithsonian Open Access, Cooper Hewitt",
+   "page": "https://collection.cooperhewitt.org/view/objects/asitem/id/19867",
+   "license": "CC0",
+   "title": "Design for a Woven Horizontal Border of the \"Fabrique de St. Ruf,\" Unfinished",
+   "artist": "Fabrique de Saint Ruf, Lyon, France",
+   "sizes_mm": [
+    50,
+    100,
+    150,
+    200
+   ]
+  },
+  {
+   "id": "coral",
+   "file": "datasets/complex_artwork/coral.jpg",
+   "sha256": "829ae047421145d3c3cabb8a1dfec1918bb32ac78078657fe25a699d1f1239f2",
+   "size_px": [
+    1375,
+    1800
+   ],
+   "crop": [
+    640,
+    640,
+    1130,
+    1160
+   ],
+   "category": "overlapping objects with narrow features",
+   "class": "very complex",
+   "features": [
+    "block print",
+    "dotted ground",
+    "many layers"
+   ],
+   "source": "Smithsonian Open Access, Cooper Hewitt",
+   "page": "https://collection.cooperhewitt.org/view/objects/asitem/id/191555",
+   "license": "CC0",
+   "title": "Design for Printed Textile",
+   "artist": "not recorded",
+   "sizes_mm": [
+    50,
+    100,
+    150,
+    200
+   ]
+  },
+  {
+   "id": "spray",
+   "file": "datasets/complex_artwork/spray.jpg",
+   "sha256": "5991e058651b6acbde25bf15cf505f7f445953abfb3322be0f622eb1ffd91434",
+   "size_px": [
+    568,
+    1011
+   ],
+   "crop": [
+    110,
+    165,
+    480,
+    890
+   ],
+   "category": "low-resolution or antialiased artwork",
+   "class": "complex",
+   "features": [
+    "low resolution",
+    "watercolor shades",
+    "textured paper"
+   ],
+   "source": "Smithsonian Open Access, Cooper Hewitt",
+   "page": "https://collection.cooperhewitt.org/view/objects/asitem/id/19952",
+   "license": "CC0",
+   "title": "Design for an Embroidery Motif",
+   "artist": "not recorded",
+   "sizes_mm": [
+    50,
+    100,
+    150,
+    200
+   ]
+  },
+  {
+   "id": "patchwork",
+   "file": "datasets/complex_artwork/patchwork.jpg",
+   "sha256": "6f679ccfda515142ce1f77b3e365701c67fcff3167f9b6e2689206698ba75f4e",
+   "size_px": [
+    892,
+    900
+   ],
+   "crop": [
+    190,
+    180,
+    710,
+    720
+   ],
+   "category": "traditional Indian embroidery",
+   "class": "very complex",
+   "features": [
+    "mirror work",
+    "fully covered ground",
+    "photograph"
+   ],
+   "source": "Cleveland Museum of Art",
+   "page": "https://clevelandart.org/art/1916.1460",
+   "license": "CC0",
+   "title": "Chakla: Cloth used to Wrap Articles of Bride's Dowry, or as a Hanging",
+   "artist": "India, Kathiawar, 19th century",
+   "sizes_mm": [
+    50,
+    100,
+    150,
+    200
+   ]
+  },
+  {
+   "id": "mandala",
+   "file": "datasets/complex_artwork/mandala.jpg",
+   "sha256": "e320b5ccf8266346f41b82a9a98cf766e02685e04863905f10e7b2e5fe8b409a",
+   "size_px": [
+    900,
+    900
+   ],
+   "crop": [
+    0,
+    0,
+    900,
+    900
+   ],
+   "category": "mandala or lattice",
+   "class": "very complex",
+   "features": [
+    "fine linework",
+    "concentric circles",
+    "small figures"
+   ],
+   "source": "Wikimedia Commons",
+   "page": "https://commons.wikimedia.org/wiki/File:Nepalese_Mhapuja_Mandala.jpg",
+   "license": "Public domain",
+   "title": "Nepalese Mhapuja Mandala",
+   "artist": "Karrattul, released into the public domain",
+   "sizes_mm": [
+    50,
+    100,
+    150,
+    200
+   ]
+  },
+  {
+   "id": "initial-f",
+   "file": "datasets/complex_artwork/initial-f.png",
+   "sha256": "9a621dff0a152c620889bc593b0ca324cbc8d69da7a99730ad21f8ae3ca213e2",
+   "size_px": [
+    1280,
+    1272
+   ],
+   "crop": [
+    0,
+    0,
+    1280,
+    1272
+   ],
+   "category": "ornamental monogram",
+   "class": "complex",
+   "features": [
+    "clean flat colors",
+    "interlaced bands",
+    "black outlines"
+   ],
+   "source": "Wikimedia Commons",
+   "page": "https://commons.wikimedia.org/wiki/File:Celtic_fairy_tale_initial_F.svg",
+   "license": "Public domain",
+   "title": "Celtic fairy tale initial F",
+   "artist": "John D. Batten, Celtic Fairy Tales, 1892. SVG tracing on Wikimedia Commons",
+   "sizes_mm": [
+    50,
+    100,
+    150,
+    200
+   ]
+  },
+  {
+   "id": "initial-y",
+   "file": "datasets/complex_artwork/initial-y.png",
+   "sha256": "cc45cab929468af59e043671bdefbdd3de7365a238ff6d5e3dab1c04eff7947a",
+   "size_px": [
+    1280,
+    1256
+   ],
+   "crop": [
+    0,
+    0,
+    1280,
+    1256
+   ],
+   "category": "curved decorative lettering",
+   "class": "very complex",
+   "features": [
+    "clean flat colors",
+    "hatching",
+    "white figure on color"
+   ],
+   "source": "Wikimedia Commons",
+   "page": "https://commons.wikimedia.org/wiki/File:Y_Zeese_1890.svg",
+   "license": "Public domain",
+   "title": "Y Zeese 1890",
+   "artist": "A. Zeese & Co., 1890. SVG tracing on Wikimedia Commons",
+   "sizes_mm": [
+    50,
+    100,
+    150,
+    200
+   ]
+  },
+  {
+   "id": "celtic",
+   "file": "datasets/complex_artwork/celtic.png",
+   "sha256": "70e0238bb90c18b8cfe79d9c8062f2434613ea9a545ea86268388b3003f59644",
+   "size_px": [
+    1280,
+    1280
+   ],
+   "crop": [
+    0,
+    0,
+    1280,
+    1280
+   ],
+   "category": "mandala or lattice",
+   "class": "complex",
+   "features": [
+    "clean flat colors",
+    "39 crossings",
+    "black outlines"
+   ],
+   "source": "Wikimedia Commons",
+   "page": "https://commons.wikimedia.org/wiki/File:Celtic-knot-insquare-39crossings.svg",
+   "license": "Public domain",
+   "title": "Celtic-knot-insquare-39crossings",
+   "artist": "AnonMoos, released into the public domain",
+   "sizes_mm": [
+    50,
+    100,
+    150,
+    200
+   ]
+  }
+ ]
+}
