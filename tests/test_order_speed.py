@@ -1,8 +1,14 @@
 """Measuring many changes together must choose the same order as one by one."""
 
+import io
+
 import numpy as np
 import pytest
+from PIL import Image, ImageDraw
 from stitchai_engine import object_order as order
+from stitchai_engine import sequencing
+from stitchai_engine.interpret import InterpretConfig, interpret
+from stitchai_engine.object_digitizer import digitize
 
 
 def stops(n, entries, threads, tied, seed):
@@ -89,3 +95,28 @@ def test_spread_entries_are_distinct_and_in_range():
         got = order._spread(count).tolist()
         assert len(set(got)) == len(got) == min(count, order.FEW)
         assert min(got) == 0 and max(got) < count
+
+
+def test_two_colors_with_very_many_objects_are_still_sewn():
+    """The color order needs no pair of objects each, when the order of all is known."""
+    im = Image.new("RGB", (620, 320), "white")
+    pen = ImageDraw.Draw(im)
+    for n in range(100):
+        x, y = 15 + 30 * (n % 20), 15 + 62 * (n // 20)
+        tone = (30, 45, 105) if n % 2 else (190, 40, 50)
+        pen.rectangle([x, y, x + 19, y + 30], fill=tone)
+    file = io.BytesIO()
+    im.save(file, "PNG")
+    document, _ = digitize(interpret(file.getvalue(), InterpretConfig(width_mm=100)))
+    plans, rules = document["plans"], document["constraints"]
+    options = {k: v for k, v in document["settings"].items()}
+    tight = sequencing.SequencingConfig(**{**options, "max_edges": 1000})
+    # 50 by 50 pairs are more than 1000, but the chain of 100 objects is not.
+    nodes, edges, *_ = sequencing.read_inputs(plans, tight, rules)
+    assert len(nodes) >= 100 and len(edges) <= 1000
+    stream = sequencing.sequence(plans, tight, rules)["commands"]
+    assert [c["color"] for c in stream] == [c["color"] for c in document["commands"]]
+    # An order that contradicts the colors is never taken as proof of them.
+    mixed = dict(rules, region_order=rules["region_order"][::-1])
+    with pytest.raises(sequencing.PlanError, match="dependency limit"):
+        sequencing.read_inputs(plans, tight, mixed)

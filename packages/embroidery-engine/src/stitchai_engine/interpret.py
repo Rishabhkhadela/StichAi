@@ -1918,8 +1918,11 @@ class _Builder:
             return self.cfg.satin_width
         return max(self.cfg.satin_width, self.cfg.fold_satin_width)
 
-    def push_blob(self, ink, poly, evidence, parent, label):
-        """A small mark becomes one short satin bar along its longer axis."""
+    def push_blob(self, ink, poly, evidence, parent, label, line=True):
+        """A small mark becomes one short satin bar along its longer axis.
+
+        Without `line` a narrow mark is filled too, and not sewn as a line.
+        """
         ring = list(poly.minimum_rotated_rectangle.exterior.coords)
         sides = [
             (ring[0], ring[1], ring[2], ring[3]),
@@ -1938,7 +1941,7 @@ class _Builder:
             for f in np.linspace(inset / long, 1 - inset / long, 5).tolist()
         )
         bar = (Stroke(0, 1, points, (round(short, 4),) * 5),)
-        if short <= self.cfg.line_width:
+        if line and short <= self.cfg.line_width:
             girth = dict(p50=short)
             self.push_lines(
                 ink, poly, bar, girth, evidence, parent, label or "small mark"
@@ -2447,12 +2450,16 @@ class _Builder:
     def curl(self, o, ink):
         """A line that is curled up more tightly than one stitch is a dot."""
         self.plan(o)
-        if self.plans[o.id][1]["layers"]:
+        plan = self.plans[o.id][1]
+        gaps = any(i["code"] == "line_detail_missing" for i in plan["issues"])
+        if plan["layers"] and not gaps:
             return [o]
-        others, self.objects = self.objects, []
         dot = unary_union(
             [LineString(v.points).buffer(max(v.widths) / 2) for v in o.strokes]
         )
+        if plan["layers"]:
+            return self.solid_dot(o, ink, dot) or [o]
+        others, self.objects = self.objects, []
         if dot.geom_type != "Polygon" or not self.short_mark(ink, dot):
             shape_ = dot if dot.geom_type == "Polygon" else dot.convex_hull
             need = self.cfg.width_mm * linework.mark_scale(shape_)
@@ -2460,6 +2467,26 @@ class _Builder:
         made, self.objects = self.objects, others
         for p in made:
             self.plan(p)
+        return made
+
+    def solid_dot(self, o, ink, dot, largest=4.0):
+        """The filled dot for a small knot of lines, or None if it covers less.
+
+        Lines this close together leave no cloth between them. A stitch along them
+        would skip some, but a few stitches across cover them all.
+        """
+        from .object_digitizer import TARGET
+
+        if dot.geom_type != "Polygon" or dot.area > largest:
+            return None
+        rings = [r for r in dot.interiors if Polygon(r).area > 0.15]
+        dot = Polygon(dot.exterior, rings)
+        others, self.objects = self.objects, []
+        self.push_blob(ink, dot, o.evidence, o.parent, "small mark", line=False)
+        made, self.objects = self.objects, others
+        for p in made:
+            if p.kind not in FILLED or self.plan(p) < TARGET:
+                return None
         return made
 
     def stack(self, upper, lower, note):

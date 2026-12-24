@@ -121,8 +121,9 @@ def targets(rows):
 
 def designs(rows):
     body = []
+    several = len({r["width_mm"] for r in rows}) > 1
     for r in rows:
-        name = r["id"]
+        name = f"{r['id']}, {r['width_mm']:g} mm" if several else r["id"]
         if not done(r):
             body.append([name, "no", *["–"] * 7, r["causes"][0][1]])
             continue

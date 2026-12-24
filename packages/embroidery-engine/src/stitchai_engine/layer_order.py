@@ -222,7 +222,61 @@ def _leftovers(objects, relations, rank):
             out.append(
                 Relation("above", upper.id, lower.id, "visible", "traced edges touch")
             )
+    return _untangled(relations, out, {o.id: o.color for o in solid})
+
+
+def _untangled(relations, touching, color):
+    """Turn touching edges of one thread around where they contradict real findings.
+
+    The order of two pieces of one thread does not change the picture. A loop between
+    different threads, or among the findings themselves, stays and is reported.
+    """
+    above = {}
+    for r in relations:
+        if r.kind == "above":
+            above.setdefault(r.a, set()).add(r.b)
+
+    def reaches(start, goal):
+        seen, todo = {start}, [start]
+        while todo:
+            for k in above.get(todo.pop(), ()):
+                if k == goal:
+                    return True
+                if k not in seen:
+                    seen.add(k)
+                    todo.append(k)
+        return False
+
+    for r in touching:
+        above.setdefault(r.a, set()).add(r.b)
+    if not _looped(above):
+        return touching
+    for r in touching:
+        if color[r.a] == color[r.b]:
+            above[r.a].discard(r.b)
+    out = []
+    for r in touching:
+        if color[r.a] == color[r.b]:
+            if reaches(r.b, r.a):
+                r = replace(r, a=r.b, b=r.a)
+            above.setdefault(r.a, set()).add(r.b)
+        out.append(r)
     return out
+
+
+def _looped(above):
+    """True when some object is above itself in the end."""
+    waiting = {}
+    for lower in above.values():
+        for k in lower:
+            waiting[k] = waiting.get(k, 0) + 1
+    ready = [k for k in above if k not in waiting]
+    while ready:
+        for k in above.get(ready.pop(), ()):
+            waiting[k] -= 1
+            if not waiting[k]:
+                ready.append(k)
+    return any(waiting.values())
 
 
 def junctions(a, b, *, touch=0.3, arm=1.1, skip=0.3):

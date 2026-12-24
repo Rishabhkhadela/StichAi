@@ -43,6 +43,7 @@ from stitchai_engine import (
     object_digitizer,
     object_order,
     size_limits,
+    stai,
 )
 from stitchai_engine.dst_reader import decode
 from stitchai_engine.interpret import (
@@ -286,6 +287,17 @@ def losses(v, graph, doc):
     return {n: round(float(a), 2) for n, a in zip(names, share, strict=True)}
 
 
+def extra_at_edges(v):
+    """Share of the thread on bare ground that lies within 1.5 pixels of the drawing."""
+    extra = v.masks["extra"]
+    if not extra.any():
+        return 0.0
+    near = imaging.distance(~v.ink, limit=8 * v.k) <= 1.5 * v.k + math.ceil(
+        0.25 / v.unit
+    )
+    return round(float(near[extra].mean()), 3)
+
+
 def causes(row):
     """Every open problem of one run as (kind, detail), the largest first."""
     out = []
@@ -295,7 +307,13 @@ def causes(row):
             if area > 0.15 * sum(row["missing_mm2"].values()):
                 out.append((KIND[name], f"{area:.0f} mm² without thread"))
     if a["extra_share"] > 0.02:
-        out.append(("color reading", f"{a['extra_share']:.1%} thread on bare ground"))
+        text = f"{a['extra_share']:.1%} thread on bare ground"
+        if row.get("extra_at_edges", 0) > 0.8 and row["mm_per_pixel"] > 0.25:
+            # One picture pixel is wider than the tolerance of the comparison.
+            text += f", one picture pixel is {row['mm_per_pixel']:.2f} mm"
+            out.append(("insufficient source resolution", text))
+        else:
+            out.append(("color reading", text + ", mostly lines of low contrast"))
     if (a["wrong_color_share"] or 0) > 0.02:
         out.append(("color separation", f"{a['wrong_color_share']:.1%} wrong color"))
     if a["lost_marks"]:
@@ -537,15 +555,26 @@ def one(key, width, out, mode="fidelity", smallest=None, manifest=MANIFEST):
             for p in better.proposals
         ]
     seconds, used = time.perf_counter() - start, time.process_time() - busy
+    native = canonical(doc)
+    problem = None
     if not doc["commands"]:
         # Complete plans are worth nothing if no sewing order came out of them.
-        text = "; ".join(doc["reasons"]) or "no stitches"
-        row.update(technical="failed", native="none", strict_dst="none")
-        row.update(error=text, causes=[["sewing order", text]])
+        problem = "sewing order", "; ".join(doc["reasons"]) or "no stitches"
+    elif len(native) > stai.LIMIT:
+        text = f"document of {len(native) / 2**20:.1f} MB, allowed are "
+        problem = "resource limit", text + f"{stai.LIMIT / 2**20:.0f} MB"
+    if problem:
+        row.update(
+            stage="after the conversion",
+            seconds=round(seconds, 1),
+            cpu_seconds=round(used, 1),
+            peak_memory_mb=memory(),
+            error=problem[1][:300],
+            causes=[[problem[0], problem[1][:200]]],
+        )
         write(out / "row.json", row)
         return row
     progress("measuring after the conversion")
-    native = canonical(doc)
     verify(parse(native))
     (out / "design.stai").write_bytes(native)
     write(out / "object_graph.json", graph.to_dict())
@@ -580,6 +609,7 @@ def one(key, width, out, mode="fidelity", smallest=None, manifest=MANIFEST):
         fidelity=measures,
         decorative_openings=decorative_openings(seen),
         color_shift=color_shift(seen, graph),
+        extra_at_edges=extra_at_edges(seen),
         missing_mm2=losses(seen, graph, doc),
         peak_landings=peak_landings(doc),
         travel=travel(doc),

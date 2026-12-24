@@ -278,7 +278,7 @@ def wanted(image, flat, exclude=()):
     if ignored.all():
         return False
     light, a, b = ground_color(rgb, ignored)[0]
-    if light >= 92 and np.hypot(a, b) <= 8:
+    if light >= 90 and np.hypot(a, b) <= 8:
         return False
     if flat is None:
         return True

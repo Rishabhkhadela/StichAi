@@ -413,9 +413,11 @@ def unlisted(raw, graph, sewn=None, tiny=0.35):
     hit = np.bincount(labels.ravel(), weights=known.ravel(), minlength=len(counts))
     # The audit asks for a quarter. A path still moves a little when its start is chosen
     # later on, so a mark that is only just reached counts as missed here. On a mark that
-    # is too small to sew, and so is only named, a stitch more or less decides.
+    # is too small to sew, and so is only named, a stitch more or less decides, and on a
+    # mark of three picture pixels a tenth of a millimeter does.
     size = counts * v.unit**2
-    some = (hit < np.where(size < tiny, 0.6, 0.4) * counts) & (size >= LOST)
+    share = np.where(size < 0.2, 0.85, np.where(size < tiny, 0.6, 0.4))
+    some = (hit < share * counts) & (size >= LOST)
     named = _listed(graph, known.shape, v.unit, v.pixel).ravel()
     some &= np.bincount(labels.ravel(), named, len(counts)) < 0.5 * counts
     some[0] = False

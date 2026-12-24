@@ -342,11 +342,19 @@ def read_inputs(plans, cfg, constraints):
             raise PlanError("missing region dependency")
         connect(by_region[a], by_region[b])
     colors = constraints.get("color_order", [])
+    place = {region: i for i, region in enumerate(order)}
     for a, b in zip(colors, colors[1:]):
         left = [k for k, n in nodes.items() if n.color == a]
         right = [k for k, n in nodes.items() if n.color == b]
         if not left or not right:
             raise PlanError("missing color")
+        if len(edges) + len(left) * len(right) > cfg.max_edges:
+            # Many objects make too many pairs. The unbroken region order above
+            # already demands the same, when every region of `a` comes before `b`.
+            before = [place.get(nodes[k].region, math.inf) for k in left]
+            after = [place.get(nodes[k].region, -math.inf) for k in right]
+            if max(before) < min(after):
+                continue
         connect(left, right)
     grouped = set()
     for group in constraints.get("groups", []):

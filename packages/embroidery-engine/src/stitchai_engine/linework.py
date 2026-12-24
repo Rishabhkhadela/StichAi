@@ -548,6 +548,8 @@ def _sew(lines, cfg, near, wanted):
         if closing.length >= cfg.minimum and guard.covers(closing):
             needles.append(needles[0])
             lost.append(0.0)
+    if cfg.technique == "double_running":
+        needles = _no_third_pass(needles)
     if cfg.technique == "bean":
         needles = [needles[0]] + [
             p for a, b in zip(needles, needles[1:]) for p in (b, a, b)
@@ -590,6 +592,26 @@ def _sew(lines, cfg, near, wanted):
         footprint_ratio=footprint.intersection(guard).area / guard.area,
     )
     return needles, guard, footprint, report
+
+
+def _no_third_pass(needles):
+    """Leave out a stitch there and back where the same stitch is sewn once more.
+
+    Two lines that leave a junction side by side can share one stitch. The thread needs
+    it twice at most, and the path stays connected without the extra pair.
+    """
+    legs = Counter(frozenset(v) for v in zip(needles, needles[1:]))
+    if not legs or max(legs.values()) < 3:
+        return needles
+    out = []
+    for p in needles:
+        leg = frozenset((out[-1], p)) if out else None
+        if len(out) > 1 and out[-2] == p and legs[leg] > 2:
+            out.pop()
+            legs[leg] -= 2
+        else:
+            out.append(p)
+    return out
 
 
 def _missing(lines, footprint):

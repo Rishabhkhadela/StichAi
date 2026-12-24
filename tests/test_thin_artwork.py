@@ -3,6 +3,7 @@
 import io
 import math
 from dataclasses import replace
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -12,16 +13,18 @@ from shapely.geometry import LineString, Point, Polygon, box
 from stitchai_engine import (
     folds,
     imaging,
+    layer_order,
     linework,
     necks,
     object_digitizer,
     stroke_graph,
 )
-from stitchai_engine.interpret import InterpretConfig, _heavy, interpret
+from stitchai_engine.interpret import InterpretConfig, _Builder, _heavy, interpret
 from stitchai_engine.object_graph import (
     EmbroideryObject,
     Evidence,
     Intent,
+    Relation,
     Stroke,
     polygon_record,
 )
@@ -345,3 +348,73 @@ def test_a_small_mark_with_a_waist_is_filled():
     plan = object_digitizer.plan_object(mark)
     assert plan["status"] == "supported"
     assert plan["object"]["report"]["area_ratio"] >= 0.95
+
+
+def test_touching_pieces_of_one_thread_never_contradict_a_finding():
+    # The area covers the joining run of one line. That line touches a second one, and
+    # the second one touches the area. Lines alone would all belong above the area.
+    color = {"area": "red", "run": "red", "line": "red", "blue": "blue"}
+    found = [Relation("above", "area", "run")]
+    touching = [
+        Relation("above", "run", "line", "visible", "traced edges touch"),
+        Relation("above", "line", "area", "visible", "traced edges touch"),
+        Relation("above", "blue", "area", "visible", "traced edges touch"),
+    ]
+    out = layer_order._untangled(found, touching, color)
+    pairs = {(r.a, r.b) for r in [*found, *out]}
+    assert len(out) == 3 and ("blue", "area") in pairs
+    above = {}
+    for a, b in pairs:
+        above.setdefault(a, set()).add(b)
+    assert not layer_order._looped(above)
+    # Without a contradiction nothing is turned around.
+    assert layer_order._untangled([], touching, color) == touching
+    # Different threads show their order, so such a loop stays for the report.
+    color["line"] = "green"
+    out = layer_order._untangled(found, touching, color)
+    above = {"area": {"run"}}
+    for r in out:
+        above.setdefault(r.a, set()).add(r.b)
+    assert layer_order._looped(above)
+
+
+def test_a_knot_of_short_lines_becomes_a_filled_dot():
+    # A short line of 0.5 mm width that ends in a loop, hardly longer than one stitch.
+    turns = [t * math.pi / 12 for t in range(25)]
+    loop = [
+        (round(0.2 - 0.2 * math.cos(t), 3), round(0.2 * math.sin(t), 3)) for t in turns
+    ]
+    knot = replace(
+        small_mark(Point(0, 0).buffer(0.5), 0.5),
+        kind="line_drawing",
+        geometry=None,
+        strokes=(
+            Stroke(50, 51, ((-0.6, 0.0), (0.0, 0.0)), (0.5, 0.5)),
+            Stroke(51, 51, tuple(loop), (0.5,) * 25),
+        ),
+        intent=Intent("double_running", alternatives=("running", "bean")),
+    )
+    plan = object_digitizer.plan_object(knot)
+    assert [i["code"] for i in plan["issues"]] == ["line_detail_missing"]
+    maker = _Builder.__new__(_Builder)
+    maker.cfg, maker.objects, maker.plans = InterpretConfig(width_mm=50), [], {}
+    maker.count, maker.inferred = {}, lambda ink, poly: 0.0
+    (dot,) = maker.curl(knot, SimpleNamespace(name="ink-00"))
+    assert dot.kind == "column" and maker.plans[dot.id][1]["status"] == "supported"
+    # A drawing much larger than a dot stays a drawing.
+    knot = replace(
+        knot,
+        strokes=tuple(replace(s, widths=(3.0,) * len(s.widths)) for s in knot.strokes),
+    )
+    assert maker.curl(knot, SimpleNamespace(name="ink-00")) == [knot]
+
+
+def test_a_stitch_is_never_sewn_a_third_time():
+    a, b, c, d = (0.0, 0.0), (1.0, 0.0), (2.0, 0.0), (0.0, 1.0)
+    # There and back once is a normal double line.
+    assert linework._no_third_pass([d, a, b, a, d]) == [d, a, b, a, d]
+    # The stub from a to b is sewn again on the way to c and back.
+    out = linework._no_third_pass([d, a, b, a, b, c, b, a, d])
+    legs = [frozenset(v) for v in zip(out, out[1:])]
+    assert out[0] == out[-1] == d and {a, b, c, d} == set(out)
+    assert max(legs.count(v) for v in legs) == 2

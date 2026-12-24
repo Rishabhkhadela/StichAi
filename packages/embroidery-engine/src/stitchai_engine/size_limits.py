@@ -193,6 +193,10 @@ def _marks(graph, limit):
         length, width = _local(o)
         spot = linework.visible(o).centroid
         scale = smallest_scale(o, limit)
+        if scale is not None and scale > 1:
+            # A dot of a few short stitches can fit earlier. A new reading at that width
+            # sews the mark only when one line fits, so nothing less is promised.
+            scale = max(scale, linework.mark_scale(linework.visible(o)))
         coarse = width < PIXELS * graph.metrics["mm_per_source_pixel"]
         need = None if scale is None else math.ceil(scale * graph.width_mm * 10) / 10
         row = _row(
