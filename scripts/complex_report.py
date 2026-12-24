@@ -92,7 +92,7 @@ Scroll to zoom and drag to move. Both views move together.</p></header>
 <script>
 const ROWS=__ROWS__,VIEWS=__VIEWS__,OVER=__OVER__;
 const $=id=>document.getElementById(id),pct=v=>v==null?"–":(100*v).toFixed(1)+" %";
-const ids=[...new Set(ROWS.map(r=>r.id))];let id=ids[0],run=null,z=1,x=0,y=0;
+const ids=[...new Set(ROWS.map(r=>r.id))];let id=ids[0],run=null,drawn=null,z=1,x=0,y=0;
 const esc=t=>String(t??"–").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const rank=r=>r.technical=="failed"?"bad":r.clean?"good":"part";
 function list(){$("list").innerHTML="";for(const k of ids){const rs=ROWS.filter(r=>r.id==k);
@@ -104,10 +104,10 @@ function pick(r){const rs=ROWS.filter(r=>r.id==id);run=r||rs.find(r=>r.width_mm=
 $("sizes").innerHTML="";for(const q of rs){const b=document.createElement("button");b.type="button";
 b.textContent=q.width_mm+" mm"+(q.mode=="fidelity"?"":" "+q.mode);b.setAttribute("aria-pressed",q==run);
 b.onclick=()=>pick(q);$("sizes").append(b)}list();panes();facts()}
-function panes(){for(const [s,p] of [["a","pa"],["b","pb"]]){const v=$(s).value,has=run.views.includes(v);
+function panes(){const keep=drawn==run;drawn=run;for(const [s,p] of [["a","pa"],["b","pb"]]){const v=$(s).value,has=run.views.includes(v);
 $(p).innerHTML=`<b>${esc(VIEWS.find(w=>w[0]==v)[1])}${has?"":": not available"}</b>`;
-if(has)add(p,v);if(s=="b")for(const o of OVER)if($("o_"+o[0]).checked&&run.views.includes("overlay_"+o[0]))add(p,"overlay_"+o[0])}fit()}
-function add(p,v){const i=new Image();i.alt="";i.draggable=false;i.src=run.folder+"/"+run.files_of[v];i.onload=fit;$(p).prepend(i);
+if(has)add(p,v,keep);if(s=="b")for(const o of OVER)if($("o_"+o[0]).checked&&run.views.includes("overlay_"+o[0]))add(p,"overlay_"+o[0],keep)}keep?move():fit()}
+function add(p,v,keep){const i=new Image();i.alt="";i.draggable=false;i.src=run.folder+"/"+run.files_of[v];i.onload=keep?move:fit;$(p).prepend(i);
 if(v.startsWith("overlay"))$(p).querySelector("b").before(i)}
 function fit(){const i=$("pa").querySelector("img")||$("pb").querySelector("img");if(!i||!i.naturalWidth)return;
 const p=$("pa").getBoundingClientRect();z=Math.min(p.width/i.naturalWidth,p.height/i.naturalHeight);
