@@ -84,12 +84,6 @@ SAMPLES = (
     Sample(MANY, "geometric-sampler", "Do rings, lines and triangles meet?"),
     Sample(MANY, "hibiscus", "Do four neighboring shades register?"),
     Sample(MANY, "fishpatch", "Do black outlines meet the fills without gaps?"),
-    Sample(
-        CROSS,
-        "lattice-monogram",
-        "Do narrow openings stay clear, and is split satin free of a visible line?",
-        offered=True,
-    ),
     Sample(DRAWN, "mirrored-moth", PASSES, lines="running"),
     Sample(DRAWN, "mirrored-moth", PASSES, lines="double_running"),
     Sample(CLOTH, "bracket", WIDTH, cloth="cotton and knit"),
@@ -101,7 +95,7 @@ SAMPLES = (
 )
 REFERENCES = (
     Sample(
-        "A primary candidate",
+        CROSS,
         "reference-a",
         "Do the narrow openings stay clear, and is split satin free of a visible line?",
         offered=True,
@@ -146,11 +140,18 @@ A qualified operator must watch every sample from the first stitch.
 4. Load the threads in the order of `thread_chart.csv`.
 5. Sew on scrap with stabilizer, and fill in `operator_record.html`. Cloth and
    stabilizer on the record are a start from general practice. Write down what was used.
-6. Compare the samples of the linework group and of the cloth group side by side. Within
+6. GROUP5
+7. Compare the samples of the linework group and of the cloth group side by side. Within
    a group the files differ in one point only, so a difference on the cloth has one cause.
-7. No file widens a shape against pull except the ones named after a cloth. Satin and
+8. No file widens a shape against pull except the ones named after a cloth. Satin and
    fills will sew out narrower than drawn. The measured difference is the result we need.
-""".splitlines()
+"""
+GROUP5 = (
+    "Group 5, the ornamental monogram, is a reference of the owner. Its packet is built\n"
+    "   apart with `--private` and is not part of this folder.",
+    "These are candidates of the owner's references. Sew them only after groups 1 to 4 of\n"
+    "   the other folder are clean. The owner has not approved any change to a drawing.",
+)
 TABLE = (
     "| Order | Group | Sample | File for | Stitches | Threads | Cuts |",
     "|---:|---|---|---|---:|---:|---:|",
@@ -452,7 +453,8 @@ def main(out, private=False):
         HEAD + "".join(pages) + TAIL, encoding="utf-8", newline="\n"
     )
     (out / "index.json").write_text(json.dumps(index, indent=1), newline="\n")
-    text = [PRIVATE_NOTE if private else "", *README, *TABLE]
+    text = [PRIVATE_NOTE if private else "", README.replace("GROUP5", GROUP5[private])]
+    text += TABLE
     for n, row in enumerate(index, 1):
         text.append(
             f"| {n} | {row['group']} | {row['sample']} | {row['target']} |"

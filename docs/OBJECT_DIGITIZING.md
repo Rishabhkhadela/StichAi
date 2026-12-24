@@ -32,7 +32,7 @@ A design stays in review when any of these is true. The limits describe a compar
 * An object is less than 95% covered.
 * A mark is smaller than one stitch. Studio lists it with the design width it needs. The user enlarges the design, accepts a proposal, or accepts leaving it out. Nothing drops it silently.
 
-A picture blends a thin line with the cloth, and two threads where they meet. There, any blend of the two counts as the right color. The report also keeps the number without this allowance.
+A picture blends a thin line with the cloth, and two threads where they meet. There, any blend of the two counts as the right color. The report also keeps the number without this allowance, and says which part of that lies right beside another thread.
 
 ## Three modes
 
@@ -56,7 +56,7 @@ Development and challenge designs come from the disclosed manifests. The indepen
 | Development, 16 designs | 16 | 9 | 16 | 16 | 16 |
 | Own ornaments, 3 designs | 2 | 0 | 1 | 2 | 2 |
 
-Before this work J5 carried 22 of the 23 disclosed designs and J4 carried 21. Strict DST counts the object path alone. Automatic mode keeps the region result where that is complete, so all nine earlier strict files remain. A replay of the region path gave 142 of 142 identical files.
+J5 carries 22 of the 23 disclosed designs, J8 and J4 carry all 23. Strict DST counts the object path alone. Automatic mode keeps the region result where that is complete, so all nine earlier strict files remain. A replay of the region path gave 142 of 142 identical files.
 
 Diya still has no J5 file, because two red parts lie 40.7 mm apart. The lattice monogram waits for a decision on six very small marks and one speck.
 
@@ -87,12 +87,12 @@ All modes:
 | Other color | 0.43% | 0.43% | 0.39% | 0.46% | 0.49% | 0.00% | 0.00% |
 | Line position, 95th percentile, mm | 0.09 | 0.10 | 0.08 | 0.03 | 0.94 | 0.13 | 0.08 |
 | Edge position, median, mm | 0.15 | 0.15 | 0.21 | 0.14 | 0.27 | 0.06 | 0.17 |
-| Stitches | 15,018 | 15,218 | 36,298 | 9,659 | 60,178 | 4,891 | 8,864 |
-| Cuts | 33 | 37 | 105 | 59 | 80 | 13 | 13 |
-| Needle-up travel, mm | 323 | 296 | 1,419 | 1,186 | 2,538 | 149 | 261 |
+| Stitches | 15,018 | 15,218 | 36,222 | 9,659 | 60,178 | 4,891 | 8,864 |
+| Cuts | 33 | 37 | 106 | 59 | 80 | 13 | 13 |
+| Needle-up travel, mm | 323 | 296 | 1,476 | 1,186 | 2,538 | 149 | 261 |
 | Stitch length, mm | 0.5 to 6.0 | 0.5 to 5.9 | 0.5 to 6.0 | 0.5 to 6.8 | 0.5 to 6.0 | 0.5 to 3.0 | 0.5 to 3.0 |
-| Machine files | J5, J4, J8 * | J5, J4, J8 | J4, J8 | J4, J8 | J4 | J5, J4, J8 | none |
-| Time and memory | 48 s, 237 MB | 96 s, 237 MB | 78 s, 470 MB | 60 s, 298 MB | 123 s, 676 MB | 33 s, 152 MB | 64 s, 294 MB |
+| Machine files | J5, J4, J8 * | J5, J4, J8 | J5, J4, J8 | J4, J8 | J4 | J5, J4, J8 | none |
+| Highest memory | 248 MB | 248 MB | 486 MB | 299 MB | 702 MB | 151 MB | 311 MB |
 
 \* With four very small marks left out. That version is a measurement, not an approval.
 
@@ -100,12 +100,26 @@ B and C have no optimized column, because no small change was needed. B offers o
 
 What blocks the missing files:
 
-* **A enlarged, J5.** One move of 43.0 mm between two gold pieces. J5 carries about 36 mm per axis after a cut.
-* **B at 96 mm, J5.** Moves of up to 46.8 mm.
-* **B enlarged, J5 and J8.** Two moves of 102.6 and 105.8 mm between purple parts. J8 carries about 73 mm per axis. The design is also too large for the PR1050X.
+* **B at 96 mm, J5.** Two parts of one purple thread lie 46.0 mm apart. J5 carries 36.3 mm per axis after a cut, so no sewing order helps.
+* **B enlarged, J5 and J8.** The same two parts lie 101 mm apart. J8 carries 72.6 mm per axis. The design is also too large for the PR1050X.
 * **C doubled.** Two fragments of about one source pixel were not recognized, so the design is held. More size does not help C. It needs a larger picture.
 
-A enlarged fits the PR1050X only turned by 90 degrees.
+A enlarged used to have no J5 file. Its longest move fell from 42.8 to 30.1 mm, for one more cut and 57 mm more travel. It fits the PR1050X only turned by 90 degrees.
+
+### Owner decisions
+
+The primary candidates are A optimized at 90 mm, B at 96 mm with both purples, and C at 96 mm. The enlarged versions of A and B stay as premium versions. Each of the four marks and of the narrow openings of A is offered on its own, and none is approved. After accepting them, one more opening can close, because a repair beside it starts later. The new version lists it and offers it again.
+
+### Why other color rose in B without the allowance
+
+The plain number for B went from 4.83% to 5.69%. The files of `2d77a1e`, measured the same way, show where it comes from:
+
+| Plain other-color share of B | Before | Now |
+|---|---:|---:|
+| Right beside another thread | 2.79% | 5.28% |
+| Everywhere else | 2.01% | 0.41% |
+
+Before, some areas had a wrong thread. That part fell to a fifth. B now has nine threads instead of seven and all 28 small marks, so there are more borders between two threads. The screenshot is blurred there, and a mix of two threads often looks like a third one. These pixels cannot be sewn better, and no definition was changed. Both numbers stay in every report.
 
 ### The 62 openings of A
 
@@ -121,7 +135,9 @@ The earlier comparison took gold thread beside dark navy thread for cloth. That 
 
 ### Enlarging a scroll
 
-A satin column wider than 6.6 mm used to become rows, which ran straight across the folds of an enlarged scroll. Where the picture shows folds, satin may now be up to 12 mm wide. Every throw above 6 mm is split, and the landings alternate between two rows on each side. A at 193.1 mm went from 169 cuts to 105.
+A satin column wider than 6.6 mm used to become rows, which ran straight across the folds of an enlarged scroll. Where the picture shows folds, satin may now be up to 12 mm wide. Every throw above 6 mm is split. A at 193.1 mm went from 169 cuts to 106.
+
+The landings of split satin used to alternate between two rows on each side, which can show as a groove. They are now spread by the golden section. In enlarged A, the share of neighboring landings on one line fell from 27% to 17% in the typical column, and from 50% to 26% in the worst tenth. Nothing else changed.
 
 ### Lines of C
 
@@ -145,7 +161,9 @@ A larger original picture would help all three more than any setting.
 
 Melco reads every run of at least the chosen number of jumps as one cut (SUMMIT manual, PDF pages 143 and 144). A long move after a cut therefore continues the same run. After a color change it is moved in front of the change, so that both form one run. Needle points and threads stay the same. Brother documents exact counts from one to eight, so J8 leaves more room for travel than J5. No other behavior is assumed, and no long move is split.
 
-These rules follow the documents. No machine has confirmed them.
+When a design still has a move over three jumps, the order is searched again from other ends. That repeats as long as it helps. Some designs have no such order. Two parts of one purple thread in B lie 46.0 mm apart at 96 mm. Each thread is sewn in one block, so J5 cannot carry B in any order. The machine list says this.
+
+These rules follow the documents. No machine has confirmed them. MACHINE_CAPABILITY_PROFILES.md lists them with the tests.
 
 ## Fabric preparation
 
@@ -188,9 +206,23 @@ A qualified operator must supervise every sample.
 ## Limits
 
 * Photographs cannot separate two threads of one hue. Use flat artwork for that.
-* Detailed pictures take 30 to 80 seconds on a six-core laptop and up to 470 MB. The largest reference took 143 seconds in Studio, whose limit is 180.
-* Landings inside split satin alternate between only two rows on each side. Watch for a visible line when the first wide sample is sewn.
+* Detailed pictures take 25 to 110 seconds on a six-core laptop and up to 700 MB. See the next section.
+* Landings inside split satin no longer line up on the screen. Only a sewn sample shows whether a line is visible on cloth.
 * Digital checks say nothing about pull, puckering, tie security or thread breaks.
+
+## Conversion time
+
+Complete conversions as Studio runs them. The code before this step and today's code ran at the same time on the same computer, one design after the other.
+
+| Design | Before | Now | Less |
+|---|---:|---:|---:|
+| A at 90 mm | 51.7 s | 36.4 s | 30% |
+| A at 193.1 mm | 102.5 s | 66.2 s | 35% |
+| B at 96 mm | 70.3 s | 58.3 s | 17% |
+| B at 212.5 mm | 143.7 s | 106.9 s | 26% |
+| C at 96 mm | 42.9 s | 25.7 s | 40% |
+
+Shapes, layouts and paths are now kept instead of calculated again, and the order search looks at many moves at once. The stitches of all 31 test designs stayed the same in that step. The limit is still 180 seconds. No single function takes more than a tenth of the time now, so a much faster engine would need another design.
 
 `OBJECT_EVALUATION_PROTOCOL.md` holds the frozen rules for a later independent evaluation. WINDOWS_TROUBLESHOOTING.md explains the messages of a stopped job.
 

@@ -1,6 +1,6 @@
 # Tasks
 
-Updated 2026-12-23.
+Updated 2026-12-24.
 
 ## Phase 1: foundation and preprocessing
 
@@ -209,10 +209,28 @@ Digital gates passed for bounded routing, immutable local region editing, the st
 - [x] Review proposals, limits, threads, sewing order and versions in Studio, and approve the artwork of one exact version.
 - [x] Say why a conversion stopped. See WINDOWS_TROUBLESHOOTING.md.
 - [x] Prepare a frozen protocol for an independent evaluation. It has not been used.
-- [ ] Owner: approve or reject the proposed changes to the small marks of reference A, and choose a size for A and B.
-- [ ] Owner: supply larger pictures. They would help the references more than any setting.
-- [ ] Find a J5 route for Diya, reference B and enlarged A. Their longest moves are 40.7, 46.8 and 43.0 mm.
+- [x] Shorten large conversions by 17 to 40 percent without changing a stitch.
+- [x] Find a J5 route for enlarged A. Diya and B have none, because two parts of one thread lie too far apart for any order. The machine list says so.
+- [x] Spread the landings of split satin, so that they no longer form two rows.
+- [x] Explain the higher other-color number of B, and report the part beside another thread as its own number.
+- [x] Convert, edit, compare and approve object designs in the hosted API and web app.
+- [x] Test hosted object jobs with real workers under cancel, interruption, time limit, failing storage, damaged files and two tenants.
+- [x] Check controller files with an independent reader against the makers' documents.
+- [x] Write one safe report about stopped conversions with `diagnose-local.ps1`.
+- [x] Write the runner for the independent evaluation and rehearse it with disclosed designs.
+
+Waiting for the owner:
+
+- [ ] Accept or refuse the four small marks and the narrow openings of reference A, each on its own.
+
+- [ ] Allow one run of the independent cohort with a permission file for the frozen commit.
+- [ ] Run `diagnose-local.ps1` on the computer that reports WORKER INTERRUPTED. The cause there is not confirmed. Here the message appeared only after closing Studio during a job, and Retry finished the job.
+- [ ] Name a qualified operator and a machine for the sew-out packets.
+- [ ] Provide a private host and test accounts for the live checks in PRIVATE_STAGING_GUIDE.md.
+- [ ] Supply larger pictures of the references. They would help more than any setting.
+
+Open engineering work:
+
+- [ ] Calibrate fabric amounts and promote a machine profile. Both need sewn samples first.
+- [ ] Build and restart the containers, and test the hard time limit and the memory limit on Linux.
 - [ ] Separate shades of one hue in photographs.
-- [ ] Owner: allow one run of the independent cohort under the frozen protocol.
-- [ ] Confirm the cause of the WORKER INTERRUPTED report on the affected computer. Here it appeared only after closing Studio during a job, and Retry finished the job.
-- [ ] Sew the packets, measure them, and only then calibrate the fabric amounts or promote a profile.
