@@ -56,10 +56,14 @@ class Sample:
     lines: str | None = None
     offered: bool = False
     cloth: str = "cotton"
+    # Another width than the one of the artwork list.
+    width_mm: float | None = None
 
     @property
     def name(self):
         extra = self.fabric or self.lines or ("changed" if self.offered else "")
+        if not extra and self.group == CLOTH:
+            extra = "plain"
         return f"{self.case}-{extra.replace('_', '-')}" if extra else self.case
 
 
@@ -84,8 +88,9 @@ SAMPLES = (
     Sample(MANY, "geometric-sampler", "Do rings, lines and triangles meet?"),
     Sample(MANY, "hibiscus", "Do four neighboring shades register?"),
     Sample(MANY, "fishpatch", "Do black outlines meet the fills without gaps?"),
-    Sample(DRAWN, "mirrored-moth", PASSES, lines="running"),
-    Sample(DRAWN, "mirrored-moth", PASSES, lines="double_running"),
+    # At its listed 82 mm the drawn lines are too thick for a single running line.
+    Sample(DRAWN, "mirrored-moth", PASSES, lines="running", width_mm=65),
+    Sample(DRAWN, "mirrored-moth", PASSES, lines="double_running", width_mm=65),
     Sample(CLOTH, "bracket", WIDTH, cloth="cotton and knit"),
     Sample(CLOTH, "bracket", WIDTH, fabric="cotton"),
     Sample(CLOTH, "bracket", WIDTH, fabric="knit", cloth="knit"),
@@ -324,7 +329,7 @@ def main(out, private=False):
             raise ValueError("the artwork file has changed")
         config = case.get("config", {})
         cfg = InterpretConfig(
-            width_mm=case.get("width_mm") or config["width_mm"],
+            width_mm=sample.width_mm or case.get("width_mm") or config["width_mm"],
             crop=tuple(case["crop"]) if case.get("crop") else None,
             exclude=tuple(map(tuple, case.get("exclude", ()))),
         )
