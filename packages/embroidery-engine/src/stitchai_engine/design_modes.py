@@ -96,6 +96,7 @@ def _marks(graph, leave_out=False):
         _, _, long, short = linework.bar(shape)
         if (scale > LARGEST_GROWTH) != leave_out:
             continue
+        place = len(edits)
         edits.append(dict(op="exclude" if leave_out else "grow_mark", object=o.id))
         notes.append(
             dict(
@@ -103,6 +104,7 @@ def _marks(graph, leave_out=False):
                 at_mm=[round(shape.centroid.x, 2), round(shape.centroid.y, 2)],
                 from_mm=[round(long, 2), round(short, 2)],
                 to_mm=[round(long * scale, 2), round(short * scale, 2)],
+                edits=[place],
             )
         )
     if not edits:
@@ -162,6 +164,7 @@ def _openings(graph, limits, seen, floor=0.35):
             if o.polygon.intersection(hole).area > 0.01:
                 touched.append(dict(op="widen_opening", object=key, outline=ring))
         if touched:
+            place = len(edits)
             edits += touched
             notes.append(
                 dict(
@@ -169,6 +172,8 @@ def _openings(graph, limits, seen, floor=0.35):
                     objects=[e["object"] for e in touched],
                     from_mm=round(width, 2),
                     to_mm=round(width + 2 * grow, 2),
+                    # Its own edits, so that one opening can be accepted alone.
+                    edits=list(range(place, len(edits))),
                 )
             )
     if not edits:
@@ -240,7 +245,7 @@ def _threads(graph):
                         f"to rgb {graph.colors[keep]}"
                     ),
                     edits=[dict(op="set_color", object=k, color=keep) for k in moved],
-                    details=[dict(objects=moved)],
+                    details=[dict(objects=moved, edits=list(range(len(moved))))],
                     # A thread is a design decision. It is never part of a candidate.
                     separate=True,
                 )
@@ -295,10 +300,10 @@ def optimized(raw, base, *, rounds=2, progress=lambda *_: None):
     for _ in range(rounds):
         graph, used = base.graph, []
         for p in active:
-            edits, details = _working(graph, p)
-            if edits:
-                graph = apply_edits(graph, edits)
-                used.append(dict(p, edits=edits, details=details))
+            kept = usable(graph, p)
+            if kept["edits"]:
+                graph = apply_edits(graph, kept["edits"])
+                used.append(kept)
         if not used:
             return replace(base, mode="optimized", proposals=offered)
         done = candidate("optimized", raw, graph, progress=progress)
@@ -317,22 +322,27 @@ def optimized(raw, base, *, rounds=2, progress=lambda *_: None):
     return done
 
 
-def _working(graph, proposal):
-    """The edits of a proposal that the graph accepts."""
-    edits, spots = [], []
-    for e in proposal["edits"]:
+def usable(graph, proposal):
+    """The proposal with only those edits that the graph accepts."""
+    kept = []
+    for n, e in enumerate(proposal["edits"]):
         try:
             graph = apply_edits(graph, [e])
         except GraphError:
             continue
-        edits.append(e)
-        spots.append(e["object"])
+        kept.append(n)
+    return _part(proposal, kept)
+
+
+def _part(proposal, kept):
+    """The proposal with some of its edits, and the places these edits belong to."""
+    at = {n: k for k, n in enumerate(kept)}
     details = [
-        d
+        dict(d, edits=[at[n] for n in d["edits"] if n in at])
         for d in proposal["details"]
-        if d.get("object") in spots or set(d.get("objects", ())) & set(spots)
+        if any(n in at for n in d["edits"])
     ]
-    return edits, details
+    return dict(proposal, edits=[proposal["edits"][n] for n in kept], details=details)
 
 
 def _broken(before, after):
@@ -348,14 +358,10 @@ def _broken(before, after):
 
 
 def _without(proposal, broken):
-    edits = [e for e in proposal["edits"] if e["object"] not in broken]
-    left = {e["object"] for e in edits}
-    details = [
-        d
-        for d in proposal["details"]
-        if d.get("object") in left or set(d.get("objects", ())) & left
-    ]
-    return dict(proposal, edits=edits, details=details)
+    edits = proposal["edits"]
+    return _part(
+        proposal, [n for n, e in enumerate(edits) if e["object"] not in broken]
+    )
 
 
 def enlarged_width(base, wanted=None, limit=390.0):

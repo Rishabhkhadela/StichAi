@@ -12,6 +12,7 @@ Backend names in the following table use the STITCHAI_ prefix. The canonical num
 | Operational outputs | STITCHES, RECORDS, EVENTS, PREVIEW, ARTIFACT_BYTES, TEMP_BYTES | Bound movement, raster and output size. DOWNLOAD_EXPIRY remains reserved. Downloads require live authorization. |
 | Scheduling | QUEUE, CONCURRENCY, TIMEOUT, ACTIVE, QUEUED, WORKER_MEMORY_KIB | Match API, dispatcher and worker. Use separate queues per release boundary. |
 | Monitoring and admission | LOG_LEVEL, REQUESTS_PER_MINUTE, READS_PER_MINUTE, INGRESS_PER_MINUTE | Default 60 mutations per subject across replicas, 600 reads per subject per process and 2400 incoming requests per peer per process. |
+| Machine tests | EXPERIMENTAL | Off by default. On, versions may ask for a test package for one unconfirmed machine profile. Leave it off for customers. |
 | Test only | CHROMIUM | Optional isolated browser binary. |
 
 Other variables have no STITCHAI_ prefix. NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY are public build settings. API_ORIGIN is a fixed internal server origin. POSTGRES_PASSWORD initializes local Compose. NEXT_TELEMETRY_DISABLED, NODE_ENV, NODE_OPTIONS, PYTHONUNBUFFERED, PYTHONDONTWRITEBYTECODE, OPENBLAS_NUM_THREADS, OMP_NUM_THREADS and MKL_NUM_THREADS control process behavior. STUDIO_BROWSER_TEST, STUDIO_RECOVERY_SUBJECT and STUDIO_PERF belong exclusively to disposable tests. PGHOST, PGPORT, PGUSER and PGDATABASE are scoped to the local restore drill.

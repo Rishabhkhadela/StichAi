@@ -6,6 +6,8 @@ The signed Supabase subject maps to a local profile. Personal and business works
 |---|---|---|---|---|
 | Read workspace projects, versions, jobs, events, reports and private downloads | Yes | Yes | Yes | Yes |
 | Create and rename projects, upload, version, submit, cancel, retry and request exports | Yes | Yes | Yes | No |
+| Edit objects, accept an offered change, prepare a candidate | Yes | Yes | Yes | No |
+| Approve the artwork of a version, or withdraw it | Yes | Yes | No | No |
 | Archive a project without active jobs | Yes | Yes | No | No |
 | Change membership over HTTP | No | No | No | No |
 

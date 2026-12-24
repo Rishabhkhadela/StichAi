@@ -6,6 +6,7 @@ from time import perf_counter
 from PIL import Image, ImageDraw
 from shapely.geometry import shape
 from stitchai_engine import design_modes, size_limits
+from stitchai_engine.controller import PROFILES, WARNING
 from stitchai_engine.decomposition import cuts
 from stitchai_engine.grid_planning import capability
 from stitchai_engine.interpret import InterpretConfig
@@ -99,8 +100,49 @@ def _rows(result):
     return rows
 
 
+FIELD_OF = dict(brother="Brother PR1050X", melco="Melco SUMMIT")
+
+
+def compatibility(graph, doc, status, reason):
+    """What each machine profile can do with this version. Digital facts only."""
+    fits = {
+        f["machine"]: f for f in design_modes.fitting(graph.width_mm, graph.height_mm)
+    }
+    rows = [
+        dict(
+            profile="generic-dst-1",
+            level="strict",
+            status=status,
+            reason=reason,
+            note="Digital checks only. No machine has confirmed this profile yet.",
+        )
+    ]
+    for key, (count, settings) in PROFILES.items():
+        field = fits[FIELD_OF[key.split("-")[0]]]
+        problem = None
+        if doc["status"] != "supported" or doc["excluded"]:
+            problem = "The design is not complete."
+        elif not field["fits"]:
+            problem = "The design is larger than the sewing field."
+        rows.append(
+            dict(
+                profile=key,
+                level="experimental",
+                status="NOT_POSSIBLE" if problem else "TEST_ONLY",
+                reason=problem,
+                machine=field["machine"],
+                field_mm=field["field_mm"],
+                turned_90_degrees=field["turned_90_degrees"],
+                jumps_for_a_cut=count,
+                settings=settings,
+                note=WARNING,
+            )
+        )
+    return rows
+
+
 def process_objects(data, c, s, stage, export, *, why="chosen by user"):
-    from .pipeline import digest, limit, machine, png, validate
+    from .pipeline import controller_test, digest, limit, machine, png, validate
 
     files, times, marks = {}, {}, {}
     start, prev = perf_counter(), None
@@ -148,7 +190,7 @@ def process_objects(data, c, s, stage, export, *, why="chosen by user"):
         raise Problem("STALE_REGION_SELECTION") from error
     except ValueError as error:
         text = str(error)
-        if "separate artworks" in text:
+        if "separate artworks" in text or "artwork panel" in text:
             raise Problem("CHOOSE_ONE_ARTWORK") from error
         if any(k in text for k in ("budget", "limit", "more than", "too many")):
             raise Problem("RESOURCE_LIMIT_EXCEEDED", 413) from error
@@ -179,6 +221,9 @@ def process_objects(data, c, s, stage, export, *, why="chosen by user"):
             if result.quality == "SUPPORTED"
             else ("REJECTED", "EXPORT_NOT_ELIGIBLE")
         )
+    test = None
+    if export and result.quality == "SUPPORTED":
+        test = controller_test(doc, c, s, files, status)
     files["export_validation.json"] = canonical(
         dict(status=status.lower(), reason=reason)
     )
@@ -249,6 +294,9 @@ def process_objects(data, c, s, stage, export, *, why="chosen by user"):
         stage_inputs=dict(zip(times, [digest(data), *marks.values()])),
         limits={k: getattr(s, k) for k in ("stitches", "events", "records")},
     )
+    report["machines"] = compatibility(graph, doc, status, reason)
+    if test:
+        report["controller"] = test
     files["configuration.json"] = canonical(c.model_dump())
     files["validation.json"] = canonical(report)
     files["artifact_manifest.json"] = canonical(

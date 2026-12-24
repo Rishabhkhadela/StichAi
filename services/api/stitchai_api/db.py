@@ -4,6 +4,7 @@ from uuid import uuid4
 from sqlalchemy import (
     JSON,
     UUID,
+    Boolean,
     CheckConstraint,
     Column,
     DateTime,
@@ -87,6 +88,22 @@ class DesignVersion(Base):
     sha256 = col()
     config = col(JSON)
     engine = col()
+    # A version made by editing another one keeps the link and the exact change.
+    parent_id = Column(
+        UUID, ForeignKey("versions.id", ondelete="RESTRICT"), index=True, nullable=True
+    )
+    change = Column(JSON, nullable=True)
+
+
+class VersionApproval(Base):
+    """One decision about exactly one set of stitches. Rows are only ever added."""
+
+    __tablename__ = "approvals"
+    version_id = fk("versions")
+    job_id = fk("jobs")
+    user_id = fk("profiles")
+    native = col()
+    approved = col(Boolean)
 
 
 class DigitizingJob(Base):

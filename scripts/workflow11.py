@@ -109,28 +109,37 @@ class Workflow:
         raise TimeoutError
 
 
+# Production workers run on Linux, where every task has its own process. Windows has
+# no such pool, so tests there use threads. Hard time limits are a Linux feature.
+POOL = ["-P", "threads"] if sys.platform == "win32" else []
+
+
+def start_worker():
+    command = "celery -A stitchai_api.worker:app worker -c 2".split()
+    quiet = ["--without-mingle", "--without-gossip", "-l", "WARNING"]
+    return subprocess.Popen([sys.executable, "-m", *command, *quiet, *POOL])
+
+
+def interrupt(worker):
+    """Kill the process that runs the task. Return the worker that is alive after it."""
+    if POOL:
+        worker.kill()
+        worker.wait()
+        return start_worker()
+    import psutil
+
+    for child in psutil.Process(worker.pid).children():
+        child.kill()
+    return worker
+
+
 @contextmanager
 def services():
     assert Settings().env == "test"
     from redis import Redis
     from stitchai_api.worker import app, cfg, url
 
-    worker = subprocess.Popen(
-        [
-            sys.executable,
-            "-m",
-            "celery",
-            "-A",
-            "stitchai_api.worker:app",
-            "worker",
-            "-c",
-            "2",
-            "--without-mingle",
-            "--without-gossip",
-            "-l",
-            "WARNING",
-        ]
-    )
+    worker = start_worker()
     dispatcher = subprocess.Popen([sys.executable, "-m", "stitchai_api.worker"])
     try:
         # A Celery pong does not establish dispatcher readiness. Wait for the

@@ -10,7 +10,8 @@ from .machine_export import Profile
 from .stai import canonical, read_json, verification_scope
 
 
-def save(destination, source, profile, limits, candidate):
+def package(source, profile, limits, candidate):
+    """Files of one controller test by name. The DST comes last."""
     doc, changes, (data, decoded, steps, chart, report) = candidate
     manifest = dict(
         report,
@@ -20,22 +21,29 @@ def save(destination, source, profile, limits, candidate):
         geometry_limits=asdict(limits),
         qualified=False,
     )
-    destination.mkdir(parents=True, exist_ok=False)
-    with TemporaryDirectory(dir=destination) as stage:
-        root = Path(stage)
+    files = {
+        name: canonical(item)
         for name, item in (
             ("experimental.stai", doc),
             ("decoded.json", decoded),
             ("thread_chart.json", chart),
             ("record_map.json", steps),
             ("experimental.json", manifest),
-        ):
-            (root / name).write_bytes(canonical(item))
-        (root / "READ-FIRST.txt").write_text(
-            profile + "\n" + report["settings"] + "\n" + WARNING + "\n", encoding="utf8"
         )
-        filename = "EXPERIMENTAL-" + profile + ".dst"
-        (root / filename).write_bytes(data)
+    }
+    text = profile + "\n" + report["settings"] + "\n" + WARNING + "\n"
+    files["READ-FIRST.txt"] = text.encode()
+    files["EXPERIMENTAL-" + profile + ".dst"] = data
+    return files
+
+
+def save(destination, source, profile, limits, candidate):
+    files = package(source, profile, limits, candidate)
+    destination.mkdir(parents=True, exist_ok=False)
+    with TemporaryDirectory(dir=destination) as stage:
+        root = Path(stage)
+        for name, content in files.items():
+            (root / name).write_bytes(content)
         for f in sorted(root.iterdir(), key=lambda p: p.suffix == ".dst"):
             f.replace(destination / f.name)
 

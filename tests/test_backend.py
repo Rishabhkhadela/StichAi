@@ -21,7 +21,7 @@ from stitchai_api.pipeline import digest, machine, process, validate
 from stitchai_api.storage import Local
 from stitchai_engine.dst_reader import decode
 from stitchai_engine.stai import parse, verify
-from workflow11 import Workflow, services
+from workflow11 import interrupt, services
 
 
 @pytest.mark.parametrize(
@@ -146,13 +146,6 @@ def test_security_near_hole():
 def test_security_resource_budget():
     with pytest.raises(Problem, match="RESOURCE_LIMIT"):
         process(artwork("single"), Design(), Settings(preview=128))
-
-
-@pytest.fixture
-def w(tmp_path):
-    if os.getenv("STITCHAI_ENV") != "test":
-        pytest.skip("requires isolated migrated PostgreSQL and Redis")
-    return Workflow(tmp_path)
 
 
 def test_migration_constraints(w):
@@ -357,10 +350,9 @@ def test_security_bounded_json_and_rate(w):
 
 
 def test_interrupted_worker_process(w, monkeypatch):
-    import psutil
-
     monkeypatch.setenv("STITCHAI_ROOT", str(w.s.root))
     w.version(artwork("single"), size=1024)
+    replacement = None
     with services() as (worker, dispatcher):
         j = w.job()
         path = "/jobs/" + j["id"]
@@ -370,14 +362,18 @@ def test_interrupted_worker_process(w, monkeypatch):
             time.sleep(0.03)
         else:
             pytest.fail("never started")
-        for child in psutil.Process(worker.pid).children():
-            child.kill()
+        replacement = interrupt(worker)
         time.sleep(0.4)
         with w.db.begin() as db:
             row = locked(db, UUID(j["id"]))
             assert row.state == "RUNNING"
             row.due = d.now()
-        recovered = w.wait(j)
+        try:
+            recovered = w.wait(j)
+        finally:
+            if replacement is not worker:
+                replacement.kill()
+                replacement.wait()
         assert recovered["state"] == "SUCCEEDED" and recovered["number"] == 2
         assert any(e["error"] == "WORKER_INTERRUPTED" for e in w.get(path + "/events"))
         assert sum(f["name"] == "design.dst" for f in w.get(path + "/artifacts")) == 1
@@ -389,7 +385,7 @@ def test_migration_matches_models(w):
 
     with w.db() as db:
         ctx = MigrationContext.configure(db.connection())
-        assert ctx.get_current_revision() == "002"
+        assert ctx.get_current_revision() == "003"
         assert not compare_metadata(ctx, d.Base.metadata)
 
 

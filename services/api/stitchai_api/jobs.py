@@ -35,6 +35,41 @@ STAGES = (
     "rendering",
     "publishing",
 )
+# Share of a job at the start of each stage, in percent, from measured run times.
+OBJECT_STAGES = dict(
+    validating_source=3,
+    interpreting_artwork=5,
+    sewing_objects=36,
+    comparing_with_source=72,
+    validating_geometry=76,
+    checking_details=78,
+    validating_export=84,
+    rendering=88,
+    publishing=94,
+)
+
+
+class Progress:
+    """Percent done. It never falls, also when "auto" tries a second way."""
+
+    def __init__(self, mode):
+        self.mode = mode
+        self.objects = mode == "objects"
+        self.last = 1
+
+    def at(self, name):
+        if name == "interpreting_artwork":
+            self.objects = True
+        if self.objects:
+            now = OBJECT_STAGES[name]
+            if self.mode == "auto":
+                now = 30 + round(0.7 * now)
+        else:
+            now = 5 + 8 * STAGES.index(name)
+            if self.mode == "auto":
+                now = round(0.3 * now)
+        self.last = max(self.last, now)
+        return self.last
 
 
 def event(db, j, state, stage, progress, error=None):
@@ -147,19 +182,22 @@ def run(factory, cfg, store, id, expected_number=None):
             raise Problem("PROCESSING_TIMEOUT")
         return job
 
-    def stage(name):
-        with factory.begin() as db:
-            job = check(db)
-            event(db, job, "RUNNING", name, 5 + 8 * STAGES.index(name))
-
     saved = []
     try:
+        design = Design(**v.config)
+        progress = Progress(design.interpretation)
+
+        def stage(name):
+            with factory.begin() as db:
+                job = check(db)
+                # Long stages report often, so that they can be cancelled at any time.
+                if job.stage != name:
+                    event(db, job, "RUNNING", name, progress.at(name))
+
         raw = store.read(src.key, cfg.max_upload_bytes, v.sha256)
         if v.engine != ENGINE:
             raise Problem("ENGINE_VERSION_MISMATCH")
-        report, files = process(
-            raw, Design(**v.config), cfg, stage, export=j.machine == "PENDING"
-        )
+        report, files = process(raw, design, cfg, stage, export=j.machine == "PENDING")
         publish = perf_counter()
         rows = []
         for name, b in files.items():
@@ -183,6 +221,8 @@ def run(factory, cfg, store, id, expected_number=None):
                     engine=ENGINE,
                     validation=report["machine"]
                     if name.endswith(".dst")
+                    else "EXPERIMENTAL"
+                    if name.startswith("experimental-")
                     else report["quality"],
                 )
             )

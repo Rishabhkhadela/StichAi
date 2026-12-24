@@ -102,6 +102,9 @@ def _open(raw):
 def _select(im, cfg, notes):
     """Apply the crop, or pick a single artwork card inside a screenshot."""
     if cfg.crop:
+        x0, y0, x1, y1 = cfg.crop
+        if not (0 <= x0 < x1 <= im.width and 0 <= y0 < y1 <= im.height):
+            raise ValueError("the crop lies outside the picture")
         return im.crop(cfg.crop), tuple(cfg.crop)
     panels = imaging.find_panels(im)
     if not panels:

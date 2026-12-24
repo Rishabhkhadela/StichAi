@@ -20,6 +20,7 @@ from starlette.concurrency import run_in_threadpool
 from stitchai_schemas import HealthResponse
 
 from . import db as d
+from . import editing
 from .auth import SupabaseAuth, subject
 from .config import ENGINE, Design, Problem, Settings
 from .jobs import ACTIVE, RETRY, count, enqueue, event, locked
@@ -61,6 +62,49 @@ class ProjectIn(Name):
 class VersionIn(Input):
     source_id: UUID
     config: Design = Design()
+    # Object edits belong to one reading of the artwork. They follow from this version.
+    keep_edits_from: UUID | None = None
+
+
+Stamp = Annotated[str, Field(pattern="^[a-f0-9]{64}$")]
+
+
+class ObjectEdits(Input):
+    """Edits of named objects, for exactly the stitches in `expected`."""
+
+    edits: list[dict] = Field(min_length=1, max_length=200)
+    expected: Stamp
+
+
+class ProposalIn(Input):
+    """One visible change is accepted, completely or only at the listed places."""
+
+    accepted: Literal[True]
+    expected: Stamp
+    places: list[int] | None = Field(None, min_length=1, max_length=200)
+
+
+class CandidateIn(Input):
+    """A version to compare. It never replaces the one it comes from."""
+
+    mode: Literal["optimized", "enlarged"]
+    expected: Stamp
+    width_mm: float | None = Field(None, ge=1, le=400)
+
+
+class ApprovalIn(Input):
+    approved: bool
+    expected: Stamp
+
+
+class Approval(BaseModel):
+    job_id: UUID
+    native: str
+    # A version with changed objects can be downloaded for a machine only after this.
+    required: bool
+    approved: bool
+    decided: datetime | None
+    covers: str = "The artwork as these stitches show it. It is no machine test."
 
 
 class JobIn(Input):
@@ -100,6 +144,8 @@ class Version(Row):
     source_id: UUID
     engine: str
     sha256: str
+    parent_id: UUID | None = None
+    change: dict | None = None
 
 
 class Job(Row):
@@ -390,6 +436,7 @@ def create_app(cfg=None):
         return dict(
             id=a.user,
             limitations=LIMITATIONS,
+            experimental=s.experimental,
             limits=dict(
                 bytes=s.max_upload_bytes,
                 side=s.max_side,
@@ -551,25 +598,46 @@ def create_app(cfg=None):
 
         return await run_in_threadpool(save)
 
+    def store_version(a, p, source, sha256, config, parent=None, change=None):
+        if config.size > s.preview:
+            raise Problem("RESOURCE_LIMIT_EXCEEDED")
+        if config.controller and not s.experimental:
+            raise Problem("EXPERIMENTAL_DISABLED", 409)
+        return a.save(
+            d.DesignVersion(
+                project_id=p.id,
+                source_id=source,
+                sha256=sha256,
+                config=config.model_dump(),
+                engine=ENGINE,
+                parent_id=parent.id if parent else None,
+                change=change,
+            ),
+            p.workspace_id,
+            "version",
+        )
+
     @api.post("/projects/{pid}/versions", status_code=201)
     def version(pid: UUID, body: VersionIn, a: A) -> Version:
         p = a.project(pid, True)
         src = a.db.get(d.SourceUpload, body.source_id)
         if not src or src.project_id != pid:
             raise Problem("UPLOAD_NOT_FOUND", 404)
-        if body.config.size > s.preview:
-            raise Problem("RESOURCE_LIMIT_EXCEEDED")
-        return a.save(
-            d.DesignVersion(
-                project_id=pid,
-                source_id=src.id,
-                sha256=src.sha256,
-                config=body.config.model_dump(),
-                engine=ENGINE,
-            ),
-            p.workspace_id,
-            "version",
-        )
+        config, parent = body.config, None
+        if config.object_revisions:
+            # Only the edit routes create them, from published objects.
+            raise Problem("EDITS_NEED_PARENT")
+        if body.keep_edits_from:
+            parent = a.db.get(d.DesignVersion, body.keep_edits_from)
+            if not parent or parent.project_id != pid:
+                raise Problem("VERSION_NOT_FOUND", 404)
+            old = Design(**parent.config)
+            if parent.source_id != src.id or not editing.same_reading(old, config):
+                raise Problem("EDITS_NEED_SAME_READING", 409)
+            config = Design(
+                **{**config.model_dump(), "object_revisions": old.object_revisions}
+            )
+        return store_version(a, p, src.id, src.sha256, config, parent)
 
     @api.get("/projects/{pid}/versions")
     def versions(pid: UUID, a: A, page: Paging) -> list[Version]:
@@ -681,9 +749,122 @@ def create_app(cfg=None):
             a.db, select(d.Artifact).where(d.Artifact.attempt_id == attempt), d.Artifact
         )
 
-    def download(a, f, j):
+    def published(a, j, name):
+        """One file of the finished attempt, or None."""
+        return a.db.scalar(
+            select(d.Artifact).filter_by(attempt_id=current(a, j), name=name)
+        )
+
+    def finished(a, jid, expected):
+        """(job, version, project, objects, review) of exactly the expected stitches."""
+        j = a.job(jid)
+        v, p = a.version(j.version_id)
+        a.permit(p.workspace_id, write=True)
+        native = published(a, j, "design.stai")
+        graph, review = (
+            published(a, j, name) for name in ("object_graph.json", "review.json")
+        )
+        if not native or native.sha256 != expected:
+            raise Problem("VERSION_CHANGED", 409)
+        if v.engine != ENGINE:
+            raise Problem("ENGINE_VERSION_MISMATCH", 409)
+        if not graph or not review:
+            raise Problem("NOT_AN_OBJECT_VERSION", 409)
+        read = (store.read(f.key, s.artifact_bytes, f.sha256) for f in (graph, review))
+        return j, v, p, editing.open_graph(next(read)), json.loads(next(read))
+
+    def derived(a, j, v, p, config, change):
+        note = dict(change, job=str(j.id))
+        # Reading and checking objects takes a moment. Only now lock the project.
+        p = a.project(p.id, True)
+        return store_version(a, p, v.source_id, v.sha256, config, v, note)
+
+    @api.post("/jobs/{jid}/objects", status_code=201)
+    def edit_objects(jid: UUID, body: ObjectEdits, a: A) -> Version:
+        """Save changed objects as a new version. The finished one stays as it is."""
+        j, v, p, graph, _ = finished(a, jid, body.expected)
+        config = editing.revised(Design(**v.config), graph, [body.edits])
+        change = dict(kind="edit", title="Edited objects", edits=body.edits)
+        return derived(a, j, v, p, config, change)
+
+    @api.post("/jobs/{jid}/proposals/{key}", status_code=201)
+    def accept(jid: UUID, key: str, body: ProposalIn, a: A) -> Version:
+        """Save one offered change as a new version of its own."""
+        j, v, p, graph, review = finished(a, jid, body.expected)
+        title, edits = editing.accepted(review, key, body.places)
+        config = editing.revised(Design(**v.config), graph, [edits])
+        change = dict(kind="proposal", title=title, proposal=key, places=body.places)
+        return derived(a, j, v, p, config, change)
+
+    @api.post("/jobs/{jid}/candidates", status_code=201)
+    def candidate(jid: UUID, body: CandidateIn, a: A) -> Version:
+        """Save a version to compare: small changes at this size, or a larger size."""
+        j, v, p, graph, review = finished(a, jid, body.expected)
+        old = Design(**v.config)
+        change = dict(kind=body.mode)
+        if body.mode == "optimized":
+            titles, groups = editing.optimized(review, graph)
+            config = editing.revised(old, graph, groups)
+            change["title"] = "; ".join(titles)
+        else:
+            config = editing.enlarged(old, review, body.width_mm)
+            change["title"] = f"Read again at a width of {config.width_mm:g} mm"
+            change["edits_left_behind"] = len(old.object_revisions)
+        return derived(a, j, v, p, config, change)
+
+    def approval(a, j, v):
+        native = published(a, j, "design.stai")
+        if not native:
+            raise Problem("ARTIFACT_NOT_FOUND", 404)
+        last = a.db.scalar(
+            select(d.VersionApproval)
+            .filter_by(version_id=v.id, native=native.sha256)
+            .order_by(d.VersionApproval.created.desc(), d.VersionApproval.id)
+            .limit(1)
+        )
+        return Approval(
+            job_id=j.id,
+            native=native.sha256,
+            required=bool(v.config.get("object_revisions")),
+            approved=bool(last and last.approved),
+            decided=last.created if last else None,
+        )
+
+    @api.get("/jobs/{jid}/approval")
+    def get_approval(jid: UUID, a: A) -> Approval:
+        j = a.job(jid)
+        return approval(a, j, a.version(j.version_id)[0])
+
+    @api.post("/jobs/{jid}/approval")
+    def approve(jid: UUID, body: ApprovalIn, a: A) -> Approval:
+        """An owner or admin decides about exactly these stitches. All decisions stay."""
+        j = a.job(jid)
+        v, p = a.version(j.version_id, True)
+        a.permit(p.workspace_id, manage=True)
+        now = approval(a, j, v)
+        if now.native != body.expected:
+            raise Problem("VERSION_CHANGED", 409)
+        row = d.VersionApproval(
+            version_id=v.id,
+            job_id=j.id,
+            user_id=a.user,
+            native=now.native,
+            approved=body.approved,
+        )
+        action = "approve" if body.approved else "withdraw_approval"
+        a.save(row, p.workspace_id, action)
+        return approval(a, j, v)
+
+    def download(a, f, j, acknowledged=False):
         if not f or current(a, j) != f.attempt_id:
             raise Problem("ARTIFACT_NOT_FOUND", 404)
+        test = f.name.startswith("experimental-")
+        if test and not acknowledged:
+            raise Problem("EXPERIMENTAL_NOT_ACKNOWLEDGED", 409)
+        if test or f.name.endswith(".dst"):
+            now = approval(a, j, a.version(j.version_id)[0])
+            if now.required and not now.approved:
+                raise Problem("APPROVAL_REQUIRED", 409)
         if f.name.endswith(".dst") and (
             j.machine != "EXPORTED" or j.quality != "SUPPORTED"
         ):
@@ -699,7 +880,11 @@ def create_app(cfg=None):
         )
 
     @api.get("/artifacts/{aid}/download", response_class=StreamingResponse)
-    def artifact(aid: UUID, a: A):
+    def artifact(
+        aid: UUID,
+        a: A,
+        acknowledge: Literal["unverified-machine-test"] | None = None,
+    ):
         f = a.db.get(d.Artifact, aid)
         if not f:
             raise Problem("ARTIFACT_NOT_FOUND", 404)
@@ -707,7 +892,7 @@ def create_app(cfg=None):
             job = a.job(a.db.get(d.JobAttempt, f.attempt_id).job_id)
         except Problem as exc:
             raise Problem("ARTIFACT_NOT_FOUND", 404) from exc
-        return download(a, f, job)
+        return download(a, f, job, acknowledge is not None)
 
     @api.get("/versions/{vid}/simulation", response_class=StreamingResponse)
     def simulation(vid: UUID, a: A):

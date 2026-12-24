@@ -6,10 +6,13 @@ from dataclasses import asdict, replace
 from hashlib import sha256
 from io import BytesIO, StringIO
 from time import perf_counter
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from PIL import Image
 from shapely.geometry import MultiPolygon, Polygon
+from stitchai_engine import controller
 from stitchai_engine.compact import compact_pass, local_skeleton
+from stitchai_engine.controller_cli import package
 from stitchai_engine.decomposition import column, cuts, partition, taper
 from stitchai_engine.grid_planning import capability, compile_planned
 from stitchai_engine.image import load_image
@@ -131,6 +134,32 @@ def machine(doc, c, s, files, *, planned=False):
         }
     )
     return "EXPORTED", None
+
+
+def controller_test(doc, c, s, files, status):
+    """Optional test package for one controller. It never counts as an export.
+
+    Only a deployment for qualified operators turns this on. The package holds its
+    warning, the controller settings and the decoded movements beside the DST.
+    """
+    if not c.controller or status == "EXPORTED":
+        return None
+    note = dict(profile=c.controller, status="REJECTED", warning=controller.WARNING)
+    note["settings"] = controller.PROFILES[c.controller][1]
+    if not s.experimental:
+        return dict(note, status="DISABLED", reason="EXPERIMENTAL_DISABLED")
+    limits = Profile(width=c.hoop_width, height=c.hoop_height, records=s.records)
+    try:
+        candidate = controller.prepare(doc, c.controller, limits)
+    except ValueError as error:
+        return dict(note, reason=str(error))
+    out = BytesIO()
+    with ZipFile(out, "w", ZIP_DEFLATED) as z:
+        for name, content in package(doc, c.controller, limits, candidate).items():
+            # A fixed date keeps equal input byte-identical.
+            z.writestr(ZipInfo(name, (1980, 1, 1, 0, 0, 0)), content, ZIP_DEFLATED)
+    files[f"experimental-{c.controller}.zip"] = out.getvalue()
+    return dict(note, status="EXPERIMENTAL", reason=None)
 
 
 def process(data, c, s, stage=lambda *args: None, *, export=True, recovery=False):
@@ -948,6 +977,9 @@ def _process(data, c, s, stage, export, recovery):
             if quality == "SUPPORTED"
             else ("REJECTED", "EXPORT_NOT_ELIGIBLE")
         )
+    test = None
+    if export and quality == "SUPPORTED":
+        test = controller_test(doc, c, s, files, status)
     files["export_validation.json"] = canonical(
         dict(status=status.lower(), reason=reason)
     )
@@ -1031,6 +1063,8 @@ def _process(data, c, s, stage, export, recovery):
             )
         },
     )
+    if test:
+        report["controller"] = test
     files["configuration.json"] = canonical(c.model_dump())
     files["validation.json"] = canonical(report)
     files["artifact_manifest.json"] = canonical(

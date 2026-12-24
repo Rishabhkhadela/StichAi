@@ -21,7 +21,6 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    model_serializer,
     model_validator,
 )
 from starlette.concurrency import run_in_threadpool
@@ -107,28 +106,7 @@ class Edit(BaseModel):
 
 
 class LocalDesign(Design):
-    """Studio settings. The object fields are local and leave no trace when unused."""
-
-    interpretation: Literal["regions", "objects", "auto"] = "regions"
-    artwork: int | None = Field(None, ge=0, le=15)
-    crop: tuple[int, int, int, int] | None = None
-    exclude: list[tuple[int, int, int, int]] = Field(default=[], max_length=8)
-    object_revisions: list[dict] = Field(default=[], max_length=200)
-
-    @model_serializer(mode="wrap")
-    def compact(self, handler):
-        # Versions saved before these fields existed must keep their exact hash.
-        out = handler(self)
-        for key, empty in (
-            ("interpretation", "regions"),
-            ("artwork", None),
-            ("crop", None),
-            ("exclude", []),
-            ("object_revisions", []),
-        ):
-            if key in out and out[key] == empty:
-                del out[key]
-        return out
+    """Studio settings. The hosted service uses the same ones."""
 
 
 class ObjectRevision(LocalDesign):

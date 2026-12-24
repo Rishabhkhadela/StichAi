@@ -1,3 +1,4 @@
+import os
 import sys
 from pathlib import Path
 
@@ -29,3 +30,13 @@ def directory_link():
             assert link.is_junction()
 
     return create
+
+
+@pytest.fixture
+def w(tmp_path):
+    """The hosted API on its own database and queue, with a fresh workspace."""
+    if os.getenv("STITCHAI_ENV") != "test":
+        pytest.skip("requires isolated migrated PostgreSQL and Redis")
+    from workflow11 import Workflow
+
+    return Workflow(tmp_path)

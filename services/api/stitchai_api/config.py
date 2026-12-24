@@ -9,6 +9,7 @@ from pydantic import (
     Field,
     PositiveInt,
     SecretStr,
+    model_serializer,
     model_validator,
 )
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -57,6 +58,8 @@ class Settings(BaseSettings):
     ingress_per_minute: PositiveInt = 2400
     worker_memory_kib: int = Field(786432, ge=131072, le=8388608)
     upload_slots: int = Field(2, ge=1, le=16)
+    # Controller test files are for qualified operators. A deployment turns them on.
+    experimental: bool = False
 
     @model_validator(mode="after")
     def check(self):
@@ -129,10 +132,21 @@ class Settings(BaseSettings):
         return self
 
 
+# Settings added after the first saved versions, with the value that means "unused".
+LATER: dict = dict(
+    controller=None,
+    interpretation="regions",
+    artwork=None,
+    crop=None,
+    exclude=[],
+    object_revisions=[],
+)
+
+
 class Design(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     schema_version: Literal[1] = 1
-    width_mm: float = Field(30, ge=1, le=300)
+    width_mm: float = Field(30, ge=1, le=400)
     max_colors: int = Field(8, ge=1, le=16)
     merge_delta: float = Field(0, ge=0, le=10)
     bounds: Literal["artwork", "canvas"] = "artwork"
@@ -148,10 +162,30 @@ class Design(BaseModel):
     compensation_mm: float = Field(0, ge=0, le=1)
     optimized: bool = True
     machine: Literal["strict-dst"] = "strict-dst"
+    # Test file for one controller, beside the strict check. Never a qualified export.
+    controller: (
+        Literal["brother-pr1050x-j5", "brother-pr1050x-j8", "melco-summit-j4"] | None
+    ) = None
     hoop_width: float = Field(100, ge=1, le=500)
     hoop_height: float = Field(100, ge=1, le=500)
     size: int = Field(384, ge=128, le=1536)
     fabric: Literal["linen", "plain", "dark", "denim"] = "linen"
+    # "regions" traces flat color areas. "objects" reads lines, fills and layers.
+    # "auto" keeps a complete region result and tries objects otherwise.
+    interpretation: Literal["regions", "objects", "auto"] = "regions"
+    artwork: int | None = Field(None, ge=0, le=15)
+    crop: tuple[int, int, int, int] | None = None
+    exclude: list[tuple[int, int, int, int]] = Field(default=[], max_length=8)
+    object_revisions: list[dict] = Field(default=[], max_length=200)
+
+    @model_serializer(mode="wrap")
+    def compact(self, handler):
+        # Versions saved before these fields existed must keep their exact hash.
+        out = handler(self)
+        for key, empty in LATER.items():
+            if key in out and out[key] == empty:
+                del out[key]
+        return out
 
     @model_validator(mode="after")
     def layers(self):
