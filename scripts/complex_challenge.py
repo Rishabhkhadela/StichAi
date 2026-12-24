@@ -731,6 +731,13 @@ def attempt(key, width, folder, mode="fidelity", smallest=None, manifest=MANIFES
     return json.loads(saved.read_text(encoding="utf-8"))
 
 
+def _finished(folder):
+    """The result of a simplified run that went through all of its proposals."""
+    saved = folder / "row.json"
+    row = json.loads(saved.read_text(encoding="utf-8")) if saved.exists() else {}
+    return row if "proposals_tried_mm2" in row else None
+
+
 def run(out, sizes, ids, jobs, optimized, manifest=MANIFEST):
     """Every design at every size. A crowded picture is also run as a simplified one."""
     names = [c["id"] for c in cases(manifest) if not ids or c["id"] in ids]
@@ -743,6 +750,10 @@ def run(out, sizes, ids, jobs, optimized, manifest=MANIFEST):
         area = rows[0].get("proposed_smallest_area_mm2")
         if area:
             other, tried = folder.with_name(folder.name + "-simplified"), []
+            row = _finished(other)
+            if row:
+                rows.append(row)
+                return rows
             while area and len(tried) < 4:
                 # Division of touching shapes can show that more has to go.
                 if tried:
