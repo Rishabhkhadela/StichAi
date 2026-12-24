@@ -417,3 +417,27 @@ def test_a_change_beside_a_lost_mark_is_taken_back():
     before = dict(lost_marks=[dict(at_mm=[1, 1])])
     after = dict(lost_marks=[dict(at_mm=[1, 1]), dict(at_mm=[2, 2])])
     assert modes._newly_lost(before, after) == [[2, 2]]
+
+
+def test_a_grown_mark_never_takes_away_the_order_of_the_threads():
+    """Two marks that cross the order of two threads once blocked a whole design."""
+    graph = small_graph(
+        thing("blue", "fill", box(-9, -4, -1, 4), technique="directional_fill"),
+        thing(
+            "red",
+            "fill",
+            box(1, -4, 9, 4),
+            technique="directional_fill",
+            color="ink-01",
+        ),
+        thing("dot-1", "mark", box(-5.2, -0.15, -4.8, 0.15), color="ink-01"),
+        thing("dot-2", "mark", box(4.8, -0.15, 5.2, 0.15)),
+    )
+    edits = [dict(op="grow_mark", object=k) for k in ("dot-1", "dot-2")]
+    details = [dict(at_mm=[0, 0], to_mm=1, edits=[n]) for n in range(2)]
+    both = apply_edits(graph, edits)
+    assert not modes._threads_have_an_order(both)
+    kept, changed = modes._applied(graph, dict(edits=edits, details=details))
+    assert [e["object"] for e in kept["edits"]] == ["dot-1"]
+    assert changed.get("dot-2").kind == "mark"
+    assert modes._threads_have_an_order(changed)

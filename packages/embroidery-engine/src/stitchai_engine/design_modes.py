@@ -21,7 +21,7 @@ from shapely.geometry import Point, Polygon
 from . import fidelity, imaging, linework, size_limits
 from .interpret import InterpretConfig, interpret
 from .object_conversion import differences, hold_for_review
-from .object_digitizer import digitize, plan_object
+from .object_digitizer import color_blocks, digitize, plan_object, region_id
 from .object_graph import MOST_EDITS, GraphError, apply_edits
 from .source_audit import _lab, scene
 
@@ -347,13 +347,19 @@ def _applied(graph, proposal):
     that every other edit still gets in. The result is the same as one after another.
     """
     edits, kept = proposal["edits"], []
+    ordered = _threads_have_an_order(graph)
 
     def split(graph, places):
         try:
-            return apply_edits(graph, [edits[n] for n in places], trial=True), places
+            done = apply_edits(graph, [edits[n] for n in places], trial=True)
+            # A blue mark on green and a green one on blue leave no order of threads.
+            # Without it nothing in the design can be ordered, so one of them waits.
+            if not ordered or _threads_have_an_order(done):
+                return done, places
         except GraphError:
-            if len(places) == 1:
-                return graph, []
+            pass
+        if len(places) == 1:
+            return graph, []
         middle = len(places) // 2
         graph, first = split(graph, places[:middle])
         graph, second = split(graph, places[middle:])
@@ -367,6 +373,11 @@ def _applied(graph, proposal):
     for at in range(0, len(kept), MOST_EDITS):
         graph = apply_edits(graph, [edits[n] for n in kept[at : at + MOST_EDITS]])
     return _part(proposal, kept), graph
+
+
+def _threads_have_an_order(graph):
+    sewn = {region_id(o) for o in graph.active if o.kind != "mark"}
+    return bool(color_blocks(graph, sewn)[0])
 
 
 def _newly_lost(before, after):
