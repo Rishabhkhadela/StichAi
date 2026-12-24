@@ -84,11 +84,10 @@ const $=id=>document.getElementById(id),pct=v=>v==null?"–":(100*v).toFixed(1)+
 const ids=[...new Set(ROWS.map(r=>r.id))];let id=ids[0],run=null,z=1,x=0,y=0;
 const esc=t=>String(t??"–").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const rank=r=>r.technical=="failed"?"bad":r.clean?"good":"part";
-const word={good:"all targets met",part:"needs review",bad:"not converted"};
 function list(){$("list").innerHTML="";for(const k of ids){const rs=ROWS.filter(r=>r.id==k);
 const m=rs.find(r=>r.width_mm==100&&r.mode=="fidelity")||rs[0],b=document.createElement("button");
 b.type="button";b.setAttribute("aria-current",k==id);
-b.innerHTML=`<i class="${rank(m)}"></i><span>${esc(m.title)}</span><small>${esc(m.category)} · ${m.width_mm} mm: ${word[rank(m)]}</small>`;
+b.innerHTML=`<i class="${rank(m)}"></i><span>${esc(m.title)}</span><small>${esc(m.category)} · ${m.width_mm} mm: ${esc(m.state)}</small>`;
 b.onclick=()=>{id=k;pick(null)};$("list").append(b)}}
 function pick(r){const rs=ROWS.filter(r=>r.id==id);run=r||rs.find(r=>r.width_mm==100&&r.mode=="fidelity")||rs[0];
 $("sizes").innerHTML="";for(const q of rs){const b=document.createElement("button");b.type="button";
@@ -173,6 +172,10 @@ def facts(row, before):
                         share(row.get("color_shift", {}).get("share")),
                     ],
                     [
+                        "Parts too close to the ground color, share of the picture",
+                        share(row.get("pale_parts_share")),
+                    ],
+                    [
                         "Openings kept, fixed measure",
                         f"{f['openings']['kept']} of {f['openings']['found']}",
                     ],
@@ -211,6 +214,31 @@ def facts(row, before):
     if before:
         out.append(("Before this work, same picture and size", [["Result", before]]))
     return out
+
+
+COMPLETE = "with every mark"
+
+
+def state(row):
+    """One line about a run that does not sound better than it is."""
+    if row["technical"] == "failed":
+        return "not converted"
+    strict = row["strict_dst"] == "exported"
+    if not strict and not row.get("experimental"):
+        return "no machine file"
+    kind = "strict file" if strict else "experimental files"
+    if row["mode"] == "simplified":
+        return f"{kind} of a simplified picture, needs approval"
+    if row["mode"] == "optimized":
+        return f"{kind} after proposed changes, needs approval"
+    if row["basis"] == "as drawn":
+        return f"{kind} {COMPLETE}"
+    small, gone = row["objects"]["too_small"], []
+    if small:
+        gone.append(f"{small} tiny marks")
+    if "pale parts" in row["basis"]:
+        gone.append("pale parts")
+    return f"{kind} without {' and '.join(gone)}, needs approval"
 
 
 def machine(key, f):
@@ -258,7 +286,8 @@ def main():
                 width_mm=row["width_mm"],
                 mode=row.get("mode", "fidelity"),
                 technical=row["technical"],
-                clean=row["native"] == "complete" and "files" in row,
+                clean=state(row).endswith(COMPLETE),
+                state=state(row),
                 folder=path.parent.name,
                 views=sorted(files),
                 files_of=files,

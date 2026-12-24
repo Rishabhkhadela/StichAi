@@ -381,3 +381,27 @@ def test_light_and_shadow_of_one_thread_stay_one():
     assert painted._one_hue(lit, shadow)
     olive, gold = (np.array(v, dtype=float) for v in ((65, -2, 34), (63, 6, 21)))
     assert not painted._one_hue(olive, gold)
+
+
+def test_a_pale_part_between_drawn_shapes_is_named_and_a_stain_is_not():
+    green, white, ink = (205, 213, 179), (230, 223, 205), (59, 60, 51)
+    im = Image.new("RGB", (300, 200), green)
+    pen = ImageDraw.Draw(im)
+    pen.ellipse([20, 40, 140, 160], fill=ink)
+    pen.ellipse([26, 46, 134, 154], fill=white)
+    without = painted.read(im)
+    share = np.pi * 54**2 / (300 * 200)
+    assert without.metrics["pale_inside_share"] == pytest.approx(share, rel=0.12)
+    assert any("not sewn" in n and "between drawn shapes" in n for n in without.notes)
+    # The same tone on bare paper is a stain. It changes nothing.
+    pen.ellipse([190, 60, 270, 140], fill=white)
+    stained = painted.read(im)
+    found = [r.metrics["pale_inside_share"] for r in (without, stained)]
+    assert found[1] == pytest.approx(found[0], rel=0.05)
+    assert len(stained.art.palette) == len(without.art.palette)
+    # A shape with nothing pale in it gets no such note.
+    pen.rectangle([0, 0, 300, 200], fill=green)
+    pen.ellipse([20, 40, 140, 160], fill=ink)
+    plain = painted.read(im)
+    assert not plain.metrics["pale_inside"]
+    assert not any("between drawn shapes" in n for n in plain.notes)

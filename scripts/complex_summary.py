@@ -11,7 +11,10 @@ from collections import Counter
 from pathlib import Path
 from statistics import median
 
+from complex_challenge import ranked
+
 LIMIT_S = 180
+LIMIT = "controller limit"
 # The targets of the owner's directive. They are compared, never adjusted.
 MISSING, WRONG, NATIVE, FILES, OPENINGS = 0.02, 0.02, 0.95, 0.90, 0.95
 
@@ -52,6 +55,17 @@ def files_of(r):
     return [k for k in good if k == "strict"], [k for k in good if k != "strict"]
 
 
+def shown(r):
+    """Open causes without the one that every design with cuts has."""
+    found = ranked(r, r["causes"]) if done(r) else r["causes"]
+    return [v for v in found if not (v[0] == LIMIT and v[1].startswith("strict"))]
+
+
+def unchanged(r):
+    """The files hold everything that the picture shows, with nothing left out."""
+    return r.get("basis") == "as drawn"
+
+
 def rate(part, whole):
     return f"{part} of {whole} ({100 * part / whole:.0f} %)" if whole else "none"
 
@@ -80,6 +94,16 @@ def targets(rows):
             "At least one experimental DST",
             rate(sum(bool(files_of(r)[1]) for r in ok), n),
             "90 %",
+        ],
+        [
+            "– of these with every mark of the picture",
+            sum(bool(files_of(r)[1]) and unchanged(r) for r in ok),
+            "",
+        ],
+        [
+            "– of these without tiny marks or pale parts, needs approval",
+            sum(bool(files_of(r)[1]) and not unchanged(r) for r in ok),
+            "",
         ],
         ["Strict DST", rate(sum(bool(files_of(r)[0]) for r in ok), n), "–"],
         [
@@ -129,6 +153,11 @@ def designs(rows):
             continue
         f, o, t = r["fidelity"], r["objects"], r["travel"]
         strict, other = files_of(r)
+        made = "strict" if strict else f"{len(other)} experimental" if other else "no"
+        if (strict or other) and o["too_small"]:
+            made += f", {o['too_small']} tiny marks left out"
+        if (strict or other) and "pale parts" in r["basis"]:
+            made += ", pale parts left as cloth"
         body.append(
             [
                 name,
@@ -139,8 +168,8 @@ def designs(rows):
                 share(f["wrong_color_share"]),
                 share(r.get("color_shift", {}).get("share")),
                 f"{t['stitches']} / {t['cuts']}",
-                "strict" if strict else f"{len(other)} experimental" if other else "no",
-                "; ".join(f"{a}: {b}" for a, b in r["causes"][:2]) or "–",
+                made,
+                "; ".join(f"{a}: {b}" for a, b in shown(r)[:2]) or "–",
             ]
         )
     head = [
@@ -154,6 +183,55 @@ def designs(rows):
         "Stitches / cuts",
         "Files",
         "Largest open causes",
+    ]
+    return table(head, body)
+
+
+def spread(v):
+    return f"{v['median_mm']:.2f} / {v['p95_mm']:.2f}" if v else "–"
+
+
+def measures(rows):
+    """What the main table has no room for. These numbers have no limit of their own."""
+    body = []
+    several = len({r["width_mm"] for r in rows}) > 1
+    for r in filter(done, rows):
+        f, o, t = r["fidelity"], r["objects"], r["travel"]
+        kept = r["decorative_openings"]
+        named = o["sewable"] + o["too_small"]
+        body.append(
+            [
+                f"{r['id']}, {r['width_mm']:g} mm" if several else r["id"],
+                f"{o['complete']} / {named}, {f['lost_marks']} not recognized",
+                share(f["wrong_color_share_with_edges"]),
+                share(r.get("pale_parts_share")),
+                f"{kept['kept']} / {kept['found']}",
+                spread(f["centerline"]),
+                spread(f["boundary"]),
+                share((f["direction"] or {}).get("within_25_deg")),
+                share(f["overlap"]["share"]),
+                r["peak_landings"],
+                f"{f['stitch_mm']['shortest']:.2f} – {f['stitch_mm']['longest']:.2f}",
+                t["jumps"],
+                f"{t['jump_travel_mm'] / 1000:.1f} m",
+                f"{r['peak_memory_mb']} MB",
+            ]
+        )
+    head = [
+        "Design",
+        "Objects sewn, of all named",
+        "Wrong color with edges",
+        "Pale parts not sewn, of the picture",
+        "Openings kept",
+        "Center line off, median / 95 % (mm)",
+        "Boundary off, median / 95 % (mm)",
+        "Rows along the visible thread",
+        "Overlap",
+        "Most landings in 0.5 mm",
+        "Stitch length (mm)",
+        "Jumps",
+        "Needle-up travel",
+        "Memory",
     ]
     return table(head, body)
 
@@ -206,6 +284,8 @@ def main():
         print(table(["Target", "Result", "Wanted"], targets(mine)))
         print()
         print(designs(mine))
+        print("\nMore measures\n")
+        print(measures(mine))
     for mode in ("simplified", "optimized", "enlarged"):
         mine = [r for r in rows if r.get("mode") == mode]
         if mine:
@@ -214,7 +294,7 @@ def main():
     if len({r["width_mm"] for r in plain}) > 1:
         print("\n### Sizes\n")
         print(sizes(plain))
-    kinds = Counter(r["causes"][0][0] for r in plain if r["causes"])
+    kinds = Counter((shown(r) or [["none", ""]])[0][0] for r in plain)
     print("\n### Largest open cause of every run\n")
     print(table(["Cause", "Runs"], kinds.most_common()))
 

@@ -29,6 +29,8 @@ The five designs of `datasets/dst1321/independent.json` are not used here. Their
 | Crowded pictures | When the engine refuses a picture with too many shapes, it names a smallest area. The design is run again with that area, at most four times, and reported apart as *simplified* |
 | Time | 180 seconds for a conversion. A longer one counts as over the limit, also when it finishes. The process is stopped after 900 seconds, including measuring and drawing |
 | Timing | The 100 mm runs go one after the other, with nothing else running |
+| Size of a design file | A native file holds at most 32 MB. A design whose file would be larger counts as failed, with the size as its reason |
+| Failures | A refusal, a crash and a stopped process are results. They stay in every total |
 | Attempts | One for each design, size and mode |
 
 Nobody accepts an omission, a proposal or another size during a run.
@@ -42,7 +44,7 @@ Nobody accepts an omission, a proposal or another size during a run.
 | Supported | Complete, no open question, and all five limits below are kept |
 | Strict DST | An ordinary file without experimental cut markers |
 | Experimental DST | A file for a named machine profile. No such profile has been confirmed on a machine |
-| Marks left out | A file without the marks that are smaller than one stitch. It is a proposal and needs the owner's approval |
+| Marks left out | A file without the marks that are smaller than one stitch, or without pale parts. It is a proposal and needs the owner's approval |
 | Physical quality | Unverified for every design |
 
 ## Limits and measures
@@ -61,6 +63,8 @@ The other measures come from `source-fidelity-1`: center line and boundary devia
 
 **A stricter look at color, without a limit.** `source-pixels-4` calls a color wrong from a CIELAB distance of 30 on. Olive leaves sewn in gold thread pass that test. The reports therefore also give the *color shift*: the share of the evenly colored area whose thread is more than 20 away from the picture. It decides nothing, and it does not replace the fixed measure.
 
+**Pale parts.** `source-pixels-4` only counts what differs from the ground by at least 45 of 255 in one color channel. White petals on pale green paper stay below that, so they can be missing without any trace in the numbers. The engine does not sew them, because a stain on old paper differs from the ground just as much. It names them: parts between drawn shapes that are more than 9 away from the ground in CIELAB. The reports give their share of the picture. From 0.3% on, a file does not count as made with every mark, and it needs approval.
+
 Every DST is decoded by two independent readers. The previews show the stitches decoded from the bytes of the file, not the plan.
 
 ### What was corrected in the comparison, before the freeze
@@ -69,6 +73,7 @@ Every DST is decoded by two independent readers. The previews show the stitches 
 
 ### What the measures do not show
 
+* When one picture pixel is wider than the 0.25 mm tolerance, thread at the edge of a shape can count as thread on bare ground although the shape is right. The report names this cause as *insufficient source resolution*. The design still counts as held.
 * A line may have gaps of up to about 0.5 mm without counting as missing. The review pictures show them.
 * Pencil lines with very low contrast do not count as drawn. When they are sewn, they appear as thread on bare ground.
 * Cloth texture in a photograph can count as missing thread.

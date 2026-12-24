@@ -5,6 +5,7 @@ import json
 from types import SimpleNamespace
 
 import complex_challenge as challenge
+import complex_report as report
 import complex_summary as summary
 import numpy as np
 import pytest
@@ -104,3 +105,26 @@ def test_a_merged_color_shows_in_the_stricter_look():
     seen.owner[:, 100:] *= 2
     seen.names, graph.colors["olive"] = ["gold", "olive"], [150, 160, 70]
     assert challenge.color_shift(seen, graph)["share"] == 0
+
+
+def test_a_file_without_tiny_marks_never_reads_like_a_complete_one():
+    row = dict(
+        technical="complete",
+        strict_dst="blocked",
+        experimental=["brother-pr1050x-j8"],
+        mode="fidelity",
+        basis="as drawn",
+        objects=dict(too_small=12),
+    )
+    assert report.state(row).endswith(report.COMPLETE) and summary.unchanged(row)
+    less = dict(row, basis="small marks left out, needs approval")
+    assert "without 12 tiny marks, needs approval" in report.state(less)
+    assert not summary.unchanged(less)
+    pale = dict(row, basis="pale parts left as cloth, needs approval")
+    pale["objects"] = dict(too_small=0)
+    assert report.state(pale).endswith("without pale parts, needs approval")
+    assert not summary.unchanged(pale)
+    for mode in ("simplified", "optimized"):
+        assert "needs approval" in report.state(dict(row, mode=mode))
+    assert report.state(dict(row, experimental=[])) == "no machine file"
+    assert report.state(dict(row, technical="failed")) == "not converted"

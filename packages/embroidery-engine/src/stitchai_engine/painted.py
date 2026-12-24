@@ -336,6 +336,8 @@ def read(
     for k in range(1, len(colors)):
         sizes = imaging.components(owner == k, limit=400000)[1]
         shapes.append(sizes[1:][sizes[1:] >= (inner_px or smallest_px)])
+    inside = _pale_inside(rgb, base, seen | drawn, ignored)
+    pale = sum(n for _, n in inside) / max(1, int((~ignored).sum()))
     metrics = dict(
         shapes=sum(map(len, shapes)),
         ground_rgb=[int(round(float(v))) for v in colors[0]],
@@ -345,6 +347,9 @@ def read(
         colors=len(colors) - 1,
         # Color and pixels of areas that hardly differ from the ground. Not sewn.
         left_as_ground=[dict(rgb=c, pixels=n) for c, n in weak],
+        # Parts between drawn shapes that are paler still. They are named, not sewn.
+        pale_inside=[dict(rgb=c, pixels=n) for c, n in inside],
+        pale_inside_share=round(pale, 4),
         specks_joined=specks,
         specks_joined_px=pixels,
         # Mean distance between picture and thread color. Large means many shades.
@@ -363,12 +368,58 @@ def read(
         notes.append(
             f"very pale areas near rgb {listed} were read as ground and are not sewn"
         )
+    if pale >= 0.003:
+        listed = ", ".join(str(c) for c, _ in inside[:3])
+        notes.append(
+            f"parts between drawn shapes near rgb {listed}, {pale:.1%} of the picture,"
+            " hardly differ from the ground and are not sewn"
+        )
     if specks:
         notes.append(
             f"{specks} specks too small to sew were joined to their surroundings"
         )
     shapes = np.sort(np.concatenate(shapes or [np.zeros(0)]))[::-1]
     return Reading(art, tuple(notes), metrics, shapes)
+
+
+def _pale_inside(rgb, base, drawn, ignored, apart=9.0, smallest=25):
+    """Parts that hardly differ from the ground, but lie between drawn shapes.
+
+    White petals on pale green paper are an example. A stain on old paper differs from
+    the ground just as much, so sewing by color alone would sew stains. What tells them
+    apart is the border: drawn shapes enclose a petal, bare paper surrounds a stain, and
+    the shadow along a shape has bare paper on one side.
+    Returns [(color, pixels)], the largest first. They are named and not sewn.
+    """
+    calm = imaging.gaussian(_lab(rgb).astype(np.float32), 0.8)
+    far = np.linalg.norm(calm - base, axis=2) > apart
+    part = imaging.opening(far & ~drawn & ~ignored, 1.0)
+    labels, sizes = imaging.components(part, limit=400000)
+    ys, xs = np.nonzero(labels)
+    which = labels[ys, xs]
+    order = np.argsort(which, kind="stable")
+    ys, xs = ys[order], xs[order]
+    ends = np.cumsum(sizes[1:])
+    found = []
+    for k in np.flatnonzero(sizes[1:] >= smallest) + 1:
+        mine = slice(ends[k - 1] - sizes[k], ends[k - 1])
+        y, x = ys[mine], xs[mine]
+        spot = tuple(slice(max(0, v.min() - 5), v.max() + 6) for v in (y, x))
+        area = labels[spot] == k
+        ring = imaging.dilate(area, 3.0) & ~imaging.dilate(area, 1.0)
+        if not ring.any() or drawn[spot][ring].mean() < 0.7:
+            continue
+        tone = np.median(calm[y, x], axis=0)
+        for one in found:
+            if np.linalg.norm(one[0] - tone) < 8:
+                one[1] += len(y)
+                break
+        else:
+            found.append([tone, len(y)])
+    found.sort(key=lambda v: -v[1])
+    return [
+        ([int(round(float(v))) for v in _rgb(t[None, None])[0, 0]], n) for t, n in found
+    ]
 
 
 def _palette(calm, base, ignored, max_colors):

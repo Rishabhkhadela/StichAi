@@ -298,6 +298,10 @@ def extra_at_edges(v):
     return round(float(near[extra].mean()), 3)
 
 
+# The engine names pale parts from this share of the picture on.
+PALE = 0.003
+
+
 def causes(row):
     """Every open problem of one run as (kind, detail), the largest first."""
     out = []
@@ -316,6 +320,9 @@ def causes(row):
             out.append(("color reading", text + ", mostly lines of low contrast"))
     if (a["wrong_color_share"] or 0) > 0.02:
         out.append(("color separation", f"{a['wrong_color_share']:.1%} wrong color"))
+    if row.get("pale_parts_share", 0) >= PALE:
+        text = f"{row['pale_parts_share']:.1%} of the picture hardly differs from the"
+        out.append(("color too close to the ground", text + " ground and is not sewn"))
     if a["lost_marks"]:
         out.append(("segmentation", f"{a['lost_marks']} marks not recognized"))
     for text, n in Counter(
@@ -337,7 +344,22 @@ def causes(row):
     for key, f in files.items():
         if "blocked" in f:
             out.append(("controller limit", f"{key}: {f['blocked']}"))
-    return [list(v) for v in out]
+    return ranked(row, [list(v) for v in out])
+
+
+def ranked(row, found):
+    """Causes with the largest share of the picture first, controller limits last."""
+    f = row["fidelity"]
+    size = {
+        "insufficient source resolution": f["extra_share"],
+        "color reading": f["extra_share"],
+        "color separation": f["wrong_color_share"] or 0,
+        "color too close to the ground": row.get("pale_parts_share", 0),
+        "controller limit": -1,
+    }
+    for kind in KIND.values():
+        size[kind] = f["missing_share"]
+    return sorted(found, key=lambda v: -size.get(v[0], 0))
 
 
 KIND = {
@@ -609,6 +631,10 @@ def one(key, width, out, mode="fidelity", smallest=None, manifest=MANIFEST):
         fidelity=measures,
         decorative_openings=decorative_openings(seen),
         color_shift=color_shift(seen, graph),
+        # Parts that hardly differ from the ground. The fixed measures do not see them.
+        pale_parts_share=(graph.metrics.get("prepared") or {}).get(
+            "pale_inside_share", 0.0
+        ),
         extra_at_edges=extra_at_edges(seen),
         missing_mm2=losses(seen, graph, doc),
         peak_landings=peak_landings(doc),
@@ -622,6 +648,8 @@ def one(key, width, out, mode="fidelity", smallest=None, manifest=MANIFEST):
     ready, folder = None, out
     if quality == "SUPPORTED":
         ready, row["basis"] = doc, "as drawn"
+        if row["pale_parts_share"] >= PALE:
+            row["basis"] = "pale parts left as cloth, needs approval"
         if mode == "optimized":
             # Proposed changes are not approved artwork.
             folder, row["basis"] = out / "proposal", "proposed changes, needs approval"
@@ -634,6 +662,8 @@ def one(key, width, out, mode="fidelity", smallest=None, manifest=MANIFEST):
             folder.mkdir()
             (folder / "design.stai").write_bytes(canonical(other))
             ready, row["basis"] = other, "small marks left out, needs approval"
+            if row["pale_parts_share"] >= PALE:
+                row["basis"] = "small marks and pale parts left out, needs approval"
         else:
             row["still_open"] = problems
     data = None
