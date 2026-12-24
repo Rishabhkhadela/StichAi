@@ -361,3 +361,59 @@ def test_a_large_design_is_not_planned_again_without_a_chance(monkeypatch):
     # A small design tries every end, because that is quick.
     monkeypatch.setattr(object_digitizer, "FEW", 40)
     assert object_digitizer._worth_rejoining(moves, objects) == ["a", "b", "c", "d"]
+
+
+def test_edits_that_fit_are_applied_like_one_after_another(monkeypatch):
+    """One edit that fails must not take others with it, and a full set is divided."""
+    graph = small_graph(
+        *(thing(f"fill-{n:03d}", "fill", box(3 * n, 0, 3 * n + 2, 2)) for n in range(9))
+    )
+    names = [f"fill-{n:03d}" for n in (0, 1, 77, 2, 3, 88, 4, 5, 6)]
+    edits = [dict(op="confirm", object=k) for k in names]
+    edits = [e if n != 4 else dict(op="nothing") for n, e in enumerate(edits)]
+    details = [dict(at_mm=[0, 0], to_mm=1, edits=[n]) for n in range(len(edits))]
+    proposal = dict(key="test", edits=edits, details=details)
+    one, wanted = graph, []
+    for n, e in enumerate(edits):
+        try:
+            one = apply_edits(one, [e])
+        except GraphError:
+            continue
+        wanted.append(n)
+    assert wanted == [0, 1, 3, 6, 7, 8]
+    kept, changed = modes._applied(graph, proposal)
+    assert kept["edits"] == [edits[n] for n in wanted]
+    assert [d["edits"] for d in kept["details"]] == [[n] for n in range(6)]
+    assert changed.objects == one.objects and changed.revision == graph.revision + 1
+    assert changed.parent_sha256 == graph.sha256
+    # A real revision holds a limited number of edits. The rest goes into a second one.
+    monkeypatch.setattr(modes, "MOST_EDITS", 4)
+    again, parts = modes._applied(graph, proposal)
+    assert again == kept and parts.objects == one.objects
+    assert parts.revision == graph.revision + 2
+
+
+def test_a_change_beside_a_lost_mark_is_taken_back():
+    ring = [[0, 0], [8, 0], [8, 1], [0, 1]]
+    proposal = dict(
+        key="test",
+        edits=[
+            dict(op="widen_opening", object="fill-001", outline=ring),
+            dict(op="grow_mark", object="mark-001"),
+            dict(op="grow_mark", object="mark-002"),
+        ],
+        details=[
+            dict(at_mm=[4, 0.5], to_mm=1.0, edits=[0]),
+            dict(at_mm=[4, 9], to_mm=[0.9, 0.4], edits=[1]),
+            dict(at_mm=[20, 9], to_mm=[0.9, 0.4], edits=[2]),
+        ],
+    )
+    # The end of a long opening is far from its middle, and still beside the mark.
+    left = modes._beside(proposal, [[8.5, 0.5]])
+    assert [e["object"] for e in left["edits"]] == ["mark-001", "mark-002"]
+    assert [d["edits"] for d in left["details"]] == [[0], [1]]
+    left = modes._beside(proposal, [[4, 8]])
+    assert [e["object"] for e in left["edits"]] == ["fill-001", "mark-002"]
+    before = dict(lost_marks=[dict(at_mm=[1, 1])])
+    after = dict(lost_marks=[dict(at_mm=[1, 1]), dict(at_mm=[2, 2])])
+    assert modes._newly_lost(before, after) == [[2, 2]]

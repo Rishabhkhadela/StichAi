@@ -11,6 +11,7 @@ No mode replaces the approved artwork. A proposal is only a suggestion until the
 accepts it.
 """
 
+import copy
 import math
 from dataclasses import dataclass, field, replace
 
@@ -20,8 +21,8 @@ from shapely.geometry import Point, Polygon
 from . import fidelity, imaging, linework, size_limits
 from .interpret import InterpretConfig, interpret
 from .object_conversion import differences, hold_for_review
-from .object_digitizer import digitize
-from .object_graph import GraphError, apply_edits
+from .object_digitizer import digitize, plan_object
+from .object_graph import MOST_EDITS, GraphError, apply_edits
 from .source_audit import _lab, scene
 
 MODES = ("fidelity", "optimized", "enlarged")
@@ -274,25 +275,28 @@ def reviewed(raw, graph, revisions=(), *, mode="optimized", progress=lambda *_: 
     return candidate(mode, raw, graph, progress=progress)
 
 
-def candidate(mode, raw, graph, *, offered=(), progress=lambda *_: None):
-    document, travel = digitize(graph, progress=progress)
+def candidate(
+    mode, raw, graph, *, offered=(), progress=lambda *_: None, known=None, explain=True
+):
+    document, travel = digitize(graph, progress=progress, known=known)
     progress("comparing with source")
     measures, audit = fidelity.measure(raw, graph, document)
     found = differences(audit)
     if found and document["status"] == "supported":
         document = hold_for_review(document, "source_difference", "; ".join(found))
-    limits = size_limits.analyse(raw, graph, document, audit)
+    limits = size_limits.analyse(raw, graph, document, audit) if explain else {}
     return Candidate(
         mode, graph, document, travel, measures, audit, limits, found, list(offered)
     )
 
 
-def optimized(raw, base, *, rounds=2, progress=lambda *_: None):
+def optimized(raw, base, *, rounds=3, progress=lambda *_: None):
     """Apply every size proposal of the base design, dropping those that do not work.
 
-    Returns the candidate with one graph revision per accepted kind of change. Thread
-    merges are offered, never applied.
+    Returns the candidate with one graph revision per accepted kind of change, or more
+    where one revision cannot hold them all. Thread merges are offered, never applied.
     """
+    plans = {}
     seen = scene(raw, base.graph, base.document)
     offered = proposals(base.graph, base.limits, seen)
     active = [p for p in offered if not p.get("separate")]
@@ -300,18 +304,27 @@ def optimized(raw, base, *, rounds=2, progress=lambda *_: None):
     for _ in range(rounds):
         graph, used = base.graph, []
         for p in active:
-            kept = usable(graph, p)
+            kept, graph = _applied(graph, p)
             if kept["edits"]:
-                graph = apply_edits(graph, kept["edits"])
                 used.append(kept)
         if not used:
             return replace(base, mode="optimized", proposals=offered)
-        done = candidate("optimized", raw, graph, progress=progress)
+        # Most objects stay as they are from round to round. Each is planned once.
+        for o in () if graph.metrics.get("fabric") else graph.active:
+            if plans.get(o.id, (None,))[0] != o:
+                progress("sewing " + o.id)
+                plans[o.id] = o, plan_object(o)
+        again = copy.deepcopy(plans)
+        done = candidate(
+            "optimized", raw, graph, progress=progress, known=again, explain=False
+        )
         broken = _broken(base.document, done.document)
-        if not broken:
+        spots = _newly_lost(base.audit, done.audit)
+        if not broken and not spots:
             break
-        active = [_without(p, broken) for p in used]
+        active = [_beside(_without(p, broken), spots) for p in used]
         active = [p for p in active if p["edits"]]
+    done.limits = size_limits.analyse(raw, done.graph, done.document, done.audit)
     kept = {p["key"]: p for p in used}
     for p in used:
         if p["key"] == "widen_openings":
@@ -324,14 +337,56 @@ def optimized(raw, base, *, rounds=2, progress=lambda *_: None):
 
 def usable(graph, proposal):
     """The proposal with only those edits that the graph accepts."""
-    kept = []
-    for n, e in enumerate(proposal["edits"]):
+    return _applied(graph, proposal)[0]
+
+
+def _applied(graph, proposal):
+    """The usable part of a proposal, and the graph with it.
+
+    Edits that fit are applied together. Where one does not fit, halves are tried, so
+    that every other edit still gets in. The result is the same as one after another.
+    """
+    edits, kept = proposal["edits"], []
+
+    def split(graph, places):
         try:
-            graph = apply_edits(graph, [e])
+            return apply_edits(graph, [edits[n] for n in places], trial=True), places
         except GraphError:
-            continue
-        kept.append(n)
-    return _part(proposal, kept)
+            if len(places) == 1:
+                return graph, []
+        middle = len(places) // 2
+        graph, first = split(graph, places[:middle])
+        graph, second = split(graph, places[middle:])
+        return graph, first + second
+
+    trial = graph
+    for at in range(0, len(edits), MOST_EDITS):
+        trial, good = split(trial, list(range(at, min(len(edits), at + MOST_EDITS))))
+        kept += good
+    # Trials leave no trace in the history: one revision for each full set of edits.
+    for at in range(0, len(kept), MOST_EDITS):
+        graph = apply_edits(graph, [edits[n] for n in kept[at : at + MOST_EDITS]])
+    return _part(proposal, kept), graph
+
+
+def _newly_lost(before, after):
+    """Marks of the picture that a change took the thread from."""
+    known = {tuple(v["at_mm"]) for v in before["lost_marks"]}
+    return [v["at_mm"] for v in after["lost_marks"] if tuple(v["at_mm"]) not in known]
+
+
+def _beside(proposal, spots, reach=1.0):
+    """The proposal without the changes next to a lost mark."""
+    edits, near = proposal["edits"], set()
+    for d in proposal["details"]:
+        rings = [edits[n]["outline"] for n in d["edits"] if "outline" in edits[n]]
+        if rings:
+            place, wide = Polygon(rings[0]), reach
+        else:
+            place, wide = Point(d["at_mm"]), reach + np.max(d["to_mm"]) / 2
+        if any(place.distance(Point(s)) < wide for s in spots):
+            near.update(d["edits"])
+    return _part(proposal, [n for n in range(len(edits)) if n not in near])
 
 
 def _part(proposal, kept):

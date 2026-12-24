@@ -192,6 +192,25 @@ def test_marks_are_compared_with_thread_and_not_with_the_outline():
     assert missed.area > 0.9 * o.polygon.area
 
 
+def test_a_dot_beside_a_listed_dot_gets_a_line_of_its_own():
+    im = Image.new("RGB", (700, 700), (90, 60, 45))
+    pen = ImageDraw.Draw(im)
+    pen.rectangle([175, 175, 525, 525], fill=(230, 220, 190))
+    # Two dots of 0.45 mm with a gap of a third of a millimeter.
+    for x in (70, 77):
+        pen.rectangle([x, 70, x + 3, 73], fill=(230, 220, 190))
+    raw = png(im)
+    cfg = InterpretConfig(width_mm=40, crop=(0, 0, 700, 700), color_reading="colors")
+    graph = interpret(raw, cfg)
+    marks = [o for o in graph.active if o.kind == "mark"]
+    assert len(marks) == 2 and unlisted(raw, graph) == []
+    # The audit is content with one of them. The list has to miss the other one.
+    for gone in marks:
+        rest = tuple(o for o in graph.objects if o.id != gone.id)
+        (missed,) = unlisted(raw, replace(graph, objects=rest))
+        assert missed.area == pytest.approx(0.2, abs=0.05)
+
+
 def test_body_wider_than_a_line_is_no_lattice():
     assert not _heavy(network(0.7).buffer(0).difference(Point(20, 20).buffer(4)))
     assert _heavy(network(3.0))

@@ -418,8 +418,8 @@ def unlisted(raw, graph, sewn=None, tiny=0.35):
     size = counts * v.unit**2
     share = np.where(size < 0.2, 0.85, np.where(size < tiny, 0.6, 0.4))
     some = (hit < share * counts) & (size >= LOST)
-    named = _listed(graph, known.shape, v.unit, v.pixel).ravel()
-    some &= np.bincount(labels.ravel(), named, len(counts)) < 0.5 * counts
+    named = _named(graph, v).ravel()
+    some &= np.bincount(labels.ravel(), named, len(counts)) < 0.25 * counts
     some[0] = False
     if not some.any():
         return out
@@ -445,6 +445,26 @@ def unlisted(raw, graph, sewn=None, tiny=0.35):
             )
         )
     return out
+
+
+def _named(graph, v):
+    """Pixels of the marks themselves.
+
+    The audit is content with a listed mark within half a millimeter. A dot beside a
+    listed dot would then never get a line of its own in the list.
+    """
+    known = Image.new("1", v.size)
+    pen = ImageDraw.Draw(known)
+    for o in graph.objects:
+        if o.kind != "mark" or o.review == "excluded":
+            continue
+        if o.polygon is not None:
+            pen.polygon([v.pixel(*p) for p in o.polygon.exterior.coords], fill=1)
+        for s in o.strokes:
+            for p, wide in zip(s.points, s.widths):
+                (x, y), r = v.pixel(*p), wide / 2 / v.unit
+                pen.ellipse([x - r, y - r, x + r, y + r], fill=1)
+    return imaging.dilate(np.asarray(known), 0.1 / v.unit)
 
 
 def _paint(mask, shape, v):

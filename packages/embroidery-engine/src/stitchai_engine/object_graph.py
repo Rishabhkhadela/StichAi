@@ -43,6 +43,8 @@ REVIEW = ("automatic", "needs_confirmation", "confirmed", "excluded")
 # A dotted ground alone has thousands of marks that are listed and not sewn. How many
 # objects may be sewn is a smaller limit of its own, `InterpretConfig.max_objects`.
 MAX_OBJECTS = 5000
+# Changes that one revision may hold.
+MOST_EDITS = 500
 IDENT = re.compile(r"[a-z0-9][a-z0-9-]{0,79}")
 
 
@@ -347,10 +349,14 @@ class ObjectGraph:
 # --- user edits ---------------------------------------------------------------
 
 
-def apply_edits(graph, edits):
-    """Return a new revision. The input graph and its history stay untouched."""
-    if not isinstance(edits, (list, tuple)) or not 0 < len(edits) <= 500:
-        raise GraphError("one to 500 edits required")
+def apply_edits(graph, edits, *, trial=False):
+    """Return a new revision. The input graph and its history stay untouched.
+
+    A trial only shows whether the edits fit. It has no place in the history, so the
+    slow hash of the graph before it is left out.
+    """
+    if not isinstance(edits, (list, tuple)) or not 0 < len(edits) <= MOST_EDITS:
+        raise GraphError(f"one to {MOST_EDITS} edits required")
     objects = {o.id: o for o in graph.objects}
     relations = list(graph.relations)
     colors = {k: list(v) for k, v in graph.colors.items()}
@@ -476,7 +482,7 @@ def apply_edits(graph, edits):
         relations=tuple(relations),
         colors=colors,
         revision=graph.revision + 1,
-        parent_sha256=graph.sha256,
+        parent_sha256="0" * 64 if trial else graph.sha256,
         edits=(*graph.edits, *(dict(e, revision=graph.revision + 1) for e in edits)),
     )
 
