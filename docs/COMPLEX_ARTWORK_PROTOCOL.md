@@ -65,7 +65,7 @@ The other measures come from `source-fidelity-1`: center line and boundary devia
 
 **Pale parts.** `source-pixels-4` only counts what differs from the ground by at least 45 of 255 in one color channel. White petals on pale green paper stay below that, so they can be missing without any trace in the numbers. The engine does not sew them, because a stain on old paper differs from the ground just as much. It names them: parts between drawn shapes that are more than 9 away from the ground in CIELAB. The reports give their share of the picture. From 0.3% on, a file does not count as made with every mark, and it needs approval.
 
-Every DST is decoded by two independent readers. The previews show the stitches decoded from the bytes of the file, not the plan.
+Every DST is decoded by two independent readers. The previews show the stitches decoded from the bytes of the file, not the plan. The background of a picture is read as cloth and gets no thread, so a design is only right on cloth of about that color. `complex_report.py --cloth` names the color and draws every decoded file on it.
 
 ### What was corrected in the comparison, before the freeze
 

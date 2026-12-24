@@ -1,15 +1,25 @@
 """Interactive visual comparison of a complex artwork run, as one local web page.
 
-    complex_report.py RUN_FOLDER [--before SUMMARY.json]
+    complex_report.py RUN_FOLDER [--before SUMMARY.json] [--cloth]
 
 The page needs no server and loads nothing from the network. Pictures stay in the run
 folder. Everything it shows is a simulation, not a photograph of embroidery.
+
+The background of a picture is read as cloth and gets no thread. ``--cloth`` draws every
+machine file once more on cloth of that color, because the design is only right on it.
 """
 
 import argparse
 import html
 import json
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
+
+import numpy as np
+from complex_challenge import Frame, save, sewn_from_file
+from PIL import Image
+from stitchai_engine.object_graph import ObjectGraph
+from stitchai_engine.source_audit import _tone
 
 VIEWS = (
     ("original", "Original picture"),
@@ -18,6 +28,7 @@ VIEWS = (
     ("families", "Stitch families"),
     ("stitches", "Stitch plan"),
     ("decoded", "Decoded DST"),
+    ("decoded_cloth", "Decoded DST on the cloth color"),
 )
 OVERLAYS = (
     ("missing", "Missing thread", "#e0008c"),
@@ -122,7 +133,34 @@ def share(v):
     return "not measured" if v is None else f"{v:.1%}"
 
 
-def facts(row, before):
+def cloth_color(case, graph):
+    """The background tone of the picture, which the design leaves open."""
+    with Image.open(case["file"]) as im:
+        x0, y0, x1, y1 = graph.source["crop_px"]
+        part = im.convert("RGB").crop((int(x0), int(y0), int(x1), int(y1)))
+    part.thumbnail((700, 700))
+    tone = _tone(np.asarray(part, dtype=np.float32))
+    return "#" + "".join(f"{round(float(c)):02x}" for c in tone)
+
+
+def on_cloth(case, folder):
+    """Draw the machine file of one run on cloth of the color that it needs."""
+    source = folder / "object_graph.json"
+    if not source.is_file():
+        return
+    graph = ObjectGraph.from_dict(json.loads(source.read_text(encoding="utf-8")))
+    color = cloth_color(case, graph)
+    (folder / "cloth.json").write_text(json.dumps(dict(color=color)), encoding="utf-8")
+    for home in (folder, folder / "marks_left_out"):
+        for path in sorted(home.glob("**/*.dst")):
+            doc = json.loads((home / "design.stai").read_text(encoding="utf-8"))
+            frame = Frame(graph, None)
+            sheet, pen = frame.sheet(color)
+            frame.legs(pen, sewn_from_file(path.read_bytes(), doc))
+            return save(sheet, folder / "decoded_cloth")
+
+
+def facts(row, before, cloth=None):
     """Every measurement of one run as titled tables."""
     if row["technical"] == "failed":
         out = [
@@ -192,6 +230,7 @@ def facts(row, before):
                 [
                     ["Size and hoop", f"{row['size_mm']} mm in {row['hoop_mm']} mm"],
                     ["Threads", row["threads"]],
+                    ["Cloth color this design needs", cloth or "not measured"],
                     ["Stitches", t["stitches"]],
                     ["Jumps", t["jumps"]],
                     ["Cuts", t["cuts"]],
@@ -263,21 +302,31 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("run", type=Path)
     p.add_argument("--before", type=Path)
+    p.add_argument("--cloth", action="store_true")
     p.add_argument("--manifest", default="datasets/complex_artwork/development.json")
     a = p.parse_args()
     cases = json.loads(Path(a.manifest).read_text(encoding="utf-8"))["cases"]
     known = {c["id"]: c for c in cases}
     place = {c["id"]: n for n, c in enumerate(cases)}
     before = json.loads(a.before.read_text(encoding="utf-8")) if a.before else {}
-    rows = []
-    for path in a.run.glob("*/row.json"):
+    found, rows = sorted(a.run.glob("*/row.json")), []
+    if a.cloth:
+        todo = []
+        for path in found:
+            row = json.loads(path.read_text(encoding="utf-8"))
+            todo.append((known[row["id"]], path.parent))
+        with ProcessPoolExecutor(3) as pool:
+            list(pool.map(on_cloth, *zip(*todo, strict=True)))
+    for path in found:
         row = json.loads(path.read_text(encoding="utf-8"))
+        color = path.parent / "cloth.json"
+        cloth = json.loads(color.read_text())["color"] if color.is_file() else None
         files = {
             f.stem: f.name
             for f in path.parent.iterdir()
             if f.suffix in (".webp", ".png", ".jpg")
         }
-        tables = facts(row, before.get(f"{row['id']}-{row['width_mm']:g}"))
+        tables = facts(row, before.get(f"{row['id']}-{row['width_mm']:g}"), cloth)
         rows.append(
             dict(
                 id=row["id"],

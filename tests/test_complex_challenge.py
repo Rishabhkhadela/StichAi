@@ -10,6 +10,10 @@ import complex_summary as summary
 import numpy as np
 import pytest
 from PIL import Image, ImageDraw
+from stitchai_engine.grid_planning import compile_planned
+from stitchai_engine.interpret import InterpretConfig, interpret
+from stitchai_engine.machine_export import Profile
+from stitchai_engine.object_digitizer import digitize
 from stitchai_engine.source_audit import Scene
 
 
@@ -142,3 +146,31 @@ def test_a_time_measured_alone_counts_only_for_the_same_stitches(tmp_path):
     bar, dot = summary.load(tmp_path)
     assert (bar["seconds"], bar["technical"]) == (90.0, "complete")
     assert (dot["seconds"], dot["technical"]) == (200.0, "over the time limit")
+
+
+def test_the_cloth_color_is_named_and_drawn_under_the_decoded_file(tmp_path):
+    """White thread on red cloth looked like a nearly empty design on cream cloth."""
+    im = Image.new("RGB", (300, 300), (184, 67, 15))
+    ImageDraw.Draw(im).rectangle([60, 60, 240, 240], fill="white")
+    source = tmp_path / "source.png"
+    im.save(source)
+    plans = {}
+    cfg = InterpretConfig(width_mm=30, crop=(0, 0, 300, 300), color_reading="colors")
+    graph = interpret(source.read_bytes(), cfg, plans=plans)
+    doc, _ = digitize(graph, known=plans)
+    data, *_ = compile_planned(doc, Profile(width=100, height=100))
+    folder = tmp_path / "run"
+    (folder / "experimental").mkdir(parents=True)
+    (folder / "object_graph.json").write_text(json.dumps(graph.to_dict()))
+    (folder / "design.stai").write_text(json.dumps(doc))
+    (folder / "experimental" / "design.dst").write_bytes(data)
+    report.on_cloth(dict(file=str(source)), folder)
+    assert json.loads((folder / "cloth.json").read_text())["color"] == "#b8430f"
+    with Image.open(folder / "decoded_cloth.webp") as seen:
+        w, h = seen.size
+        edge, middle = (
+            seen.getpixel((w // 20, h // 20)),
+            seen.getpixel((w // 2, h // 2)),
+        )
+    assert np.abs(np.subtract(edge, (184, 67, 15))).max() < 12
+    assert min(middle) > 150

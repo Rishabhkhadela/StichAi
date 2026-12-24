@@ -32,6 +32,9 @@ def load(folder):
             row["technical"] = (
                 "complete" if row["seconds"] <= LIMIT_S else "over the time limit"
             )
+        color = p.parent / "cloth.json"
+        if color.is_file():
+            row["cloth"] = json.loads(color.read_text("utf-8"))["color"]
         rows.append(row)
     begun = folder / "started.json"
     if begun.is_file():
@@ -214,6 +217,7 @@ def measures(rows):
         body.append(
             [
                 f"{r['id']}, {r['width_mm']:g} mm" if several else r["id"],
+                r.get("cloth", "–"),
                 f"{o['complete']} / {named}, {f['lost_marks']} not recognized",
                 share(f["wrong_color_share_with_edges"]),
                 share(r.get("pale_parts_share")),
@@ -231,6 +235,7 @@ def measures(rows):
         )
     head = [
         "Design",
+        "Cloth color it needs",
         "Objects sewn, of all named",
         "Wrong color with edges",
         "Pale parts not sewn, of the picture",
