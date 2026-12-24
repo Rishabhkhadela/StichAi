@@ -127,10 +127,13 @@ def test_a_file_without_tiny_marks_never_reads_like_a_complete_one():
     assert "without 12 tiny marks, needs approval" in report.state(less)
     assert not summary.unchanged(less)
     pale = dict(row, basis="pale parts left as cloth, needs approval")
+    pale["pale_parts_share"] = 0.01
     pale["objects"] = dict(too_small=0)
     assert report.state(pale).endswith("without pale parts, needs approval")
     assert not summary.unchanged(pale)
     for mode in ("simplified", "optimized"):
+        text = report.state(dict(pale, mode=mode, basis="proposed changes"))
+        assert text.endswith("without pale parts, needs approval")
         assert "needs approval" in report.state(dict(row, mode=mode))
     assert report.state(dict(row, experimental=[])) == "no machine file"
     assert report.state(dict(row, technical="failed")) == "not converted"

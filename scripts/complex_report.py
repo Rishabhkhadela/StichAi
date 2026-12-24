@@ -16,7 +16,7 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
-from complex_challenge import Frame, save, sewn_from_file
+from complex_challenge import PALE, Frame, save, sewn_from_file
 from PIL import Image
 from stitchai_engine.object_graph import ObjectGraph
 from stitchai_engine.source_audit import _tone
@@ -266,18 +266,19 @@ def state(row):
     if not strict and not row.get("experimental"):
         return "no machine file"
     kind = "strict file" if strict else "experimental files"
-    if row["mode"] == "simplified":
-        return f"{kind} of a simplified picture, needs approval"
-    if row["mode"] == "optimized":
-        return f"{kind} after proposed changes, needs approval"
-    if row["basis"] == "as drawn":
+    if row["mode"] == "fidelity" and row["basis"] == "as drawn":
         return f"{kind} {COMPLETE}"
     small, gone = row["objects"]["too_small"], []
     if small:
         gone.append(f"{small} tiny marks")
-    if "pale parts" in row["basis"]:
+    if row.get("pale_parts_share", 0) >= PALE:
         gone.append("pale parts")
-    return f"{kind} without {' and '.join(gone)}, needs approval"
+    if row["mode"] == "simplified":
+        kind += " of a simplified picture"
+    if row["mode"] == "optimized":
+        kind += " after proposed changes"
+    without = f" without {' and '.join(gone)}" if gone else ""
+    return f"{kind}{without}, needs approval"
 
 
 def machine(key, f):
