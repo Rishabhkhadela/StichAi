@@ -128,11 +128,14 @@ export function useImage(path?: string, attempt?: number) {
   }, [path, attempt]);
   return current?.path === path ? current?.url : undefined;
 }
-export async function download(f: FileRow, j: Job) {
+export async function download(f: FileRow, j: Job, acknowledged = false) {
   if (!allowed(f.name) || (/\.dst$/i.test(f.name) && !canDST(j)))
     throw Error("Download unavailable");
   const b = await request<Blob>(
-    "artifacts/" + f.id + "/download",
+    "artifacts/" +
+      f.id +
+      "/download" +
+      (acknowledged ? "?acknowledge=unverified-machine-test" : ""),
     undefined,
     "GET",
     undefined,

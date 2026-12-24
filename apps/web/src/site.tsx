@@ -339,6 +339,7 @@ function Shell({ uid, page }: { uid: string; page: string }) {
     queryKey: ["me"],
     queryFn: ({ signal }) =>
       read<{
+        experimental: boolean;
         limits: {
           bytes: number;
           side: number;
@@ -418,6 +419,7 @@ function Shell({ uid, page }: { uid: string; page: string }) {
         projects: projects.data,
         jobs: jobs.data,
         limits: me.data.limits,
+        experimental: me.data.experimental,
         switchTo,
         workspaces: list.data,
       }}

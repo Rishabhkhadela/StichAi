@@ -12,7 +12,7 @@ from benchmark_phase11 import artwork
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from PIL import Image
+from PIL import Image, ImageDraw
 from stitchai_api.config import Settings
 from stitchai_api.main import create_app
 
@@ -27,7 +27,7 @@ pub = json.loads(jwt.algorithms.ECAlgorithm.to_jwk(private.public_key()))
 api.state.auth.keys.fetch_data = lambda: {
     "keys": [{**pub, "kid": "studio", "alg": "ES256", "use": "sig"}]
 }
-users = {x + "@test.invalid": str(uuid4()) for x in ["studio", "guest", "expired"]}
+users = {x + "@test.invalid": str(uuid4()) for x in ["studio", "guest", "expired", "objects"]}
 if os.getenv("STUDIO_RECOVERY_SUBJECT"):
     from uuid import UUID
 
@@ -91,6 +91,16 @@ if os.getenv("STUDIO_PERF") == "1":
 for name in ("single", "multi", "rounded", "corridor", "lettering", "pointed", "straight", "hole"):
     (tmp / (name + ".png")).write_bytes(artwork(name))
 Image.open(tmp / "straight.png").convert("RGB").save(tmp / "straight.jpg")
+# Two layers, a dot, and two marks smaller than one stitch.
+k = 4
+im = Image.new("RGB", (240 * k, 140 * k), "white")
+pen = ImageDraw.Draw(im)
+pen.rectangle([20 * k, 56 * k, 220 * k, 82 * k], fill=(30, 45, 105))
+pen.line([60 * k, 14 * k, 70 * k, 126 * k], fill=(200, 150, 60), width=11 * k)
+pen.ellipse([150 * k, 92 * k, 190 * k, 132 * k], fill=(190, 25, 49))
+for x in (188, 228):
+    pen.rectangle([x * k, 20 * k, (x + 2) * k, 22 * k], fill=(190, 25, 49))
+im.resize((240, 140), Image.Resampling.LANCZOS).save(tmp / "layers.png")
 uvicorn.run(
     CORSMiddleware(
         api,

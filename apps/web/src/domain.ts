@@ -34,7 +34,7 @@ export type Report = S["Results"] & {
   };
 };
 export const numeric = {
-  width_mm: ["Design width", "mm", 1, 300, 30],
+  width_mm: ["Design width", "mm", 1, 400, 30],
   max_colors: ["Thread colors", "max", 1, 16, 8],
   merge_delta: ["Merge distance", "ΔE", 0, 10, 0],
   running_max_mm: ["Auto running limit", "mm", 0.5, 1, 0.9],
@@ -47,7 +47,16 @@ export const numeric = {
   hoop_height: ["Hoop height", "mm", 1, 500, 100],
   size: ["Preview size", "px", 128, 1024, 384],
 } as const;
-export type Design = S["Design"];
+// The server leaves these out of a saved version while they are unused.
+type Unused =
+  | "interpretation"
+  | "controller"
+  | "artwork"
+  | "crop"
+  | "exclude"
+  | "object_revisions";
+export type Design = Omit<S["Design"], Unused> &
+  Partial<Pick<S["Design"], Unused>>;
 export const defaults: Design = {
   schema_version: 1,
   width_mm: 30,
@@ -68,7 +77,18 @@ export const defaults: Design = {
   hoop_height: 100,
   size: 384,
   fabric: "linen",
+  interpretation: "auto",
 };
+export const readings = {
+  auto: "Automatic",
+  objects: "Objects and layers",
+  regions: "Color regions",
+} as const;
+// Object edits hold for one reading of the artwork only.
+export const sameReading = (a: Design, b: Design) =>
+  (["width_mm", "artwork", "crop", "exclude"] as const).every(
+    (k) => JSON.stringify(a[k] ?? null) === JSON.stringify(b[k] ?? null),
+  );
 export function check(d: Design) {
   for (const key of Object.keys(numeric) as (keyof typeof numeric)[]) {
     const [label, , min, max] = numeric[key];
@@ -132,9 +152,39 @@ export function explain(code: string) {
         ACCESS_DENIED: "Your workspace role does not allow this action.",
         INVALID_CONFIGURATION: "Review the fields and their limits.",
         RATE_LIMITED: "Too many requests. Please wait a minute.",
+        CHOOSE_ONE_ARTWORK:
+          "The picture shows several artworks. Enter the number of one of them under Artwork in the picture.",
+        UNSUPPORTED_GEOMETRY:
+          "This artwork cannot be read as drawn. Try Objects and layers, or a cleaner picture.",
+        STALE_REGION_SELECTION:
+          "The saved edits belong to another reading of this artwork.",
+        EDITS_NEED_SAME_READING:
+          "Object edits belong to one size and crop. Start a new version for the changed size.",
+        VERSION_CHANGED: "This version changed meanwhile. Reload the page.",
+        NOT_AN_OBJECT_VERSION:
+          "This version was read as color regions. Choose Objects and layers first.",
+        PROPOSAL_NOT_FOUND:
+          "This change is no longer offered for this version.",
+        INVALID_OBJECT_EDIT: "This edit does not work for this object.",
+        APPROVAL_REQUIRED:
+          "An owner or admin must approve the changed artwork before its machine files open.",
+        EXPERIMENTAL_DISABLED:
+          "Machine test files are turned off in this installation.",
+        EXPERIMENTAL_NOT_ACKNOWLEDGED:
+          "Confirm first that this is an unverified machine test.",
+        PROCESSING_TIMEOUT:
+          "The design took longer than allowed and was stopped. Nothing was lost. Retry, or use a simpler picture.",
+        WORKER_INTERRUPTED:
+          "The computer that made the stitches stopped unexpectedly. The artwork is safe. Retry the job.",
+        JOB_CANCELLED: "You cancelled this job.",
+        INTERNAL_ERROR:
+          "An unexpected error stopped this job. Its number helps support to find the cause.",
+        ENGINE_VERSION_MISMATCH:
+          "This version belongs to an older engine. Save it again to use the current one.",
       } as Record<string, string>
     )[code] || pretty(code)
   );
 }
 export const allowed = (name: string) =>
-  /^[a-z0-9_-]+\.(png|svg|json|html|csv|stai|dst)$/i.test(name);
+  /^[a-z0-9_-]+\.(png|svg|json|html|csv|stai|dst)$/i.test(name) ||
+  /^experimental-[a-z0-9-]+\.zip$/.test(name);

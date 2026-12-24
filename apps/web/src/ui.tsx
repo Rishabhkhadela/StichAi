@@ -8,6 +8,7 @@ export const WorkspaceContext = createContext<{
   projects: P[];
   jobs: HistoryRow[];
   limits: { bytes: number; side: number; pixels: number; preview: number };
+  experimental?: boolean;
   switchTo: (id: string) => void;
   workspaces: W[];
 } | null>(null);

@@ -30,6 +30,7 @@ import {
   type Job,
   type HistoryRow,
   type P,
+  type Design,
   type Version,
   type FileRow,
   type Report,
@@ -41,10 +42,12 @@ import {
   date,
   explain,
   check,
+  sameReading,
 } from "./domain";
 import { useImage, useList, read, request, download } from "./api";
 import { useGenerate, Config } from "./workspace";
 import { Viewport, change, useView, seek } from "./viewer";
+import { Objects, type ObjectReport, type Review } from "./objects";
 
 function Exports({
   files,
@@ -65,28 +68,30 @@ function Exports({
       {!canDST(j) && <button disabled>Design.dst unavailable</button>}
       {a.notice}
       <p role="status">{message}</p>
-      {files.map((f) => (
-        <button
-          className="file"
-          key={f.id}
-          disabled={a.busy || (f.name === "design.dst" && !canDST(j))}
-          onClick={() =>
-            a.run(async () => {
-              await download(f, j);
-              set(f.name + " verified · download started");
-            })
-          }
-        >
-          <FileDown />
-          <span>
-            {f.name}
-            <small>
-              {(f.size / 1024).toFixed(1)} KB · {pretty(f.validation)}
-            </small>
-          </span>
-          <Download />
-        </button>
-      ))}
+      {files
+        .filter((f) => !f.name.startsWith("experimental-"))
+        .map((f) => (
+          <button
+            className="file"
+            key={f.id}
+            disabled={a.busy || (f.name === "design.dst" && !canDST(j))}
+            onClick={() =>
+              a.run(async () => {
+                await download(f, j);
+                set(f.name + " verified · download started");
+              })
+            }
+          >
+            <FileDown />
+            <span>
+              {f.name}
+              <small>
+                {(f.size / 1024).toFixed(1)} KB · {pretty(f.validation)}
+              </small>
+            </span>
+            <Download />
+          </button>
+        ))}
     </>
   );
 }
@@ -335,7 +340,7 @@ function Editor({
   const { w } = useSpace(),
     a = useGenerate(),
     router = useRouter();
-  const [d, set] = useState(v.config),
+  const [d, set] = useState<Design>(v.config),
     [tab, select] = useState("Design"),
     [modal, show] = useState(""),
     [left, L] = useState(true),
@@ -376,6 +381,13 @@ function Editor({
     queryFn: ({ signal }) => read<Report>(root + "/results", signal),
     enabled: done,
   }).data;
+  const reviewPath = path("review.json");
+  const review = useQuery({
+    queryKey: ["review", reviewPath],
+    queryFn: ({ signal }) => read<Review>(reviewPath!, signal),
+    enabled: !!reviewPath,
+    staleTime: Infinity,
+  }).data;
   const source = useImage("versions/" + v.id + "/source", j?.number);
   const processed = useImage(path("processed.png"));
   const mode = useView((v) => v.mode);
@@ -413,6 +425,8 @@ function Editor({
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [changed]);
+  const edited = !!v.config.object_revisions?.length,
+    follows = edited && sameReading(d, v.config);
   function save(generate: boolean) {
     a.run(() =>
       a.submit(
@@ -421,6 +435,7 @@ function Editor({
         d,
         generate,
         !changed && generate ? v.id : undefined,
+        follows ? v.id : undefined,
       ),
     );
   }
@@ -458,7 +473,12 @@ function Editor({
           <History />
         </button>
         <span className="grow" />
-        {changed && <small>Unsaved settings</small>}
+        {changed && (
+          <small>
+            Unsaved settings
+            {edited && !follows ? " · object edits stay behind" : ""}
+          </small>
+        )}
         {w.role !== "viewer" && (
           <>
             <button
@@ -604,15 +624,17 @@ function Editor({
               <PanelRight />
             </button>
             {right &&
-              ["Design", "Validation"].map((t) => (
-                <button
-                  aria-pressed={t === tab}
-                  key={t}
-                  onClick={() => select(t)}
-                >
-                  {t}
-                </button>
-              ))}
+              ["Design", ...(review ? ["Objects"] : []), "Validation"].map(
+                (t) => (
+                  <button
+                    aria-pressed={t === tab}
+                    key={t}
+                    onClick={() => select(t)}
+                  >
+                    {t}
+                  </button>
+                ),
+              )}
           </div>
           {right &&
             (tab === "Design" ? (
@@ -625,6 +647,15 @@ function Editor({
                 )}
                 {j && <Status j={j} />}
               </>
+            ) : tab === "Objects" && j && r && review ? (
+              <Objects
+                j={j}
+                v={v}
+                versions={versions}
+                r={r as ObjectReport}
+                review={review}
+                files={files.data || []}
+              />
             ) : j ? (
               <Validation j={j} r={r} processed={processed} source={source} />
             ) : (

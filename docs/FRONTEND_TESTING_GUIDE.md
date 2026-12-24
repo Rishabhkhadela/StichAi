@@ -31,3 +31,16 @@ The loopback identity adapter is available only during the test. Use a separate 
 Browser evidence goes in outputs/phase12. Rerunning replaces those reports and screenshots. The audit and manifest describe the delivered run. Keep failure traces private because they can contain session data. CI checks generated contract drift, types, lint, Vitest, build and Playwright after backend verification. CI does not deploy.
 
 For a fresh full archive including the historical outputs, aggregate after the browser run and renderer benchmark. In apps/web run npm test -- --reporter=json --outputFile=/tmp/studio-unit.json. From the repository root run python scripts/report12.py /tmp/studio-unit.json. This checks the saved historical SHA-256 list and the generated API contract. It does not generate browser evidence on its own.
+
+## Object workflow and Windows
+
+`apps/web/e2e/objects.spec.ts` reads a drawing as objects, accepts one of two offered places, prepares the optimized version, compares three versions and approves the last one. Give a file name to run one workflow: `bash scripts/fullstack12.sh objects.spec.ts`.
+
+On Windows, use Git Bash and private PostgreSQL and Redis on their own ports. Celery has no prefork there, so the worker uses threads and has no hard time limit.
+
+```bash
+export STITCHAI_PYTHON="D:/path/to/python.exe" STITCHAI_POOL=threads
+export STITCHAI_CHROMIUM="C:/path/to/chrome.exe"
+export STITCHAI_ROOT="D:/short/path"   # long paths break private storage on Windows
+bash scripts/fullstack12.sh
+```

@@ -173,6 +173,12 @@ Choose **Read artwork as** before converting. *Automatic* keeps a complete regio
 
 Select an object on the canvas to change its technique, direction, row distance, thread or place in front, or to leave it out. Every change makes a new version. Undo and redo move between saved versions.
 
+## In the web app
+
+New designs start with *Automatic*. *Objects and layers* and *Color regions* can be chosen in the settings. A finished object version has an **Objects** tab with the same decisions as Studio: approval, offered changes with a choice for every place, candidates and a comparison table, details that are not sewn as drawn, threads, sewing order, layers with edits, and machine profiles. API_SPECIFICATION.md lists the requests behind it.
+
+Objects are sewn without underlay and without pull compensation. The fields for both apply to color regions only. A fabric recipe can add them for a study, but no sample has confirmed the amounts.
+
 ## Sew-out packets
 
 `scripts/object_sewout.py` builds packets in sewing order: single color, lettering, geometric, floral, linework, then cotton, knit and denim. Each has the facts of the plan, a thread chart, expected cuts and a blank record. Files without cuts are in `strict`. All others are in `experimental`, sorted by machine. The fabric samples use the same stitch types as the plain file, and the script refuses a pair that differs in anything else.

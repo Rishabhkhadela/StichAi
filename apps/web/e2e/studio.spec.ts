@@ -52,6 +52,9 @@ async function make(
   await p
     .getByLabel("Design width")
     .fill(hero ? "48" : fixture === "rounded" ? "26" : "30");
+  // These drawings test the color region path. Automatic may complete them.
+  if (/^(corridor|pointed|rounded)$/.test(fixture))
+    await p.getByLabel("Read artwork as").selectOption("regions");
   if (hero && name === "Summit Club") await shot(p, "design-configuration");
   await click(p, "Continue");
   if (hero) await p.getByLabel("Strategy").selectOption("tatami");
@@ -315,7 +318,7 @@ test("Real private design workflow", async ({ page: p, browser }) => {
       metrics[name + "_ms"] = Date.now() - t;
       await file.saveAs(out + name);
     }
-    execFileSync("python", [
+    execFileSync(process.env.STITCHAI_PYTHON || "python", [
       "-c",
       `from stitchai_engine.stai import parse,verify
 from stitchai_engine.machine_export import compile_export,Profile

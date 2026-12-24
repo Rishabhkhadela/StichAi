@@ -10,6 +10,7 @@ import {
   type HistoryRow,
   defaults,
   numeric,
+  readings,
   check,
   date,
   pretty,
@@ -362,7 +363,7 @@ export function Config({
   set: (x: Design) => void;
   section?: number;
 }) {
-  const { limits } = useSpace();
+  const { limits, experimental } = useSpace();
   function number(k: Field) {
     const [label, unit, min, max] = numeric[k];
     return (
@@ -401,6 +402,50 @@ export function Config({
             </select>
           </label>
           <small>Height follows the selected bounds.</small>
+          <label>
+            Read artwork as
+            <select
+              value={d.interpretation || "regions"}
+              onChange={(e) =>
+                set({
+                  ...d,
+                  interpretation: e.target.value as Design["interpretation"],
+                })
+              }
+            >
+              {Object.entries(readings).map(([k, t]) => (
+                <option key={k} value={k}>
+                  {t}
+                </option>
+              ))}
+            </select>
+          </label>
+          <small>
+            Automatic keeps the color region result when it is complete.
+            Otherwise it reads lines, columns, fills and layers.
+          </small>
+          {(d.interpretation || "regions") !== "regions" && (
+            <details>
+              <summary>Several artworks in one picture</summary>
+              <label>
+                Artwork in the picture (1 = first from the left)
+                <input
+                  type="number"
+                  min={1}
+                  max={16}
+                  value={d.artwork == null ? "" : d.artwork + 1}
+                  onChange={(e) =>
+                    set({
+                      ...d,
+                      artwork: e.target.value
+                        ? Math.max(0, e.target.valueAsNumber - 1)
+                        : null,
+                    })
+                  }
+                />
+              </label>
+            </details>
+          )}
         </>
       )}
       {section !== 2 && (
@@ -425,6 +470,13 @@ export function Config({
             Auto selects outlines, satin columns or fills by region. Explicit
             strategies apply to all regions.
           </p>
+          {(d.interpretation || "regions") !== "regions" && (
+            <p className="muted">
+              Objects and layers choose their own stitch types. They are sewn
+              without underlay or compensation, so these settings only apply to
+              color regions.
+            </p>
+          )}
           <details>
             <summary>Stitch parameters</summary>
             {(
@@ -480,6 +532,30 @@ export function Config({
             <p>Strict DST · centered hoop</p>
             {number("hoop_width")}
             {number("hoop_height")}
+            {experimental && (
+              <label>
+                Extra test file for trained operators
+                <select
+                  value={d.controller || ""}
+                  onChange={(e) =>
+                    set({
+                      ...d,
+                      controller: (e.target.value ||
+                        null) as Design["controller"],
+                    })
+                  }
+                >
+                  <option value="">None</option>
+                  {[
+                    "brother-pr1050x-j5",
+                    "brother-pr1050x-j8",
+                    "melco-summit-j4",
+                  ].map((k) => (
+                    <option key={k}>{k}</option>
+                  ))}
+                </select>
+              </label>
+            )}
           </details>
           <details>
             <summary>Preview appearance</summary>
@@ -519,16 +595,21 @@ export function useGenerate() {
     d: Design,
     generate: boolean,
     existing?: string,
+    edited?: string,
   ) {
     if (check(d)) throw Error(check(d));
-    const payload = JSON.stringify([pid, source, d, existing]);
+    const payload = JSON.stringify([pid, source, d, existing, edited]);
+    // The server copies object edits itself. It never takes them from a page.
+    const config = { ...d };
+    delete config.object_revisions;
     if (pending.current?.payload !== payload) {
       const v =
         existing ||
         (
           await request<Version>("projects/" + pid + "/versions", {
             source_id: source,
-            config: d,
+            config,
+            keep_edits_from: edited,
           })
         ).id;
       pending.current = { payload, vid: v, key: crypto.randomUUID() };
@@ -545,7 +626,9 @@ export function useGenerate() {
       : null;
     dirty.current = false;
     await a.cache.invalidateQueries();
-    navigate(() => a.go(job ? "/jobs/" + job.id : "/studio/" + pid + "?v=" + vid));
+    navigate(() =>
+      a.go(job ? "/jobs/" + job.id : "/studio/" + pid + "?v=" + vid),
+    );
     pending.current = null;
   }
   return { ...a, busy: a.busy || switching, submit };

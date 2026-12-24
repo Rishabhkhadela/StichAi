@@ -598,6 +598,29 @@ nav {
 .table small {
   margin-top: 4px;
 }
+.compare {
+  overflow-x: auto;
+  font-size: 12px;
+}
+.compare th,
+.compare td {
+  padding: 5px 10px 5px 0;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line);
+}
+.compare td,
+.compare button {
+  white-space: nowrap;
+}
+.compare th[scope] {
+  min-width: 96px;
+  font-weight: 500;
+}
+.compare button {
+  min-height: 24px;
+  padding: 2px 8px;
+}
 .search {
   max-width: 250px;
 }
@@ -1171,4 +1194,12 @@ pre {
     animation: none !important;
     transition: none !important;
   }
+}
+.swatch {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border: 1px solid #0003;
+  border-radius: 4px;
+  vertical-align: -2px;
 }
