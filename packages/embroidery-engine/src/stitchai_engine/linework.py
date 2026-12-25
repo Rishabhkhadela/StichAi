@@ -20,7 +20,7 @@ from functools import cached_property, lru_cache
 
 import numpy as np
 import shapely
-from shapely import buffer, covers, linestrings, prepare, union_all
+from shapely import buffer, covers, linestrings, polygons, prepare, union_all
 from shapely.geometry import LineString, MultiLineString, Point
 from shapely.ops import unary_union
 
@@ -76,6 +76,20 @@ class LineConfig:
 _IMPRINTS = Recent(4)
 
 
+def _strips(p, half):
+    """One flat strip for each leg: the corners and the order of `buffer`, bit by bit."""
+    step = p[1:] - p[:-1]
+    size = np.sqrt(step[:, 0] * step[:, 0] + step[:, 1] * step[:, 1])
+    if not (size > 1e-6).all():
+        # What a leg without length becomes is left to the library.
+        legs = linestrings(np.stack([p[:-1], p[1:]], axis=1))
+        return buffer(legs, half, cap_style="flat")
+    x, y = half * step[:, 0] / size, half * step[:, 1] / size
+    left, right = np.stack([-y, x], axis=1), np.stack([y, -x], axis=1)
+    a, b = p[:-1], p[1:]
+    return polygons(np.stack([b + left, b + right, a + right, a + left, b + left], 1))
+
+
 def imprint(needles, *, width=THREAD):
     """Area under the sewn thread, as one flat strip per stitch.
 
@@ -85,8 +99,7 @@ def imprint(needles, *, width=THREAD):
     p = np.asarray(needles, dtype=float)
 
     def make():
-        legs = linestrings(np.stack([p[:-1], p[1:]], axis=1))
-        return union_all(buffer(legs, width / 2, cap_style="flat"))
+        return union_all(_strips(p, width / 2))
 
     # One path is measured by its technique, by a repair and by the final report.
     return _IMPRINTS.get((p.tobytes(), width), make)

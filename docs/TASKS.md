@@ -1,6 +1,6 @@
 # Tasks
 
-Updated 2026-12-24.
+Updated 2026-12-25.
 
 ## Phase 1: foundation and preprocessing
 
@@ -226,7 +226,7 @@ Waiting for the owner:
 
 - [ ] Accept or refuse the four small marks and the narrow openings of reference A, each on its own.
 - [x] Allow one run of the independent cohort. Run on 2026-12-24 at `305694c`: 5 of 5 converted. The set is now development.
-- [ ] Supply a new set of customer artwork with confirmed rights, not looked at before its run.
+- [ ] Name a person outside the development who chooses new customer artwork and seals it with `scripts/unseen_set.py`. The rules are in UNSEEN_ARTWORK_PROTOCOL.md.
 - [ ] Run `diagnose-local.ps1` on the computer that reports WORKER INTERRUPTED. The cause there is not confirmed. Here the message appeared only after closing Studio during a job, and Retry finished the job.
 - [ ] Name a qualified operator and a machine for the sew-out packets.
 - [ ] Provide a private host and test accounts for the live checks in PRIVATE_STAGING_GUIDE.md.
@@ -256,3 +256,6 @@ Open engineering work:
 - [x] Give small accents a thread of their own. The flower centers of r04 are gold again.
 - [ ] Reach a small thread that lies far apart without a long move. This keeps the J5 or J8 file from r03, r07 and others.
 - [ ] Name a design as doubtful when many of its colors are lost, as in r02.
+- [x] Compare all 30 complex pictures again after the work on large designs and pale parts. See ADVANCED_SCALABLE_SEMANTIC_DIGITIZING.md: all 30 convert, 22 give experimental files, 5 more after a confirmation.
+- [ ] Run `notebooks/FOREGROUND_T4.ipynb` once on a real T4. It was only read and checked here.
+- [ ] Bring the designs above 180 s and the median time down. The profile is flat, so this needs work on several parts.

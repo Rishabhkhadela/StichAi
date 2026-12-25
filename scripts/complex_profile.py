@@ -95,16 +95,19 @@ def main():
     raw = Path(case["file"]).read_bytes()
     if sha(raw) != case["sha256"]:
         raise SystemExit("the artwork file has changed")
+    measure(raw, a.case, a.width, tuple(case["crop"]), a.out)
+
+
+def measure(raw, name, width, crop, out):
+    """Convert one picture, and write its times, memory and sizes into `out`."""
     me, watch = psutil.Process(), Watch()
-    row = dict(
-        id=a.case, width_mm=a.width, load_before=psutil.cpu_percent(1), error=None
-    )
+    row = dict(id=name, width_mm=width, load_before=psutil.cpu_percent(1), error=None)
     row["speed_before"] = speed()
     watch.thread.start()
     wall, cpu = time.perf_counter(), time.process_time()
-    cfg = InterpretConfig(width_mm=a.width, crop=tuple(case["crop"]))
+    cfg = InterpretConfig(width_mm=width, crop=crop)
     try:
-        result = convert(raw, cfg, name=a.case, progress=watch.progress)
+        result = convert(raw, cfg, name=name, progress=watch.progress)
     except (ValueError, RecursionError, MemoryError) as error:
         row["error"] = f"{type(error).__name__}: {error}"
         result = None
@@ -127,6 +130,7 @@ def main():
             objects=len(result.graph.objects),
             stitches=sum(c["op"] == "STITCH" for c in doc["commands"]),
             commands_sha256=hashlib.sha256(canonical(doc["commands"])).hexdigest(),
+            native_sha256=sha(native),
             document_mb=round(len(canonical(doc)) / 2**20, 2),
             stored_mb=round(len(native) / 2**20, 2),
             document_parts_mb={
@@ -141,7 +145,7 @@ def main():
         own_seconds=rounded(watch.own, 22),
         within_seconds=rounded(watch.within, 60),
     )
-    a.out.write_text(json.dumps(row, indent=1), encoding="utf-8", newline="\n")
+    out.write_text(json.dumps(row, indent=1), encoding="utf-8", newline="\n")
     print(row["id"], row["width_mm"], row["seconds"], "s", row["cpu_seconds"], "cpu s")
 
 

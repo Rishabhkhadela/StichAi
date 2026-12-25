@@ -105,3 +105,14 @@ def test_groups_that_hang_together_are_counted():
     assert crowded_order._groups(close) == 3
     close[2, 3] = close[3, 4] = True
     assert crowded_order._groups(close) == 1
+
+
+def test_a_generated_picture_is_timed_without_opening_a_list(tmp_path, monkeypatch):
+    import stress_objects
+
+    call = ["stress_objects.py", str(tmp_path), "8", "--time"]
+    monkeypatch.setattr(sys, "argv", call)
+    stress_objects.main()
+    row = json.loads((tmp_path / "stress-8.json").read_text(encoding="utf-8"))
+    assert row["error"] is None and row["objects"] >= 8
+    assert row["seconds"] > 0 and row["peak_memory_mb"] > 0

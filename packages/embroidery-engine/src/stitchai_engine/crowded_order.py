@@ -121,51 +121,56 @@ class Search:
             self.needs = Ranges(self.need)
         return self.go[-1]
 
-    def changes(self, some=None):
-        """(kind, i, e, j, gain): turn i..e in place, or move it behind place j."""
+    def changes(self, some=None, least=None):
+        """(kind, i, e, j, gain): turn i..e in place, or move it behind place j.
+
+        With `least`, only those that gain more than it. The sequence stays the same.
+        """
         n, s, cost, place = self.n, self.s, self.cost, self.place
         some = np.arange(1, n + 1) if some is None else some
-        out = []
         # Turn a stretch around. One of its new neighbors is a near one.
-        p = some[:, None] - 1
-        e = place[self.after[s[p[:, 0]]]]
-        a = np.broadcast_to(p + 1, e.shape)
-        out.append((a.ravel(), e.ravel()))
+        e = place[self.after[s[some - 1]]]
         e2 = place[self.after[s[some]]] - 1
-        e2 = np.where(e2 < 0, n, e2)
-        out.append((np.broadcast_to(some[:, None], e2.shape).ravel(), e2.ravel()))
-        i, e = (np.concatenate(v) for v in zip(*out))
+        e = np.concatenate([e, np.where(e2 < 0, n, e2)])
+        i = np.broadcast_to(np.concatenate([some, some])[:, None], e.shape)
         ok = (e > i) & (e <= n)
         i, e = i[ok], e[ok]
-        gain = cost[s[i - 1], s[i]] + cost[s[e], s[e + 1]]
-        gain -= cost[s[i - 1], s[e]] + cost[s[i], s[e + 1]]
+        before, first, last, after = s[i - 1], s[i], s[e], s[e + 1]
+        gain = cost[before, first] + cost[last, after]
+        gain -= cost[before, last] + cost[first, after]
         gain += (self.go[e] - self.go[i]) - (self.back[e] - self.back[i])
-        kind = np.zeros(len(i), dtype=np.int64)
-        rows = [np.stack([kind, i, e, i - 1])], [gain]
-        for size in range(1, min(PIECE, n - 1) + 1):
-            i = some[some + size - 1 <= n]
-            e = i + size - 1
-            a, b = s[i], s[e]
-            gone = cost[s[i - 1], a] + cost[b, s[e + 1]] - cost[s[i - 1], s[e + 1]]
-            inner = (self.back[e] - self.back[i]) - (self.go[e] - self.go[i])
-            for turned in range(2 if size > 1 else 1):
-                head, last = (b, a) if turned else (a, b)
-                j = np.hstack(
-                    [place[self.before[head]], (place[self.after[last]] - 1) % (n + 1)]
-                )
-                ii = np.broadcast_to(i[:, None], j.shape)
-                ok = (j < ii - 1) | (j > ii + size - 1)
-                row = np.nonzero(ok)[0]
-                j, ii = j[ok], ii[ok]
-                head, last = head[row], last[row]
-                gain = gone[row] + cost[s[j], s[j + 1]]
-                gain -= cost[s[j], head] + cost[last, s[j + 1]]
-                if turned:
-                    gain -= inner[row]
-                kind = np.full(len(j), 1 + turned)
-                rows[0].append(np.stack([kind, ii, ii + size - 1, j]))
-                rows[1].append(gain)
-        return np.concatenate(rows[0], axis=1).T, np.concatenate(rows[1])
+        if least is not None:
+            ok = gain > least
+            i, e, gain = i[ok], e[ok], gain[ok]
+        rows, gains = [np.stack([np.zeros_like(i), i, e, i - 1])], [gain]
+        # Short pieces of every length, straight and turned, all at once.
+        ways = [(1, 0), *((size, t) for size in range(2, PIECE + 1) for t in (0, 1))]
+        ways = [w for w in ways if w[0] < n]
+        if not ways:
+            return rows[0].T, gain
+        fits = [some[some + size - 1 <= n] for size, _ in ways]
+        i, count = np.concatenate(fits), [len(v) for v in fits]
+        size, turned = (np.repeat(v, count) for v in zip(*ways))
+        e = i + size - 1
+        a, b, front, behind = s[i], s[e], s[i - 1], s[e + 1]
+        gone = cost[front, a] + cost[b, behind] - cost[front, behind]
+        inner = (self.back[e] - self.back[i]) - (self.go[e] - self.go[i])
+        head, last = np.where(turned, b, a), np.where(turned, a, b)
+        j = np.hstack(
+            [place[self.before[head]], (place[self.after[last]] - 1) % (n + 1)]
+        )
+        row, column = np.nonzero((j < i[:, None] - 1) | (j > e[:, None]))
+        j = j[row, column]
+        head, last, x, y = head[row], last[row], s[j], s[j + 1]
+        gain = gone[row] + cost[x, y]
+        gain -= cost[x, head] + cost[last, y]
+        gain -= np.where(turned, inner, 0.0)[row]
+        if least is not None:
+            ok = np.flatnonzero(gain > least)
+            row, j, gain = row[ok], j[ok], gain[ok]
+        rows.append(np.stack([1 + turned[row], i[row], e[row], j]))
+        gains.append(gain)
+        return np.concatenate(rows, axis=1).T, np.concatenate(gains)
 
     def allowed(self, moves):
         """Changes that keep every layer relation."""
@@ -265,9 +270,8 @@ def descend(search, order, awake=None, rounds=2000):
     value, everywhere = search.load(order), awake is None
     for _ in range(rounds):
         some = None if awake is None else search.around(awake, 2)
-        moves, gain = search.changes(some)
-        good = np.flatnonzero(gain > LITTLE)
-        good = good[search.allowed(moves[good])]
+        moves, gain = search.changes(some, LITTLE)
+        good = np.flatnonzero(search.allowed(moves))
         if not len(good):
             if awake is None or not everywhere:
                 break

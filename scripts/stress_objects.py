@@ -1,12 +1,15 @@
 """Draw artwork with a known number of objects, for tests of large designs.
 
     stress_objects.py FOLDER 500 1000 1500 2000
+    stress_objects.py FOLDER 2000 --time
 
 Every motif holds a leaf, a petal that touches it, a flower middle inside the petal and
 a stem apart from them: four objects that differ in kind, color and neighbors. Shapes,
 turns and tones vary from motif to motif, and the paper has grain. The picture is drawn
 here from numbers, so there are no rights to clear, and what must be found is known.
-Writes one PNG for each count and a manifest for complex_profile.py.
+Writes one PNG for each count and a manifest with the counts. With `--time`, one picture
+is also converted and measured as in complex_profile.py. That script opens only known
+sets, so it cannot read a list that was made here.
 """
 
 import argparse
@@ -76,6 +79,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("folder", type=Path)
     p.add_argument("objects", type=int, nargs="+")
+    p.add_argument("--time", action="store_true", help="convert the last picture")
     a = p.parse_args()
     a.folder.mkdir(parents=True, exist_ok=True)
     rows = []
@@ -97,6 +101,13 @@ def main():
         print(rows[-1]["id"], im.size, f"{rows[-1]['width_mm']} mm", drawn, "objects")
     text = json.dumps(dict(cases=rows), indent=1)
     (a.folder / "manifest.json").write_text(text, encoding="utf-8")
+    if a.time:
+        from complex_profile import measure
+
+        last = rows[-1]
+        raw = Path(last["file"]).read_bytes()
+        saved = a.folder / f"{last['id']}.json"
+        measure(raw, last["id"], last["width_mm"], tuple(last["crop"]), saved)
 
 
 if __name__ == "__main__":

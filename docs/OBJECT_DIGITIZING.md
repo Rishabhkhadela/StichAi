@@ -233,7 +233,7 @@ Objects are sewn without underlay and without pull compensation. The fields for 
 
 ## Sew-out packets
 
-`scripts/object_sewout.py` builds packets in sewing order: single color, lettering, geometric, floral, linework, then cotton, knit and denim. Each has the facts of the plan, a thread chart, expected cuts and a blank record. Files without cuts are in `strict`. All others are in `experimental`, sorted by machine. The fabric samples use the same stitch types as the plain file, and the script refuses a pair that differs in anything else.
+`scripts/object_sewout.py` builds packets in sewing order: single color, lettering, geometric, floral, linework, then cotton and knit, and at last celtic at 50 mm as the first complex candidate. Each has the facts of the plan, a thread chart, expected cuts and a blank record. Files without cuts are in `strict`. All others are in `experimental`, sorted by machine. The fabric samples use the same stitch types as the plain file, and the script refuses a pair that differs in anything else.
 
 A qualified operator must supervise every sample.
 

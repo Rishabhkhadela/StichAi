@@ -402,7 +402,11 @@ def _dot(o, near, fabric):
         ]
         for first, pitches in ((0, (0.4, 0.34, 0.3)), (7.5, (0.44, 0.4, 0.37)))
     ]
-    for start in starts:
+    most = 0.0
+    for count, start in enumerate(starts):
+        # Another start adds a few hundredths at most. What is farther off stays so.
+        if count and most < TARGET - (0.05 if count == 1 else 0.02):
+            break
         close = []
         for turn, technique, inset, pitch in ways:
             line = technique == "satin"
@@ -412,6 +416,7 @@ def _dot(o, near, fabric):
                 if got[5]["area_ratio"] < 0.6:
                     continue
                 got, _ = _repaired(o, got, pitch)
+                most = max(most, got[5]["area_ratio"])
                 if got[5]["area_ratio"] >= TARGET - 0.05:
                     close.append((turn, technique, inset, pitch))
                 if got[5]["area_ratio"] < TARGET:

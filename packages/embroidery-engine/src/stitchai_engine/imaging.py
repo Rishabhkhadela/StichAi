@@ -26,6 +26,8 @@ BAND = 48
 WIDE = 384
 # Twice the square of this number still fits 16 bits, which are faster to compare.
 SMALL = 181
+# Up to this radius a disc is put together from rows of marks.
+DISC = 64
 
 
 def gaussian(values, sigma):
@@ -374,8 +376,35 @@ def rim(field):
     return np.flatnonzero(edge)
 
 
+def _disc(mask, radius):
+    """Pixels within `radius` of a set one. Exactly `distance(~mask) <= radius`.
+
+    A disc is a stack of rows. Marks grow sideways one pixel at a time, and each row of
+    the disc takes them at its own width. Marks are far smaller than distances.
+    """
+    top = int(math.ceil(radius)) + 1
+    steps = np.arange(top + 1, dtype=np.float32) ** 2
+    # The same rounding and the same comparison as for a whole distance map.
+    inside = np.sqrt(steps[:, None] + steps) <= radius
+    widths = inside.sum(axis=1) - 1
+    h, w = mask.shape
+    grown, out = mask.copy(), np.zeros_like(mask)
+    for k in range(min(int(widths[0]), w - 1) + 1):
+        if k:
+            grown[:, k:] |= mask[:, :-k]
+            grown[:, :-k] |= mask[:, k:]
+        last = k == min(int(widths[0]), w - 1)
+        for dy in np.flatnonzero(widths >= k if last else widths == k).tolist():
+            if dy == 0:
+                out |= grown
+            elif dy < h:
+                out[dy:] |= grown[:-dy]
+                out[:-dy] |= grown[dy:]
+    return out
+
+
 def dilate(mask, radius):
-    """Exact disc dilation from the distance transform of the complement."""
+    """Exact disc dilation."""
     mask = np.asarray(mask, dtype=bool)
     if radius <= 0:
         return mask.copy()
@@ -383,6 +412,9 @@ def dilate(mask, radius):
     out = np.zeros_like(mask)
     box = _window(mask, pad)
     if box is None:
+        return out
+    if radius <= DISC:
+        out[box] = _disc(mask[box], radius)
         return out
     # The transform treats the frame as background. Padding keeps it out of reach.
     outside = np.pad(~mask[box], pad, constant_values=True)
@@ -394,8 +426,15 @@ def erode(mask, radius):
     mask = np.asarray(mask, dtype=bool)
     out = np.zeros_like(mask)
     box = _window(mask, 0)
-    if box is not None:
-        out[box] = distance(mask[box], limit=int(math.ceil(radius)) + 1) > radius
+    if box is None:
+        return out
+    if 0 < radius <= DISC:
+        # Everything beyond the box is background, one row of it is not enough here.
+        pad = int(math.ceil(radius)) + 1
+        near = _disc(np.pad(~mask[box], pad, constant_values=True), radius)
+        out[box] = ~near[pad:-pad, pad:-pad]
+        return out
+    out[box] = distance(mask[box], limit=int(math.ceil(radius)) + 1) > radius
     return out
 
 

@@ -23,6 +23,7 @@ StitchAI uses three classes. A class needs all of its evidence. Converting every
 | Independent evaluation | Run once: 5 of 5 converted. Too small and too simple for a claim about customer artwork | OBJECT_EVALUATION_PROTOCOL.md |
 | Complex artwork from museums, seen during development | At 100 mm 18 of 20 convert and 14 give experimental files, only 2 with every mark. No strict DST | REAL_WORLD_COMPLEX_ARTWORK_CHALLENGE.md |
 | Complex artwork not seen before | Ten pictures, run once. At 100 mm 8 convert and 4 give experimental files, none with every mark. Clearly worse than the pictures used for tuning | RESERVED_ARTWORK_RESULTS.md |
+| The same 30 pictures after the latest work, all of them known | At 100 mm 30 convert, 22 give experimental files, 5 more after a person confirms pale parts, only 2 with every mark. No strict DST | ADVANCED_SCALABLE_SEMANTIC_DIGITIZING.md |
 | Any sewn sample | None | `scripts/object_sewout.py` |
 | Controller import and cut behavior on a real machine | None | MACHINE_CAPABILITY_PROFILES.md |
 | WORKER INTERRUPTED on the affected computer | Cause not confirmed | WINDOWS_TROUBLESHOOTING.md |

@@ -40,6 +40,7 @@ LISTS = (
     Path("datasets/dst1321/development.json"),
     Path("datasets/release_candidates/challenge.json"),
     Path("datasets/ornaments/manifest.json"),
+    Path("datasets/complex_artwork/development.json"),
 )
 PRIVATE = Path("datasets/object_references/manifest.json")
 
@@ -74,6 +75,7 @@ MANY = "4 several threads, experimental"
 CROSS = "5 ornamental monogram, candidate"
 DRAWN = "6 linework, running against double running"
 CLOTH = "7 plain, cotton and knit, matched"
+COMPLEX = "8 complex artwork, candidate"
 WIDTH = "How much narrower do satin bars sew out than planned?"
 PULL = "How far does a fill pull in, and do its rows stay closed?"
 PASSES = "Which one gives an even line, and which keeps small openings clear?"
@@ -97,6 +99,7 @@ SAMPLES = (
     Sample(CLOTH, "leaf", PULL, cloth="cotton and knit"),
     Sample(CLOTH, "leaf", PULL, fabric="cotton"),
     Sample(CLOTH, "leaf", PULL, fabric="knit", cloth="knit"),
+    Sample(COMPLEX, "celtic", "Do 39 crossings stay readable at 50 mm?", width_mm=50),
 )
 REFERENCES = (
     Sample(
@@ -151,6 +154,7 @@ A qualified operator must watch every sample from the first stitch.
    Sew both samples of a pair on the same machine with the same jump count.
 8. No file widens a shape against pull except the ones named after a cloth. Satin and
    fills will sew out narrower than drawn. The measured difference is the result we need.
+9. Group 8 comes last, and only if the operator agrees after groups 1 to 4.
 """
 GROUP5 = (
     "Group 5, the ornamental monogram, is a reference of the owner. Its packet is built\n"
