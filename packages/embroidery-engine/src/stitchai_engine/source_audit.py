@@ -6,14 +6,17 @@ positions. It does not read the masks, objects or widths found by the interprete
 an interpretation error cannot hide here. Only the scale and position are shared.
 """
 
+import hashlib
 import io
 import math
 from dataclasses import dataclass
+from functools import lru_cache
 
 import numpy as np
 from PIL import Image, ImageDraw
 
 from . import imaging
+from .recent import Recent
 
 THREAD = 0.4
 # CIE76 distance that nobody would call the same thread, even with shading.
@@ -30,6 +33,8 @@ MARGIN = 0.03
 FRAME = 0.6
 # Smallest opening, in source pixels, for a count that does not depend on the size.
 OPENING_PX = 6
+# Rows of a picture that are measured together. A large picture needs less memory then.
+BAND = 96
 
 
 def _paper(rgb, named=None):
@@ -68,6 +73,15 @@ def _no_blend(rgb, paper, contrast):
 
     Returns (distance, contrast of that neighbor), both for every pixel.
     """
+    if len(contrast) > BAND + 4:
+        # A few rows at a time, each with the two rows around it.
+        off, best = np.empty_like(contrast), np.empty_like(contrast)
+        for y in range(0, len(contrast), BAND):
+            a, b = max(0, y - 2), min(len(contrast), y + BAND + 2)
+            part = _no_blend(rgb[a:b], paper[a:b], contrast[a:b])
+            end = min(len(contrast), y + BAND)
+            off[y:end], best[y:end] = (v[y - a : end - a] for v in part)
+        return off, best
     wide = np.pad(contrast, 2, mode="edge")
     tone = np.pad(rgb, ((2, 2), (2, 2), (0, 0)), mode="edge")
     h, w = contrast.shape
@@ -84,13 +98,13 @@ def _no_blend(rgb, paper, contrast):
     return np.linalg.norm(rgb - paper - part[..., None] * line, axis=2), best
 
 
-def _other_thread(rgb, paper, contrast, limit=30.0):
+def _other_thread(rgb, paper, contrast, limit=30.0, blend=None):
     """1 where a pixel is neither cloth nor cloth blended with its darkest neighbor."""
-    off, _ = _no_blend(rgb, paper, contrast)
+    off, _ = blend or _no_blend(rgb, paper, contrast)
     return ((off > limit) & (contrast > 45)).astype(np.float32)
 
 
-def _own_hue(rgb, paper, contrast):
+def _own_hue(rgb, paper, contrast, blend=None):
     """Areas as bright as the ground, but clearly of another hue.
 
     Olive leaves on mauve paper differ from it by less than 45 in every channel, and
@@ -98,13 +112,16 @@ def _own_hue(rgb, paper, contrast):
     colors also passes through other hues. Shadow and dirt keep the hue of the ground.
     A narrow gap between two red shapes is pink in the picture and still bare.
     """
-    lab = imaging.gaussian(_lab(rgb).astype(np.float32), 0.7)
-    away = lab[..., 1:] - _lab(paper)[..., 1:]
+    lab = imaging.gaussian(_lab_picture(rgb), 0.7)
+    far = np.empty(contrast.shape, dtype=bool)
+    for y in range(0, len(far), BAND):
+        away = lab[y : y + BAND, :, 1:] - _lab(paper[y : y + BAND])[..., 1:]
+        far[y : y + BAND] = np.hypot(away[..., 0], away[..., 1]) > OWN_HUE
     seen = (contrast > 45) & (contrast > 0.55 * imaging.window_max(contrast, 2))
-    far = (np.hypot(away[..., 0], away[..., 1]) > OWN_HUE) & ~seen
+    far &= ~seen
     if not far.any():
         return far
-    off, beside = _no_blend(rgb, paper, contrast)
+    off, beside = blend or _no_blend(rgb, paper, contrast)
     far &= (off > 15) | (beside <= 45)
     return imaging.dilate(imaging.opening(far, 1.0), 1.0) & far
 
@@ -228,8 +245,11 @@ class Scene:
         self.__dict__.update(values)
 
 
-def scene(raw, graph, document):
-    """Rasterize source ink and final thread at one scale and position."""
+def _read(raw, graph):
+    """What the picture itself shows, before any thread is drawn over it.
+
+    Returns (picture, its pixels, bare tone, samples per pixel, ink, part around it).
+    """
     im = Image.open(io.BytesIO(raw))
     im.load()
     if im.mode in ("RGBA", "LA", "P"):
@@ -240,12 +260,9 @@ def scene(raw, graph, document):
     x0, y0, x1, y1 = graph.source["crop_px"]
     im = im.crop((x0, y0, x1, y1))
     mm = graph.metrics["mm_per_source_pixel"]
-    cx, cy = graph.metrics["center_source_px"]
     # Work near 0.1 mm per sample, within a fixed budget.
     k = max(1, min(6, math.ceil(mm / 0.12)))
     k = min(k, max(1, int(math.sqrt(4e6 / (im.width * im.height)))))
-    unit = mm / k
-    size = (im.width * k, im.height * k)
     rgb = np.asarray(im).astype(np.float32)
     settings = graph.source.get("settings", {})
     paper = _paper(rgb, settings.get("ground"))
@@ -257,14 +274,34 @@ def scene(raw, graph, document):
     for x, y, w, h in graph.source.get("exclude_px", ()):
         skip[max(0, y) : y + h, max(0, x) : x + w] = True
     contrast[skip] = 0
-    other = _own_hue(rgb, paper, contrast) & ~skip
+    blend = _no_blend(rgb, paper, contrast)
+    other = _own_hue(rgb, paper, contrast, blend) & ~skip
     peak = imaging.window_max(contrast, 2)
     fine = imaging.resize(contrast, k)
     ink = (fine > 0.55 * imaging.resize(peak, k)) & (fine > 45)
     # Pale thread beside dark thread is weaker than half of its neighbor. It is still
     # thread, because no mix of the neighbor and the cloth has its color.
-    ink |= (imaging.resize(_other_thread(rgb, paper, contrast), k) > 0.5) & (fine > 45)
+    pale = _other_thread(rgb, paper, contrast, blend=blend)
+    ink |= (imaging.resize(pale, k) > 0.5) & (fine > 45)
     ink |= imaging.resize(other.astype(np.float32), k) > 0.5
+    return im, rgb, paper, k, ink, around
+
+
+# The last picture that was read. One conversion looks for missed marks and compares the
+# finished stitches later, and nothing in the picture changes in between.
+_LAST = Recent(1)
+
+
+def scene(raw, graph, document):
+    """Rasterize source ink and final thread at one scale and position."""
+    x0, y0, x1, y1 = graph.source["crop_px"]
+    mm = graph.metrics["mm_per_source_pixel"]
+    cx, cy = graph.metrics["center_source_px"]
+    key = hashlib.sha256(raw).digest(), mm, repr(sorted(graph.source.items()))
+    im, rgb, paper, k, ink, around = _LAST.get(key, lambda: _read(raw, graph))
+    ink = ink.copy()
+    unit = mm / k
+    size = (im.width * k, im.height * k)
 
     def pixel(x, y):
         return ((x / mm + cx - x0) * k, (cy - y0 - y / mm) * k)
@@ -638,14 +675,39 @@ def _median3(rgb):
     """Median of a 3 by 3 window. Calms thread texture without moving edges."""
     wide = np.pad(rgb, ((1, 1), (1, 1), (0, 0)), mode="edge")
     h, w = rgb.shape[:2]
-    stack = [wide[j : j + h, i : i + w] for j in range(3) for i in range(3)]
-    return np.median(np.stack(stack), axis=0)
+    out = np.empty_like(rgb)
+    # Nine copies of a large picture would need more memory than all else together.
+    for y in range(0, h, BAND):
+        rows = min(BAND, h - y)
+        stack = [
+            wide[y + j : y + j + rows, i : i + w] for j in range(3) for i in range(3)
+        ]
+        out[y : y + rows] = np.median(np.stack(stack), axis=0)
+    return out
 
 
-def _lab(rgb):
-    """CIE L*a*b* under D65."""
+def _linear(rgb):
     v = np.asarray(rgb, dtype=np.float64) / 255
-    v = np.where(v > 0.04045, ((v + 0.055) / 1.055) ** 2.4, v / 12.92)
+    return np.where(v > 0.04045, ((v + 0.055) / 1.055) ** 2.4, v / 12.92)
+
+
+@lru_cache(1)
+def _levels():
+    """The 256 values that a picture channel can have."""
+    return _linear(np.arange(256))
+
+
+def _lab_picture(rgb):
+    """The same as `_lab` for the whole numbers of a picture, with less memory."""
+    out = np.empty(rgb.shape, dtype=np.float32)
+    for y in range(0, len(rgb), BAND):
+        out[y : y + BAND] = _lab(_levels()[rgb[y : y + BAND].astype(np.uint8)], True)
+    return out
+
+
+def _lab(rgb, linear=False):
+    """CIE L*a*b* under D65."""
+    v = rgb if linear else _linear(rgb)
     m = np.array(
         [
             [0.4124564, 0.3575761, 0.1804375],

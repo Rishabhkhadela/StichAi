@@ -76,9 +76,13 @@ def _stretches(n):
     return i[keep], j[keep]
 
 
-# Above this many objects in one thread, the search is kept shorter.
+# Above this many objects in one thread, `crowded_order` looks for the order. It uses
+# a few entries of each object.
 FEW = 6
 CROWD = 70
+# In a design with this many objects, it does so for smaller threads as well.
+LARGE = 200
+SHARE = 24
 # From this many open changes on, measuring them together is faster than one by one.
 # That holds for objects with few entries, because the tables grow with their square.
 MANY = 24
@@ -254,7 +258,7 @@ class _Runs:
         n = len(tour.order)
         end = n if end is None else end
         # The last axis counts places or changes. It is the long one, which is fast.
-        self.pairs, self.count = table.pairs(), len(table.cost)
+        self.table = table
         self.order, self.n = np.array(tour.order), n
         self.first = _even([tour.first[k] for k in tour.order], table.size)
         self.ahead = _even(tour.ahead, table.size)
@@ -290,7 +294,7 @@ class _Runs:
 
     def steps(self, a, b):
         """Costs from object `a[k]` to object `b[k]`, with `k` as the last axis."""
-        return self.pairs.take(a * self.count + b, axis=0).transpose(1, 2, 0)
+        return self.table.steps(a, b)
 
     def pair(self, state, a, b):
         """State after the step from place `a[k]` to place `b[k]`, for every change."""
@@ -317,9 +321,19 @@ class _Runs:
             state[:, mine] = part
         return state
 
-    def below(self, found, limit, chunk=512):
-        """Yield the numbers of changes that may cost less than `limit`."""
-        found = np.asarray(found, dtype=np.int64)
+    def below(self, found, limit):
+        """Numbers of the changes that may cost less than `limit`, one at a time."""
+        begin = 0
+        for part in self.measured(np.asarray(found, dtype=np.int64)):
+            yield from (begin + np.flatnonzero(part < limit)).tolist()
+            begin += len(part)
+
+    def costs(self, found):
+        """Cost of every change."""
+        return np.concatenate([np.zeros(0), *self.measured(found)])
+
+    def measured(self, found, chunk=512):
+        """Costs of the changes, some hundred at a time."""
         for begin in range(0, len(found), chunk):
             part = found[begin : begin + chunk]
             i, j = part[:, 0], part[:, 1]
@@ -347,7 +361,7 @@ class _Runs:
             if len(go):
                 done = self.pair(state[:, go], last[go], j[go])
                 state[:, go] = done + self.behind[:, j[go]]
-            yield from (begin + np.flatnonzero(state.min(axis=0) < limit)).tolist()
+            yield state.min(axis=0)
 
 
 def _even(rows, size):
@@ -411,16 +425,14 @@ def arrange(stops, blocks, *, start=None, rounds=6, kicks=12, memo=None, earlier
         key = color, here.tobytes(), rounds, kicks, not result
         known = {} if memo is None else memo
         if key not in known:
-            table = known.get(color) or _Table(group)
-            known[color] = table
-            crowded = len(group) > CROWD and earlier is not None
-            begin = None
-            if crowded and color in earlier:
-                at = {s.key: i for i, s in enumerate(group)}
-                begin = [at[k] for k in earlier[color]]
-            known[key] = _block(group, here, rounds, kicks, table, not result, begin)
-            if crowded:
-                earlier[color] = [group[i].key for i in known[key][0]]
+            if len(group) > (SHARE if len(stops) > LARGE else CROWD):
+                known[key] = _crowded(
+                    group, color, here, known, earlier, not result, rounds
+                )
+            else:
+                table = known.get(color) or _Table(group)
+                known[color] = table
+                known[key] = _block(group, here, rounds, kicks, table, not result)
         order, slots = known[key]
         for i, k in zip(order, slots):
             result.append(group[i].key)
@@ -449,64 +461,45 @@ def arrange(stops, blocks, *, start=None, rounds=6, kicks=12, memo=None, earlier
     )
 
 
-class _Table:
-    """Cost between every two objects of one thread, and the cheapest of each.
+def _crowded(group, color, here, known, earlier, opening, rounds):
+    """Order of one thread with many objects, from its last order if there is one."""
+    from .crowded_order import Crowd
 
-    In a crowded thread, a few entries of each object find a good order just as well,
-    many times faster. The entries to use are then chosen from all of them.
-    """
+    crowd = known[color] = known.get(color) or Crowd(group)
+    begin = None
+    if earlier and color in earlier:
+        at = {s.key: i for i, s in enumerate(group)}
+        begin = [at[k] for k in earlier[color]]
+    # A short trial of another thread order takes no fresh starts.
+    found = crowd.order(here, opening, begin, quick=rounds <= 3)
+    if earlier is not None:
+        earlier[color] = [group[i].key for i in found[0]]
+    return found
+
+
+class _Table:
+    """Cost between every two objects of one thread, and the cheapest of each."""
 
     def __init__(self, group):
-        self.group, self.few, self.wide = group, None, None
-        count = [len(s.entries) for s in group]
-        if len(group) <= CROWD:
-            self.size = max(count)
-            self.cost = [
-                [_price(_hop(a.exits, b.entries)) for b in group] for a in group
-            ]
-            self.near = np.array([[c.min() for c in row] for row in self.cost])
-            return
-        self.few = [_spread(k) for k in count]
-        self.size = size = max(len(k) for k in self.few)
-        n = len(group)
-        enter, leave = np.zeros((2, n, size, 2))
-        gone = np.ones((n, size), dtype=bool)
-        for i, (stop, k) in enumerate(zip(group, self.few)):
-            enter[i, : len(k)], leave[i, : len(k)] = stop.entries[k], stop.exits[k]
-            gone[i, : len(k)] = False
-        self.wide = np.empty((n, n, size, size))
-        for i in range(n):
-            row = _price(np.abs(leave[i][None, :, None] - enter[:, None]).max(axis=3))
-            row[np.broadcast_to(gone[:, None], row.shape)] = np.inf
-            row[:, gone[i]] = np.inf
-            self.wide[i] = row
-        self.cost = [list(row) for row in self.wide]
-        self.near = self.wide.min(axis=(2, 3))
+        self.wide = None
+        self.size = max(len(s.entries) for s in group)
+        self.cost = [[_price(_hop(a.exits, b.entries)) for b in group] for a in group]
+        self.near = np.array([[c.min() for c in row] for row in self.cost])
 
-    def start(self, first):
-        """The costs of a first step, for the entries in use."""
-        if self.few is None:
-            return first
-        return [_even([f[k]], self.size)[:, 0] for f, k in zip(first, self.few)]
-
-    def pairs(self):
-        """All costs in one array of equal tables, by first times count plus second."""
+    def steps(self, a, b):
+        """Costs from object `a[k]` to object `b[k]`, with `k` as the last axis."""
+        n = len(self.cost)
         if self.wide is None:
-            n = len(self.cost)
+            # All costs in one array of equal tables, by first times count plus second.
             self.wide = np.full((n, n, self.size, self.size), np.inf)
             for i, row in enumerate(self.cost):
                 for k, part in enumerate(row):
                     self.wide[i, k, : part.shape[0], : part.shape[1]] = part
-        return self.wide.reshape(-1, self.size, self.size)
-
-    def exact(self, a, b):
-        """Costs between all entries of two objects."""
-        if self.few is None:
-            return self.cost[a][b]
-        return _price(_hop(self.group[a].exits, self.group[b].entries))
+            self.wide = self.wide.reshape(-1, self.size, self.size)
+        return self.wide.take(a * n + b, axis=0).transpose(1, 2, 0)
 
 
-def _block(group, here, rounds, kicks, table, opening=False, earlier=None):
+def _block(group, here, rounds, kicks, table, opening=False):
     n = len(group)
     keys = {s.key: i for i, s in enumerate(group)}
     for s in group:
@@ -519,7 +512,6 @@ def _block(group, here, rounds, kicks, table, opening=False, earlier=None):
             f + np.where(_hop(here, s.entries)[0] > OPENING, 500, 0)
             for f, s in zip(first, group)
         ]
-    whole, first = first, table.start(first)
     begun = []
     seeds = sorted(range(n), key=lambda i: (first[i].min(), i))[:4]
     for seed in seeds:
@@ -616,14 +608,6 @@ def _block(group, here, rounds, kicks, table, opening=False, earlier=None):
         return value, tour.order
 
     begun = sorted((v, tuple(o)) for v, o in begun)
-    if n > CROWD:
-        # The search grows fast with the number of objects. The best start is refined,
-        # and a short trial of another thread order takes no fresh starts. An order
-        # found from another first position is nearly right already.
-        kicks = min(kicks, 3) if rounds > 3 else 0
-        begun = (
-            [(_score(earlier, cost, first), tuple(earlier))] if earlier else begun[:1]
-        )
     value, order = min(refine(v, list(o)) for v, o in dict.fromkeys(begun))
     if n >= 8 and kicks:
         # Exchange two stretches and refine again. The fixed seed keeps this repeatable.
@@ -636,14 +620,15 @@ def _block(group, here, rounds, kicks, table, opening=False, earlier=None):
             got = refine(_score(trial, cost, first), trial)
             if got[0] < value - 1e-6:
                 value, order = got
-    return order, _choices(order, table.exact, whole)
+    return order, _choices(order, lambda a, b: cost[a][b], first)
 
 
-def _spread(count):
-    """Up to `FEW` evenly spread numbers below `count`."""
-    if count <= FEW:
+def _spread(count, most=None):
+    """Up to `most` evenly spread numbers below `count`."""
+    most = most or FEW
+    if count <= most:
         return np.arange(count)
-    return np.arange(FEW) * count // FEW
+    return np.arange(most) * count // most
 
 
 def block_orders(blocks, needs, limit=48):

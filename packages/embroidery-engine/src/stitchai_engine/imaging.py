@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 import numpy as np
 from PIL import Image
+from shapely import contains_xy, get_coordinates, get_rings
 from shapely.geometry import Polygon
 from shapely.ops import unary_union
 
@@ -23,6 +24,8 @@ class ImagingLimit(ValueError):
 BAND = 48
 # Up to this reach in pixels, trying every step is faster than building an envelope.
 WIDE = 384
+# Twice the square of this number still fits 16 bits, which are faster to compare.
+SMALL = 181
 
 
 def gaussian(values, sigma):
@@ -186,18 +189,25 @@ def _distance(mask, cap):
     above = np.maximum.accumulate(np.where(inner, 0, rows), axis=0)
     below = np.minimum.accumulate(np.where(inner, h + 1, rows)[::-1], axis=0)[::-1]
     column = np.minimum(rows - above, below - rows)[1:-1].astype(np.float32)
-    squared = np.minimum(column, cap) ** 2
-    peak = np.minimum(column.max(axis=1), cap)
-    out = np.empty_like(squared)
-    wide = peak > WIDE
+    np.minimum(column, cap, out=column)
+    out = np.zeros_like(column)
+    peak = column.max(axis=1)
+    # Every step of a row costs all its columns. In a row of thin lines, only the few
+    # pixels that a longer step can still improve are worth a visit.
+    work = column.sum(axis=1)
+    sparse = 6 * work < np.minimum(peak, WIDE) * (w + 2)
+    squared = column * column
+    wide = ~sparse & (peak > WIDE)
     if wide.any():
         out[wide] = _envelope(squared[wide], cap)
-    narrow = np.flatnonzero(~wide)
+    narrow = np.flatnonzero(~sparse & ~wide)
     # Rows with a similar reach go together, so that short ones finish early.
     narrow = narrow[np.argsort(peak[narrow], kind="stable")]
     for k in range(0, len(narrow), BAND):
         pick = narrow[k : k + BAND]
         near = squared[pick]
+        if cap <= SMALL:
+            near = near.astype(np.uint16)
         best, room = near.copy(), np.empty_like(near)
         for d in range(1, int(max(1.0, float(peak[pick].max()))) + 1):
             cost = d * d
@@ -208,7 +218,33 @@ def _distance(mask, cap):
             np.minimum(best[:, d:], seen[:, :-d], out=best[:, d:])
             np.minimum(best[:, :-d], seen[:, d:], out=best[:, :-d])
         out[pick] = best
+    pick = np.flatnonzero(sparse)
+    for k in range(0, len(pick), 256):
+        part = pick[k : k + 256]
+        _sparse(squared, out, part)
     return np.sqrt(out[:, 1:-1])
+
+
+def _sparse(squared, out, rows):
+    """The same minimum for rows with few mask pixels, one pixel at a time."""
+    w = squared.shape[1]
+    r, c = np.nonzero(squared[rows])
+    at = rows[r] * w + c
+    near = squared.ravel()
+    best = near[at]
+    where, value, d = at, best, 1
+    full = out.ravel()
+    while len(where):
+        cost = d * d
+        go = value > cost
+        if not go.all():
+            full[where[~go]] = value[~go]
+            where, value = where[go], value[go]
+            if not len(where):
+                break
+        # A value above one ends before the frame, which is background.
+        value = np.minimum(value, np.minimum(near[where - d], near[where + d]) + cost)
+        d += 1
 
 
 def _envelope(squared, cap):
@@ -265,6 +301,79 @@ def _window(mask, margin):
     )
 
 
+# Pixel centers this close to an outline are tested exactly.
+ON_EDGE = 1e-6
+
+
+def inside(polygon, x0, y0, x1, y1):
+    """Whether each pixel center from column x0 to x1 and row y0 to y1 lies inside.
+
+    Equal to `contains_xy` for every center, also for a shape of several parts. Rows are
+    filled between their crossings with the outline. A center within `ON_EDGE` of the
+    outline gets the exact test.
+    """
+    h, w = max(0, y1 - y0), max(0, x1 - x0)
+    if not h or not w:
+        return np.zeros((h, w), dtype=bool)
+    ends = []
+    for ring in get_rings(getattr(polygon, "geoms", polygon)):
+        p = get_coordinates(ring) - (x0 + 0.5, y0 + 0.5)
+        ends.append(np.concatenate([p[:-1], p[1:]], axis=1))
+    ax, ay, bx, by = np.concatenate(ends).T
+    low, high = np.minimum(ay, by), np.maximum(ay, by)
+    # Every row that an edge touches. Rows that it only crosses count once per edge.
+    first = np.maximum(np.ceil(low - ON_EDGE), 0).astype(np.int64)
+    last = np.minimum(np.floor(high + ON_EDGE), h - 1).astype(np.int64)
+    count = np.maximum(last - first + 1, 0)
+    edge = np.repeat(np.arange(len(ax)), count)
+    row = (
+        np.arange(len(edge)) - np.repeat(np.cumsum(count) - count, count) + first[edge]
+    )
+    flat = high[edge] - low[edge] <= ON_EDGE
+    doubt = []
+    for e, r in zip(edge[flat].tolist(), row[flat].tolist()):
+        a = max(0, int(np.floor(min(ax[e], bx[e]) - ON_EDGE)))
+        b = min(w - 1, int(np.ceil(max(ax[e], bx[e]) + ON_EDGE)))
+        doubt.append(np.arange(a, b + 1) + r * w)
+    # A level edge can still lead from one side of the row to the other. Every center
+    # along it was put in doubt above, so its crossing may count anywhere on it.
+    tall = high[edge] > low[edge]
+    edge, row, flat = edge[tall], row[tall], flat[tall]
+    t = (row - ay[edge]) / (by[edge] - ay[edge])
+    x = ax[edge] + np.clip(t, 0, 1) * (bx[edge] - ax[edge])
+    # A shallow edge runs along its row for a while before it leaves it.
+    slope = np.abs(bx[edge] - ax[edge]) / (high[edge] - low[edge])
+    room = np.where(flat, 0.0, ON_EDGE * (1 + slope))
+    a, b = np.ceil(x - room), np.floor(x + room)
+    close = np.flatnonzero(~flat & (a <= b) & (b >= 0) & (a <= w - 1))
+    for k in close.tolist():
+        c = np.arange(max(0, int(a[k])), min(w - 1, int(b[k])) + 1)
+        doubt.append(c + row[k] * w)
+    cross = (row >= low[edge]) & (row < high[edge])
+    at = np.clip(np.ceil(x[cross]), 0, w).astype(np.int64)
+    turns = np.bincount(row[cross] * (w + 1) + at, minlength=h * (w + 1))
+    out = (np.cumsum(turns.reshape(h, w + 1)[:, :w], axis=1) & 1).astype(bool)
+    if doubt:
+        k = np.unique(np.concatenate(doubt))
+        r, c = np.divmod(k, w)
+        out[r, c] = contains_xy(polygon, c + x0 + 0.5, r + y0 + 0.5)
+    return out
+
+
+_AROUND = ((-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1))
+
+
+def rim(field):
+    """Pixels of a padded mask with at least one open neighbor, as flat numbers."""
+    full = field[1:-1, 1:-1].copy()
+    h, w = field.shape
+    for dy, dx in _AROUND:
+        full &= field[1 + dy : h - 1 + dy, 1 + dx : w - 1 + dx]
+    edge = field.copy()
+    edge[1:-1, 1:-1] &= ~full
+    return np.flatnonzero(edge)
+
+
 def dilate(mask, radius):
     """Exact disc dilation from the distance transform of the complement."""
     mask = np.asarray(mask, dtype=bool)
@@ -308,6 +417,8 @@ def components(mask, *, diagonal=True, limit=20000):
     ys, starts = np.nonzero(edge == 1)
     _, stops = np.nonzero(edge == -1)
     n = len(ys)
+    if n > 400:
+        return _many_components(mask, ys, starts, stops, diagonal, limit)
     parent = list(range(n))
 
     def find(i):
@@ -345,6 +456,43 @@ def components(mask, *, diagonal=True, limit=20000):
         labels[ys[i], s[i] : e[i]] = k
         counts[k] += e[i] - s[i]
     return labels, np.array(counts)
+
+
+def _many_components(mask, ys, starts, stops, diagonal, limit):
+    """The same labels for many runs, found for all rows at once."""
+    n, w = len(ys), mask.shape[1] + 2
+    # Runs in reading order, each as a stretch on one long line.
+    a, b = ys * w + starts, ys * w + stops
+    reach = 1 if diagonal else 0
+    # The runs of the row above that touch each run.
+    low = np.searchsorted(b, a - w - reach, side="right")
+    high = np.searchsorted(a, b - w + reach, side="left")
+    count = np.maximum(high - low, 0)
+    here = np.repeat(np.arange(n), count)
+    above = (
+        np.arange(len(here)) - np.repeat(np.cumsum(count) - count, count) + low[here]
+    )
+    parent = np.arange(n)
+    while len(here):
+        one, two = parent[here], parent[above]
+        apart = one != two
+        if not apart.any():
+            break
+        here, above, one, two = here[apart], above[apart], one[apart], two[apart]
+        np.minimum.at(parent, np.maximum(one, two), np.minimum(one, two))
+        while True:
+            top = parent[parent]
+            if np.array_equal(top, parent):
+                break
+            parent = top
+    roots, label = np.unique(parent, return_inverse=True)
+    if len(roots) > limit:
+        raise ImagingLimit("connected component budget")
+    size = stops - starts
+    labels = np.zeros(mask.shape, dtype=np.int32)
+    labels[mask] = np.repeat(label + 1, size)
+    counts = np.bincount(label + 1, weights=size, minlength=len(roots) + 1)
+    return labels, counts.astype(np.int64)
 
 
 def peaks(labels, values, count):

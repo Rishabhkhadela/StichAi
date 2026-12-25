@@ -14,7 +14,7 @@ width, and the area is ordered above it. A joint across bare ground is never mad
 import math
 from dataclasses import replace
 
-from shapely import STRtree
+from shapely import STRtree, points
 from shapely.geometry import LineString, MultiLineString, Point
 from shapely.ops import nearest_points, unary_union
 
@@ -248,13 +248,12 @@ def join(objects, relations):
         cover = cover.buffer(-CLEAR - 0.01)
         areas = [g for g in _parts(cover) if g.area > 0.5]
         ties = []
+        ends = [(o.id, p) for o in lines for p in _ends(o)]
+        spots = STRtree(points([p for _, p in ends]))
         for area in areas:
             router = None
-            gates = []
-            for o in lines:
-                for p in _ends(o):
-                    if area.covers(Point(p)):
-                        gates.append((o.id, p))
+            inside = spots.query(area, predicate="covers")
+            gates = [ends[k] for k in sorted(inside.tolist())]
             for i, (a, p) in enumerate(gates):
                 near = sorted(
                     (math.dist(p, q), b, q)

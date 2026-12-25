@@ -703,8 +703,7 @@ def _crop_mask(polygon, shape_, margin=4):
     x0, y0 = max(0, int(x0) - margin), max(0, int(y0) - margin)
     x1 = min(shape_[1], int(math.ceil(x1)) + margin)
     y1 = min(shape_[0], int(math.ceil(y1)) + margin)
-    yy, xx = np.mgrid[y0:y1, x0:x1] + 0.5
-    return contains_xy(polygon, xx, yy), x0, y0
+    return imaging.inside(polygon, x0, y0, x1, y1), x0, y0
 
 
 def _graph(mask, density, x0, y0, *, smoothing, bridge=0.0):

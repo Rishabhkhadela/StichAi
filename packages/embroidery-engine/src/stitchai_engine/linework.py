@@ -16,7 +16,7 @@ import heapq
 import math
 from collections import Counter
 from dataclasses import asdict, dataclass
-from functools import cached_property
+from functools import cached_property, lru_cache
 
 import numpy as np
 from shapely import buffer, covers, linestrings, prepare, union_all
@@ -303,6 +303,87 @@ def _shift(p, along, total, line, turn, cfg):
     return np.stack([-t[:, 1], t[:, 0]], axis=1) * (room * ramp)[:, None]
 
 
+# Pairs of landings measured together. More of them no longer fit the fast memory.
+TOGETHER = 1500
+
+
+@lru_cache(32)
+def _inner(reach):
+    """Samples to test between landings `k` apart, by row `k`, padded with the first.
+
+    Long stitches test every second sample. The first three columns come from
+    `quick`: three samples refuse most stitches that cut a corner.
+    """
+    rows = [np.arange(1, max(k, 2), 1 if k <= 12 else 2) for k in range(reach + 1)]
+    full = np.ones((reach + 1, max(map(len, rows))), dtype=np.int64)
+    quick = np.ones((reach + 1, 3), dtype=np.int64)
+    for k, row in enumerate(rows):
+        full[k, : len(row)] = row
+        m = len(row)
+        quick[k] = row[[m // 4, m // 2, 3 * m // 4]]
+    return full, quick, np.array([len(row) for row in rows])
+
+
+def _stitches(points, g, cfg, reach, slack):
+    """Every permitted stitch as (from, samples ahead, length, drawn detail lost)."""
+    n = len(points)
+    top = min(reach, n - 1)
+    ahead = np.arange(1, top + 1)
+    x, y = np.full((2, n + top), np.nan, dtype=np.float32)
+    x[:n], y[:n] = g.T
+    at = ahead[:, None] + np.arange(n)
+    dx, dy = x[at] - x[:n], y[at] - y[:n]
+    size = np.hypot(dx, dy)
+    # A landing behind the last sample is `nan` and fails both tests.
+    ok = (size >= cfg.minimum - 1e-9) & (size <= cfg.maximum + 1e-9)
+    k, i = np.nonzero(ok)
+    dx, dy, size = dx[k, i], dy[k, i], size[k, i]
+    k = k + 1
+    px, py = points.T.copy()
+    full, quick, count = _inner(reach)
+
+    def off(pick, inner):
+        spots = i[pick, None] + inner
+        u, v = dx[pick, None], dy[pick, None]
+        a, b = px[spots] - x[i[pick], None], py[spots] - y[i[pick], None]
+        t = np.clip((a * u + b * v) / (size[pick] ** 2)[:, None], 0, 1)
+        return np.hypot(a - t * u, b - t * v).max(axis=1)
+
+    worst = np.zeros(len(k), dtype=np.float32)
+    # The pairs are sorted by `k`, so a block needs few padded samples.
+    begin = int(np.searchsorted(k, 2))
+    while begin < len(k):
+        pick = np.arange(begin, min(begin + TOGETHER, len(k)))
+        begin += len(pick)
+        long = k[pick] > 6
+        if long.any():
+            far = pick[long]
+            some = off(far, quick[k[far]])
+            bad = some > max(slack, cfg.minimum + 0.05)
+            worst[far[bad]] = np.inf
+            pick = np.concatenate([pick[~long], far[~bad]])
+            if not len(pick):
+                continue
+        steps = k[pick]
+        worst[pick] = off(pick, full[steps, : count[steps].max()])
+    fine = worst <= slack
+    # A fold at a tip leaves the drawn tip outside, yet the stitch itself can
+    # still lie exactly on the line. Check that direction only where needed.
+    fold = np.flatnonzero(~fine & (worst <= cfg.minimum + 0.05) & (k > 1))
+    if len(fold):
+        inner = np.arange(int(k[fold].max()) + 1)
+        spots = i[fold, None] + np.where(inner <= k[fold, None], inner, 0)
+        ax, ay = px[spots], py[spots]
+        keep = np.ones(len(fold), dtype=bool)
+        for t in (0.2, 0.4, 0.6, 0.8):
+            cx = x[i[fold]] + t * dx[fold]
+            cy = y[i[fold]] + t * dy[fold]
+            near = np.hypot(ax - cx[:, None], ay - cy[:, None]).min(axis=1)
+            keep &= near <= slack
+        fine[fold[keep]] = True
+    return i[fine], k[fine], size[fine], worst[fine]
+
+
 def place(points, landing, cfg, guard):
     """Choose needle points by dynamic programming over one continuous walk.
 
@@ -320,56 +401,10 @@ def place(points, landing, cfg, guard):
     reach = max(2, math.ceil(cfg.maximum / max(typical, 1e-6)) + 1)
     slack = cfg.corridor - 0.02
     inf = np.inf
-    px, py = points.T.copy()
     table = np.full((n, reach + 1), inf)
     loss = np.zeros((n, reach + 1), dtype=np.float32)
-    for k in range(1, min(reach, n - 1) + 1):
-        a, b = g[:-k], g[k:]
-        d = b - a
-        size = np.hypot(d[:, 0], d[:, 1])
-        ok = (size >= cfg.minimum - 1e-9) & (size <= cfg.maximum + 1e-9)
-        if not ok.any():
-            continue
-        idx = np.nonzero(ok)[0]
-        a, b, d, size = a[idx], b[idx], d[idx], size[idx]
-        worst = np.zeros(len(idx))
-        if k > 1:
-            # Long stitches test every second sample. The chosen path is measured
-            # exactly afterwards, against the full corridor and the drawn line.
-            inner = np.arange(1, k, 1 if k <= 12 else 2)
-
-            def off(pick, inner):
-                at = idx[pick, None] + inner
-                x, y = px[at] - a[pick, :1], py[at] - a[pick, 1:]
-                u, v = d[pick, :1], d[pick, 1:]
-                t = np.clip((x * u + y * v) / (size[pick] ** 2)[:, None], 0, 1)
-                return np.hypot(x - t * u, y - t * v).max(axis=1)
-
-            if k > 6:
-                # Three samples refuse most stitches that cut a corner.
-                m = len(inner)
-                quick = off(slice(None), inner[[m // 4, m // 2, 3 * m // 4]])
-                keep = np.nonzero(quick <= max(slack, cfg.minimum + 0.05))[0]
-                if not len(keep):
-                    continue
-                idx, a, b, d, size = (v[keep] for v in (idx, a, b, d, size))
-            worst = off(slice(None), inner)
-        fine = worst <= slack
-        # A fold at a tip leaves the drawn tip outside, yet the stitch itself can
-        # still lie exactly on the line. Check that direction only where needed.
-        fold = np.nonzero(~fine & (worst <= cfg.minimum + 0.05))[0]
-        if len(fold) and k > 1:
-            inner = idx[fold, None] + np.arange(0, k + 1)[None]
-            p = points[inner]
-            keep = np.ones(len(fold), dtype=bool)
-            for t in (0.2, 0.4, 0.6, 0.8):
-                c = a[fold] + t * d[fold]
-                near = np.hypot(*np.moveaxis(p - c[:, None], 2, 0)).min(axis=1)
-                keep &= near <= slack
-            fine[fold[keep]] = True
-        rows = idx[fine]
-        w = worst[fine]
-        length = size[fine]
+    if n > 1:
+        rows, k, length, w = _stitches(points, g, cfg, reach, slack)
         cost = ((length - cfg.target) / cfg.target) ** 2
         cost += np.where(length < 0.8, 2.0 * (0.8 - length), 0)
         cost += 0.6 * (w / cfg.deviation) ** 2

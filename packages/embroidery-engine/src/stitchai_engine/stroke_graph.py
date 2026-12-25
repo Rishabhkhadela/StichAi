@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from shapely import STRtree, points
 
-from .imaging import components, distance
+from .imaging import components, distance, rim, window_max
 
 
 @dataclass(frozen=True)
@@ -110,37 +110,44 @@ def thin(mask, *, max_iterations=1000):
     """
     mask = np.asarray(mask, dtype=bool)
     wide = mask.shape[1] + 2
-    field = np.pad(mask, 1).ravel()
+    grid = np.pad(mask, 1).view(np.uint8)
+    field = grid.ravel()
     # Clockwise from north, matching the bit order of the tables.
-    around = np.array([-wide, 1 - wide, 1, 1 + wide, wide, wide - 1, -1, -1 - wide])
-    bits = 1 << np.arange(8)
-    body = np.flatnonzero(field)
-    start = body[~field[body[:, None] + around].all(axis=1)]
+    around = -wide, 1 - wide, 1, 1 + wide, wide, wide - 1, -1, -1 - wide
+    start = rim(grid.view(bool))
+    # The last list that held a pixel, and its place there. It finds repeated pixels.
+    seat = np.zeros(len(field), dtype=np.int32)
+
+    def beside(gone):
+        """Every remaining pixel next to a removed one, each of them once."""
+        near = np.concatenate([gone + step for step in around])
+        near = near[field[near] > 0]
+        place = np.arange(len(near), dtype=np.int32)
+        seat[near] = place
+        return near[seat[near] == place]
+
     recent = [None, None]
     for iteration in range(1, max_iterations + 1):
         changed = False
         for phase in (0, 1):
             if recent[0] is None:
-                active = start[field[start]]
+                active = start[field[start] > 0]
                 if recent[1] is not None:
-                    near = (recent[1][:, None] + around).ravel()
-                    active = np.union1d(active, near[field[near]])
+                    active = np.union1d(active, beside(recent[1]))
             else:
-                gone = np.concatenate(recent)
-                near = np.sort((gone[:, None] + around).ravel())
-                # Each one once. This is faster here than `np.unique`.
-                near = near[np.diff(near, prepend=-1) > 0]
-                active = near[field[near]]
-            code = field[active[:, None] + around] @ bits
+                active = beside(np.concatenate(recent))
+            code = field[active + around[0]].copy()
+            for bit in range(1, 8):
+                code |= field[active + around[bit]] << bit
             gone = active[_REMOVE[phase][code]]
-            field[gone] = False
+            field[gone] = 0
             changed |= bool(len(gone))
             recent = [recent[1], gone]
         if not changed:
             break
     else:
-        return field.reshape(-1, wide)[1:-1, 1:-1], max_iterations, False
-    return field.reshape(-1, wide)[1:-1, 1:-1], iteration, True
+        return grid.view(bool)[1:-1, 1:-1], max_iterations, False
+    return grid.view(bool)[1:-1, 1:-1], iteration, True
 
 
 def restore(skeleton, mask, radius):
@@ -161,8 +168,14 @@ def restore(skeleton, mask, radius):
     if not len(spots):
         return skeleton, 0
     room = radius[spots[:, 0], spots[:, 1]]
-    far = STRtree(points(line)).query_nearest(
-        points(spots), return_distance=True, all_matches=False
+    # Within two pixels of the skeleton nothing is too far away, and most spots are.
+    beside = window_max(skeleton, 2)
+    lone = np.flatnonzero(~beside[spots[:, 0], spots[:, 1]])
+    if not len(lone):
+        return skeleton, 0
+    far = np.zeros(len(spots))
+    far[lone] = STRtree(points(line)).query_nearest(
+        points(spots[lone]), return_distance=True, all_matches=False
     )[1]
     if not (far > 2.5 * room + 3).any():
         return skeleton, 0

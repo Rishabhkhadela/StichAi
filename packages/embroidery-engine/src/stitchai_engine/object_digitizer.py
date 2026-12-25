@@ -5,7 +5,15 @@ from collections import Counter
 from dataclasses import asdict, fields, replace
 
 import numpy as np
-from shapely.geometry import LineString, MultiLineString, Point, mapping, shape
+from shapely import STRtree
+from shapely.geometry import (
+    LineString,
+    MultiLineString,
+    MultiPoint,
+    Point,
+    mapping,
+    shape,
+)
 
 from . import column_satin, direction_fill, linework
 from .layered import Settings, StitchLayer
@@ -848,13 +856,16 @@ def _gates(objects):
         for o in objects
         if o.polygon is not None and o.intent.technique in FILLED
     ]
+    tree = STRtree([inner for _, inner in solid])
     out = {}
     for o in objects:
         if o.intent.technique != "double_running":
             continue
         spots = sorted({p for s in o.strokes for p in (s.points[0], s.points[-1])})
-        for other, inner in solid:
-            if other.color != o.color or inner.is_empty:
+        # Only the few solid objects around these ends can hold one of them.
+        near = tree.query(MultiPoint(spots), predicate="intersects")
+        for other, inner in (solid[k] for k in sorted(near.tolist())):
+            if other.color != o.color:
                 continue
             found = [p for p in spots if inner.covers(Point(p))]
             if found:
