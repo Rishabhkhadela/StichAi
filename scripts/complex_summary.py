@@ -11,7 +11,7 @@ from collections import Counter
 from pathlib import Path
 from statistics import median
 
-from complex_challenge import ranked
+from complex_challenge import NAMED, ranked
 
 LIMIT_S = 180
 LIMIT = "controller limit"
@@ -173,6 +173,8 @@ def designs(rows):
             made += f", {o['too_small']} tiny marks left out"
         if (strict or other) and "pale parts" in r["basis"]:
             made += ", pale parts left as cloth"
+        if (strict or other) and "photo edge" in r["basis"]:
+            made += ", photo edge left out"
         body.append(
             [
                 name,
@@ -303,7 +305,7 @@ def main():
         print(designs(mine))
         print("\nMore measures\n")
         print(measures(mine))
-    for mode in ("simplified", "optimized", "enlarged"):
+    for mode in (NAMED, "simplified", "optimized", "enlarged"):
         mine = [r for r in rows if r.get("mode") == mode]
         if mine:
             print(f"\n### Mode: {mode}, proposed changes that need approval\n")

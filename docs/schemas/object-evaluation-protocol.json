@@ -52,7 +52,7 @@
     "All cases run in manifest order, also after a failure.",
     "Every case stays in the denominator, including refusals, timeouts and crashes.",
     "Native designs, strict files and experimental files are counted apart and never added up.",
-    "The measures are those of source-fidelity-1 and source-pixels-4. None is redefined after the freeze.",
+    "The measures are those of source-fidelity-1 and source-pixels-5. None is redefined after the freeze.",
     "Development, reference and independent results never share a total.",
     "Modeled coverage is one measure. It is not called accuracy.",
     "No result states a physical quality. Only a sewn sample with an operator record can.",

@@ -170,8 +170,10 @@ def process(data, c, s, stage=lambda *args: None, *, export=True, recovery=False
     if mode != "regions":
         from .objects import process_auto, process_objects
 
+        # Color regions know no cloth, so a named one always needs the object reading.
+        named = getattr(c, "cloth_rgb", None) or getattr(c, "surroundings_rgb", None)
         with verification_scope():
-            if mode == "objects":
+            if mode == "objects" or named:
                 return process_objects(data, c, s, stage, export)
             return process_auto(
                 lambda: _regions(data, c, s, stage, export, recovery),

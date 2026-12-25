@@ -118,6 +118,7 @@ def test_row_distance_is_limited_to_the_planner_range(tmp_path):
     [
         ("STALE_REGION_SELECTION", "older_reading"),
         ("CHOOSE_ONE_ARTWORK", "several_artworks"),
+        ("CLOTH_COLOR_NOT_FOUND", "cloth_color"),
     ],
 )
 def test_a_refused_reading_says_what_to_do(stage, cause):

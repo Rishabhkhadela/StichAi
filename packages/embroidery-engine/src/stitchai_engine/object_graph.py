@@ -558,6 +558,10 @@ def _opened(o, outline):
     return replace(o, geometry=polygon_record(main), review="confirmed")
 
 
+# Square millimeters. The comparison with the picture calls a mark lost from 0.12 on.
+CRUMB = 0.05
+
+
 def _rounded(polygon, digits):
     """Rounded shape for outlines on which the library's own rounding gives up.
 
@@ -595,6 +599,12 @@ def polygon_record(polygon, digits=4):
         g = set_precision(polygon, 10**-digits)
     except GEOSException:
         g = _rounded(polygon, digits)
+    if g.geom_type == "MultiPolygon":
+        # A passage thinner than one grid step has closed. A crumb behind it that is
+        # smaller than any mark somebody would miss may go. A real part may not.
+        main = max(g.geoms, key=lambda v: v.area)
+        if g.area - main.area <= CRUMB:
+            g = main
     if g.geom_type != "Polygon" or not g.is_valid or g.is_empty:
         raise GraphError("polygon collapses at storage precision")
     return json.loads(json.dumps(mapping(g)))

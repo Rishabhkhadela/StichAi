@@ -16,7 +16,7 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
-from complex_challenge import PALE, Frame, save, sewn_from_file
+from complex_challenge import NAMED, PALE, Frame, save, sewn_from_file
 from PIL import Image
 from stitchai_engine.object_graph import ObjectGraph
 from stitchai_engine.source_audit import _tone
@@ -143,7 +143,8 @@ def cloth_color(case, graph):
         full = Image.alpha_composite(white, full).convert("RGB")
     part = full.crop((int(x0), int(y0), int(x1), int(y1)))
     part.thumbnail((700, 700))
-    tone = _tone(np.asarray(part, dtype=np.float32))
+    named = graph.source.get("settings", {}).get("ground")
+    tone = _tone(np.asarray(part, dtype=np.float32), named)
     return "#" + "".join(f"{round(float(c)):02x}" for c in tone)
 
 
@@ -270,13 +271,15 @@ def state(row):
     if not strict and not row.get("experimental"):
         return "no machine file"
     kind = "strict file" if strict else "experimental files"
-    if row["mode"] == "fidelity" and row["basis"] == "as drawn":
+    if row["mode"] in ("fidelity", NAMED) and row["basis"] == "as drawn":
         return f"{kind} {COMPLETE}"
     small, gone = row["objects"]["too_small"], []
     if small:
         gone.append(f"{small} tiny marks")
     if row.get("pale_parts_share", 0) >= PALE:
         gone.append("pale parts")
+    if row.get("photo_edge"):
+        gone.append("the edge of the photo")
     if row["mode"] == "simplified":
         kind += " of a simplified picture"
     if row["mode"] == "optimized":

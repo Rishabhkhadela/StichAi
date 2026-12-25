@@ -1,6 +1,6 @@
 import os
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import parse_qs, urlsplit
 
 from pydantic import (
@@ -139,8 +139,11 @@ LATER: dict = dict(
     artwork=None,
     crop=None,
     exclude=[],
+    cloth_rgb=None,
+    surroundings_rgb=None,
     object_revisions=[],
 )
+Tone = Annotated[int, Field(ge=0, le=255)]
 
 
 class Design(BaseModel):
@@ -176,6 +179,10 @@ class Design(BaseModel):
     artwork: int | None = Field(None, ge=0, le=15)
     crop: tuple[int, int, int, int] | None = None
     exclude: list[tuple[int, int, int, int]] = Field(default=[], max_length=8)
+    # Colors of the picture as red, green, blue: bare cloth, and the wall or table
+    # around a photographed cloth. None lets the object reading find them.
+    cloth_rgb: tuple[Tone, Tone, Tone] | None = None
+    surroundings_rgb: tuple[Tone, Tone, Tone] | None = None
     object_revisions: list[dict] = Field(default=[], max_length=200)
 
     @model_serializer(mode="wrap")

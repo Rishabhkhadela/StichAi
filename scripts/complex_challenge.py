@@ -3,6 +3,7 @@
     complex_challenge.py run OUT [--sizes 50,100,150,200] [--ids a,b] [--jobs 3]
                                  [--optimized 100]
     complex_challenge.py one CASE WIDTH_MM OUT [--mode optimized] [--smallest MM2]
+                                 [--ground R,G,B] [--around R,G,B]
     complex_challenge.py reserved RECORD.json PERMISSION.json MANIFEST.json OUT
 
 `run` accepts only the open development set. `reserved` is the one run of a set that
@@ -13,6 +14,10 @@ this commit. Its sizes and modes are fixed here, and the folder has to be new.
 A design whose only open question is a mark below one stitch is also exported with
 these marks left out. Such files lie in `marks_left_out` and need the owner's approval.
 Nothing here is evidence of a physical sew-out.
+
+`--ground` names the color of the picture that is bare cloth, and `--around` the color of
+the wall or table beside a photographed cloth. Such a run is reported apart, because a
+person decided something that the engine did not see.
 """
 
 import argparse
@@ -90,9 +95,15 @@ def cases(manifest=MANIFEST):
     return json.loads(Path(manifest).read_text(encoding="utf-8"))["cases"]
 
 
+# Sets whose one permitted run is over. They count as development since then.
+USED = {"6717cd686589fa49388892ab68d697494d07b34e5618c32d471f5d14011872bb"}
+
+
 def opened(manifest, folder):
-    """The development set is open. Any other set needs the record of a permitted run."""
+    """The development sets are open. Any other needs the record of a permitted run."""
     if Path(manifest).resolve() == MANIFEST.resolve():
+        return True
+    if object_protocol.digest(Path(manifest).read_bytes()) in USED:
         return True
     begun = folder / "started.json"
     if not begun.is_file():
@@ -505,7 +516,20 @@ def remember():
     object_order.arrange, object_digitizer._ways = arrange, rejoined
 
 
-def one(key, width, out, mode="fidelity", smallest=None, manifest=MANIFEST):
+# Mode of a run in which a person named the cloth color.
+NAMED = "cloth named"
+
+
+def one(
+    key,
+    width,
+    out,
+    mode="fidelity",
+    smallest=None,
+    manifest=MANIFEST,
+    ground=None,
+    around=None,
+):
     if not opened(manifest, out.parent):
         raise SystemExit("this set is locked")
     case = next(c for c in cases(manifest) if c["id"] == key)
@@ -517,6 +541,8 @@ def one(key, width, out, mode="fidelity", smallest=None, manifest=MANIFEST):
     cfg = InterpretConfig(width_mm=width, crop=(x0, y0, x1, y1))
     if smallest:
         cfg = replace(cfg, smallest_area=smallest)
+    if ground or around:
+        cfg, mode = replace(cfg, ground=ground, around=around), NAMED
     row = dict(
         id=key,
         input_sha256=case["sha256"],
@@ -525,6 +551,8 @@ def one(key, width, out, mode="fidelity", smallest=None, manifest=MANIFEST):
         width_mm=width,
         mode=mode,
         smallest_area_mm2=cfg.smallest_area,
+        named_ground=ground,
+        named_surroundings=around,
         technical="failed",
         native="none",
         strict_dst="none",
@@ -635,6 +663,9 @@ def one(key, width, out, mode="fidelity", smallest=None, manifest=MANIFEST):
         decorative_openings=decorative_openings(seen),
         color_shift=color_shift(seen, graph),
         # Parts that hardly differ from the ground. The fixed measures do not see them.
+        # Left out without anybody asking for it. A named color is a decision.
+        photo_edge=around is None
+        and "around_rgb" in (graph.metrics.get("prepared") or {}),
         pale_parts_share=(graph.metrics.get("prepared") or {}).get(
             "pale_inside_share", 0.0
         ),
@@ -653,6 +684,8 @@ def one(key, width, out, mode="fidelity", smallest=None, manifest=MANIFEST):
         ready, row["basis"] = doc, "as drawn"
         if row["pale_parts_share"] >= PALE:
             row["basis"] = "pale parts left as cloth, needs approval"
+        if row["photo_edge"]:
+            row["basis"] = "photo edge left out, needs approval"
         if mode == "optimized":
             # Proposed changes are not approved artwork.
             folder, row["basis"] = out / "proposal", "proposed changes, needs approval"
@@ -667,6 +700,8 @@ def one(key, width, out, mode="fidelity", smallest=None, manifest=MANIFEST):
             ready, row["basis"] = other, "small marks left out, needs approval"
             if row["pale_parts_share"] >= PALE:
                 row["basis"] = "small marks and pale parts left out, needs approval"
+            if row["photo_edge"]:
+                row["basis"] = row["basis"].replace(" left", " and photo edge left")
         else:
             row["still_open"] = problems
     data = None
@@ -831,6 +866,10 @@ def numbers(text):
     return [float(v) for v in text.split(",") if v]
 
 
+def tone(text):
+    return tuple(int(v) for v in text.split(","))
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("command", choices=("run", "one", "reserved"))
@@ -841,11 +880,14 @@ def main():
     p.add_argument("--jobs", type=int, default=3)
     p.add_argument("--mode", default="fidelity")
     p.add_argument("--smallest", type=float)
+    p.add_argument("--ground", type=tone, help="color of bare cloth as R,G,B")
+    p.add_argument("--around", type=tone, help="color beside the cloth as R,G,B")
     p.add_argument("--manifest", default=str(MANIFEST))
     a = p.parse_args()
     if a.command == "one":
         key, width, out = a.rest
-        print(line(one(key, float(width), Path(out), a.mode, a.smallest, a.manifest)))
+        more = (a.mode, a.smallest, a.manifest, a.ground, a.around)
+        print(line(one(key, float(width), Path(out), *more)))
     elif a.command == "reserved":
         record, permission, manifest, out = a.rest
         reserved(record, permission, manifest, Path(out))

@@ -72,6 +72,8 @@ GET /api/v1/workspaces includes membership role. GET /api/v1/projects accepts an
 
 `config.interpretation` chooses how a version reads its artwork: `regions` (default), `objects`, or `auto`. Auto keeps a complete region result and tries objects only otherwise. A picture with several artworks needs `config.artwork` (0 = first from the left) or `config.crop` in source pixels.
 
+`config.cloth_rgb` names the color of bare cloth as `[red, green, blue]`, and `config.surroundings_rgb` the color of a wall or table around a photographed cloth. Both are optional, and StitchAI finds the cloth itself without them. A named color always leads to the object reading unless `interpretation` is `regions`. If the picture has no area near the color, the job fails with CLOTH_COLOR_NOT_FOUND.
+
 A finished object job also publishes `object_graph.json`, `review.json` and `source_audit.json`. Results list every machine profile under `machines`.
 
 | Prefix /api/v1 | Method and purpose |
@@ -84,7 +86,7 @@ A finished object job also publishes `object_graph.json`, `review.json` and `sou
 Every request names the stitches it was made for: `expected` is the SHA-256 of `design.stai`. A different value gives VERSION_CHANGED (409). The finished version never changes. The new one records `parent_id` and `change`.
 
 * Edits are checked against the published objects. A page can't send its own `object_revisions` (EDITS_NEED_PARENT).
-* `keep_edits_from` in POST /projects/{pid}/versions copies the edits of a version into new settings. Size, crop, artwork and exclusions must stay the same (EDITS_NEED_SAME_READING), because object names belong to one reading.
+* `keep_edits_from` in POST /projects/{pid}/versions copies the edits of a version into new settings. Size, crop, artwork, exclusions and named colors must stay the same (EDITS_NEED_SAME_READING), because object names belong to one reading.
 * A version with edits needs an approval before its DST or test package opens (APPROVAL_REQUIRED). An approval covers one version with exactly these stitches. A later decision can withdraw it. All decisions stay in the table.
 * `config.controller` adds a test package for one experimental profile. It needs STITCHAI_EXPERIMENTAL on the server (EXPERIMENTAL_DISABLED). The file is named `experimental-<profile>.zip`, is marked EXPERIMENTAL, and downloads only with `?acknowledge=unverified-machine-test`. It never changes the strict machine result.
 

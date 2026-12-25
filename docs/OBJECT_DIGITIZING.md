@@ -36,6 +36,18 @@ A design stays in review when any of these is true. The limits describe a compar
 
 A picture blends a thin line with the cloth, and two threads where they meet. There, any blend of the two counts as the right color. The report also keeps the number without this allowance, and says which part of that lies right beside another thread.
 
+## Which color is cloth
+
+Cloth gets no thread, so this choice decides the whole design.
+
+1. **Found in the picture.** The usual color of the border counts as cloth. If that color covers less than 3% of the picture, it is only the edge of a photo. Then the most common color of the whole picture is the cloth, and the edge is left out. A note says so.
+2. **Uncertain.** If less than 70% of the border has the cloth color and another color is common too, a note names both.
+3. **Named by a person.** `ground` in `InterpretConfig`, `cloth_rgb` in the API, or *Cloth color* in the web Studio. `around`, `surroundings_rgb` or *Surroundings of the cloth* names a wall or table beside a photographed cloth. The color must occur in the picture. A named color always leads to the reading as objects with solid colors. The local Studio has no field for it yet.
+
+Nothing in a stencil print says whether the birds or the gaps between them are cloth. Only a person can decide that.
+
+A part counts as drawn when it differs from the cloth by more than 45 of 255 in one color channel. Since 2026-12-25 it also counts when its hue differs by more than 14 in CIELAB, even if it is just as bright. Examples are olive leaves on mauve paper. This holds for areas only. A blurred edge, or a narrow gap between two red shapes, passes through other hues and stays bare. The comparison with the picture uses the same rule. It is called `source-pixels-5` since then.
+
 ## Three modes
 
 | Mode | What it does |
@@ -208,8 +220,8 @@ A qualified operator must supervise every sample.
 ## Limits
 
 * Photographs cannot separate two threads of one hue. Use flat artwork for that.
-* The most common color at the border counts as the ground. In a photograph of a cut piece of cloth that is the wall behind it, so the cloth itself gets sewn. Crop the picture to the cloth.
-* Parts that hardly differ from the ground are not sewn. A note names their color and their share of the picture. Examples are white petals on pale green paper and gold thread on gold cloth.
+* The most common color at the border counts as the ground, see *Which color is cloth*. In a photograph of a cut piece of cloth that is the wall behind it, so the cloth itself gets sewn. Name both colors, or crop the picture to the cloth.
+* Parts that hardly differ from the ground in brightness and in hue are not sewn. A note names their color and their share of the picture. Examples are white petals on pale green paper and gold thread on gold cloth.
 * A picture may hold up to 600 shapes, a painting up to 750 objects after division. Above that the engine refuses it and names a smallest area that would fit. Studio does not offer that setting yet.
 * A native file may be up to 32 MB. That is about 90,000 stitches.
 * Results on 20 real pictures, with every failure, are in REAL_WORLD_COMPLEX_ARTWORK_CHALLENGE.md.

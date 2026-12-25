@@ -650,6 +650,18 @@ export interface components {
                 number,
                 number
             ][];
+            /** Cloth Rgb */
+            cloth_rgb?: [
+                number,
+                number,
+                number
+            ] | null;
+            /** Surroundings Rgb */
+            surroundings_rgb?: [
+                number,
+                number,
+                number
+            ] | null;
             /**
              * Object Revisions
              * @default []

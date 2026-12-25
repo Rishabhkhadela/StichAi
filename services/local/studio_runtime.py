@@ -186,6 +186,10 @@ CAUSES = {
         "This picture holds several separate artworks.",
         "Enter the number of the artwork you want in the design settings.",
     ),
+    "cloth_color": (
+        "The picture has no area with the color named as cloth or surroundings.",
+        "Pick the color from the picture itself, or leave it to StitchAI.",
+    ),
     "conversion_error": (
         "This artwork could not be converted.",
         "Nothing was published. Try another color limit, or save the diagnostic "
@@ -228,6 +232,8 @@ def explain(status, stage, events):
         cause = "older_reading"
     elif stage == "CHOOSE_ONE_ARTWORK":
         cause = "several_artworks"
+    elif stage == "CLOTH_COLOR_NOT_FOUND":
+        cause = "cloth_color"
     elif "RESOURCE" in stage.upper():
         cause = "design_too_large"
     elif numbers & DISK_FULL:
@@ -259,7 +265,7 @@ def explain(status, stage, events):
         exit_code_hex=None if not code or code < 0 else f"0x{code:08X}",
         peak_memory_mb=round(peak / 1024) if peak else None,
         can_convert_again=cause
-        not in ("design_too_large", "older_reading", "several_artworks"),
+        not in ("design_too_large", "older_reading", "several_artworks", "cloth_color"),
     )
 
 

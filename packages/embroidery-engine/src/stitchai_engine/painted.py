@@ -16,7 +16,16 @@ from dataclasses import dataclass
 import numpy as np
 
 from . import imaging
-from .source_audit import _lab, _other_thread, _paper, _tone
+from .source_audit import (
+    _commonest,
+    _lab,
+    _other_thread,
+    _own_hue,
+    _paper,
+    _tone,
+    surroundings,
+    thin_edge,
+)
 
 # CIE76 distance below which two areas get one thread.
 APART = 17.0
@@ -24,6 +33,8 @@ APART = 17.0
 VISIBLE = 45.0
 # Smaller distances than this are paper grain, thread shine or JPEG noise.
 CALM = 9.0
+# With less of its tone at the border of the picture, the ground is a guess.
+SURE = 0.7
 
 
 @dataclass(frozen=True)
@@ -36,12 +47,12 @@ class Reading:
     shapes: np.ndarray
 
 
-def ground_color(rgb, ignored=None):
+def ground_color(rgb, ignored=None, named=None):
     """Tone of the bare ground in Lab, and the share of the border that shows it.
 
     The comparison with the picture uses the same tone, so both call the same area bare.
     """
-    base = _lab(np.asarray(_tone(rgb), dtype=np.float32)[None])[0]
+    base = _lab(np.asarray(_tone(rgb, named), dtype=np.float32)[None])[0]
     h, w = rgb.shape[:2]
     d = max(2, min(h, w) // 60)
     rim = np.zeros((h, w), dtype=bool)
@@ -277,6 +288,9 @@ def wanted(image, flat, exclude=()):
         ignored[y : y + bh, x : x + bw] = True
     if ignored.all():
         return False
+    if thin_edge(rgb)[1]:
+        # The other readings would take the thin edge for the cloth.
+        return True
     light, a, b = ground_color(rgb, ignored)[0]
     if light >= 90 and np.hypot(a, b) <= 8:
         return False
@@ -288,16 +302,31 @@ def wanted(image, flat, exclude=()):
 
 
 def read(
-    image, *, exclude=(), max_colors=12, smallest_px=6.0, inner_px=None, pale=False
+    image,
+    *,
+    exclude=(),
+    max_colors=12,
+    smallest_px=6.0,
+    inner_px=None,
+    pale=False,
+    ground=None,
+    around=None,
 ):
-    """Reduce a picture to flat colors. Returns a `Reading`, or None without artwork."""
+    """Reduce a picture to flat colors. Returns a `Reading`, or None without artwork.
+
+    `ground` names the color that is bare cloth, and `around` the color of what lies
+    around the artwork in a photo. Both are found in the picture when they are None.
+    """
     rgb = np.asarray(image.convert("RGB")).astype(np.float32)
     h, w = rgb.shape[:2]
     ignored = np.zeros((h, w), dtype=bool)
     for x, y, bw, bh in exclude:
         ignored[y : y + bh, x : x + bw] = True
+    beside = surroundings(rgb, around)
+    if beside:
+        ignored |= beside[1]
     lab = _lab(rgb).astype(np.float32)
-    base, rim = ground_color(rgb, ignored)
+    base, rim = ground_color(rgb, ignored, ground)
     lab, drift = _even_light(lab, base, ignored)
     # How rough the calm parts are decides how far smoothing has to reach.
     fine = np.linalg.norm(lab - imaging.gaussian(lab, 1.2), axis=2)
@@ -309,8 +338,9 @@ def read(
     owner[ignored] = 0
     flat = _rgb(lab) if drift else rgb
     tones = _tones(flat, owner, range(len(centers)), centers)
-    seen = _visible(rgb, ignored)
-    owner = _faint(flat, owner, tones, seen | _continued(rgb, seen, ignored))
+    paper = _paper(rgb, ground)
+    seen = _visible(rgb, ignored, paper)
+    owner = _faint(flat, owner, tones, seen | _continued(rgb, seen, ignored, paper))
     before = owner
     owner = _fringe(flat, owner, tones)
     owner = _no_blends(flat, owner, before, tones, seen)
@@ -363,6 +393,27 @@ def read(
         bool(colors[0].min() >= 200),
     )
     notes = [f"shades were reduced to {len(colors) - 1} thread colors"]
+    if beside:
+        tone = [int(round(float(v))) for v in beside[0]]
+        metrics["around_rgb"] = tone
+        notes.append(
+            f"the color rgb {tone} at the edge of the picture was read as the"
+            " surroundings of the artwork and is not sewn"
+        )
+    elif ground is None and thin_edge(rgb)[1]:
+        notes.append(
+            "the line around the picture was read as a drawn frame and is sewn. If it is"
+            " only the edge of a photo, crop the picture"
+        )
+    if ground is None and rim < SURE:
+        other = _second_ground(rgb, lab, base, ignored)
+        if other:
+            metrics["ground_could_be"] = other
+            notes.append(
+                f"the cloth color is uncertain: rgb {metrics['ground_rgb']} was read as"
+                f" cloth, and rgb {other} is common too. Name the cloth color if this"
+                " is wrong"
+            )
     if weak:
         listed = ", ".join(str(c) for c, _ in sorted(weak, key=lambda v: -v[1])[:3])
         notes.append(
@@ -380,6 +431,18 @@ def read(
         )
     shapes = np.sort(np.concatenate(shapes or [np.zeros(0)]))[::-1]
     return Reading(art, tuple(notes), metrics, shapes)
+
+
+def _second_ground(rgb, lab, base, ignored, least=0.1):
+    """The usual color of everything but the ground, if it covers a good part."""
+    away = (np.linalg.norm(lab - base, axis=2) > 25) & ~ignored
+    if away.sum() < least * away.size:
+        return None
+    tone = _commonest(rgb[away])
+    near = np.linalg.norm(rgb[away] - tone, axis=1) < 40
+    if near.sum() < least * away.size:
+        return None
+    return [int(round(float(v))) for v in tone]
 
 
 def _pale_inside(rgb, base, drawn, ignored, apart=9.0, smallest=25):
@@ -554,29 +617,31 @@ def _one_hue(a, b, neutral=11.0):
     return abs((turn + 180) % 360 - 180) < 25
 
 
-def _visible(rgb, ignored):
+def _visible(rgb, ignored, paper=None):
     """Pixels that the comparison with the picture will ask thread for.
 
     The same rule as in `source_audit`: clear contrast to the ground, and at least about
-    half of the strongest contrast beside it, or a color of its own. Reading and
-    comparison must agree on what a visible mark is. Otherwise faint marks get lost
-    without being listed.
+    half of the strongest contrast beside it, or a color of its own. An area of another
+    hue counts at any contrast. Reading and comparison must agree on what a visible mark
+    is. Otherwise faint marks get lost without being listed.
     """
-    paper = _paper(rgb)
+    paper = _paper(rgb) if paper is None else paper
     contrast = np.abs(rgb - paper).max(axis=2)
     contrast[ignored] = 0
     strong = contrast > 0.55 * imaging.window_max(contrast, 2)
-    return (contrast > VISIBLE) & (strong | (_other_thread(rgb, paper, contrast) > 0.5))
+    seen = strong | (_other_thread(rgb, paper, contrast) > 0.5)
+    return (contrast > VISIBLE) & seen | _own_hue(rgb, paper, contrast) & ~ignored
 
 
-def _continued(rgb, seen, ignored):
+def _continued(rgb, seen, ignored, paper=None):
     """Faint parts of lines that are clearly visible elsewhere.
 
     A pencil line fades and comes back. The eye follows it, and a thread should too. A
     faint line counts only together with visible parts of the same line, and only above
     the grain of the paper.
     """
-    contrast = np.abs(rgb - _paper(rgb)).max(axis=2)
+    paper = _paper(rgb) if paper is None else paper
+    contrast = np.abs(rgb - paper).max(axis=2)
     contrast[ignored] = 0
     calm = imaging.gaussian(contrast, 0.7)
     bare = calm[calm < VISIBLE]

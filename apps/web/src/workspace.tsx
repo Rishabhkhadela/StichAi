@@ -8,10 +8,13 @@ import {
   type Job,
   type FileRow,
   type HistoryRow,
+  type Rgb,
   defaults,
   numeric,
   readings,
   check,
+  fromHex,
+  toHex,
   date,
   pretty,
 } from "./domain";
@@ -354,6 +357,39 @@ export function Project({ project: p }: { project: P }) {
   );
 }
 type Field = keyof typeof numeric;
+/** A color of the picture that a person names, or nothing to let StitchAI find it. */
+export function Tone({
+  label,
+  value,
+  set,
+}: {
+  label: string;
+  value?: number[] | null;
+  set: (c: Rgb | null) => void;
+}) {
+  return (
+    <>
+      <label>
+        <input
+          type="checkbox"
+          checked={!!value}
+          onChange={(e) => set(e.target.checked ? [255, 255, 255] : null)}
+        />
+        {label}: name the color
+      </label>
+      {value && (
+        <label>
+          {label}: color in the picture
+          <input
+            type="color"
+            value={toHex(value)}
+            onChange={(e) => set(fromHex(e.target.value))}
+          />
+        </label>
+      )}
+    </>
+  );
+}
 export function Config({
   d,
   set,
@@ -444,6 +480,26 @@ export function Config({
                   }
                 />
               </label>
+            </details>
+          )}
+          {(d.interpretation || "regions") !== "regions" && (
+            <details>
+              <summary>Cloth color</summary>
+              <small>
+                Cloth is not sewn. Name its color if the design has cloth and
+                artwork the wrong way round, or if a wall or table around the
+                cloth was sewn.
+              </small>
+              <Tone
+                label="Bare cloth"
+                value={d.cloth_rgb}
+                set={(c) => set({ ...d, cloth_rgb: c })}
+              />
+              <Tone
+                label="Surroundings of the cloth"
+                value={d.surroundings_rgb}
+                set={(c) => set({ ...d, surroundings_rgb: c })}
+              />
             </details>
           )}
         </>

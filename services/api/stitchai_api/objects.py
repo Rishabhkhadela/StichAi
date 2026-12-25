@@ -185,6 +185,8 @@ def process_objects(data, c, s, stage, export, *, why="chosen by user"):
         panel=getattr(c, "artwork", None),
         crop=getattr(c, "crop", None),
         exclude=tuple(getattr(c, "exclude", ()) or ()),
+        ground=getattr(c, "cloth_rgb", None),
+        around=getattr(c, "surroundings_rgb", None),
     )
     try:
         result = convert(
@@ -200,6 +202,8 @@ def process_objects(data, c, s, stage, export, *, why="chosen by user"):
         text = str(error)
         if "separate artworks" in text or "artwork panel" in text:
             raise Problem("CHOOSE_ONE_ARTWORK") from error
+        if "no area near the color" in text:
+            raise Problem("CLOTH_COLOR_NOT_FOUND") from error
         if any(k in text for k in ("budget", "limit", "more than", "too many")):
             raise Problem("RESOURCE_LIMIT_EXCEEDED", 413) from error
         raise Problem("UNSUPPORTED_GEOMETRY") from error

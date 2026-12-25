@@ -54,6 +54,8 @@ type Unused =
   | "artwork"
   | "crop"
   | "exclude"
+  | "cloth_rgb"
+  | "surroundings_rgb"
   | "object_revisions";
 export type Design = Omit<S["Design"], Unused> &
   Partial<Pick<S["Design"], Unused>>;
@@ -86,9 +88,21 @@ export const readings = {
 } as const;
 // Object edits hold for one reading of the artwork only.
 export const sameReading = (a: Design, b: Design) =>
-  (["width_mm", "artwork", "crop", "exclude"] as const).every(
-    (k) => JSON.stringify(a[k] ?? null) === JSON.stringify(b[k] ?? null),
-  );
+  (
+    [
+      "width_mm",
+      "artwork",
+      "crop",
+      "exclude",
+      "cloth_rgb",
+      "surroundings_rgb",
+    ] as const
+  ).every((k) => JSON.stringify(a[k] ?? null) === JSON.stringify(b[k] ?? null));
+export type Rgb = [number, number, number];
+export const toHex = (c: readonly number[]) =>
+  "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
+export const fromHex = (t: string) =>
+  [1, 3, 5].map((i) => parseInt(t.slice(i, i + 2), 16)) as Rgb;
 export function check(d: Design) {
   for (const key of Object.keys(numeric) as (keyof typeof numeric)[]) {
     const [label, , min, max] = numeric[key];
@@ -154,12 +168,14 @@ export function explain(code: string) {
         RATE_LIMITED: "Too many requests. Please wait a minute.",
         CHOOSE_ONE_ARTWORK:
           "The picture shows several artworks. Enter the number of one of them under Artwork in the picture.",
+        CLOTH_COLOR_NOT_FOUND:
+          "The picture has no area with the color you named as cloth or surroundings. Pick the color from the picture itself.",
         UNSUPPORTED_GEOMETRY:
           "This artwork cannot be read as drawn. Try Objects and layers, or a cleaner picture.",
         STALE_REGION_SELECTION:
           "The saved edits belong to another reading of this artwork.",
         EDITS_NEED_SAME_READING:
-          "Object edits belong to one size and crop. Start a new version for the changed size.",
+          "Object edits belong to one size, crop and cloth color. Start a new version for the changed one.",
         VERSION_CHANGED: "This version changed meanwhile. Reload the page.",
         NOT_AN_OBJECT_VERSION:
           "This version was read as color regions. Choose Objects and layers first.",

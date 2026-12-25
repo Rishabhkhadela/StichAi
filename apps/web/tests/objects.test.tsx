@@ -19,6 +19,7 @@ import {
   type ObjectReport,
 } from "../src/objects";
 import { download } from "../src/api";
+import { Tone } from "../src/workspace";
 afterEach(cleanup);
 const button = (name: RegExp) =>
   screen.getByRole("button", { name }) as HTMLButtonElement;
@@ -114,6 +115,23 @@ describe("Object edits", () => {
     );
     expect(sameReading(old, { ...old, width_mm: 61 })).toBe(false);
     expect(sameReading(old, { ...old, crop: [0, 0, 9, 9] })).toBe(false);
+    expect(sameReading(old, { ...old, cloth_rgb: null })).toBe(true);
+    expect(sameReading(old, { ...old, cloth_rgb: [9, 9, 9] })).toBe(false);
+  });
+  it("lets a person name the cloth color and take it back", () => {
+    const set = vi.fn();
+    const view = render(<Tone label="Bare cloth" value={null} set={set} />);
+    fireEvent.click(screen.getByLabelText("Bare cloth: name the color"));
+    expect(set).toHaveBeenLastCalledWith([255, 255, 255]);
+    view.rerender(<Tone label="Bare cloth" value={[195, 205, 5]} set={set} />);
+    const field = screen.getByLabelText(
+      "Bare cloth: color in the picture",
+    ) as HTMLInputElement;
+    expect(field.value).toBe("#c3cd05");
+    fireEvent.change(field, { target: { value: "#0a10ff" } });
+    expect(set).toHaveBeenLastCalledWith([10, 16, 255]);
+    fireEvent.click(screen.getByLabelText("Bare cloth: name the color"));
+    expect(set).toHaveBeenLastCalledWith(null);
   });
 });
 describe("Machines", () => {

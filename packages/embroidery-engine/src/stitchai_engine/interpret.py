@@ -56,8 +56,18 @@ class InterpretConfig:
     # "auto" decides from the picture. "hue" reads shaded thread or print on pale cloth,
     # "colors" reduces a painting, scan or photo on any ground to solid thread colors.
     color_reading: str = "auto"
+    # Colors of the picture as red, green, blue. `ground` is bare cloth, and `around` is
+    # what surrounds the artwork in a photo. None finds them in the picture.
+    ground: tuple[int, int, int] | None = None
+    around: tuple[int, int, int] | None = None
 
     def __post_init__(self):
+        for k in ("ground", "around"):
+            v = getattr(self, k)
+            if v is None:
+                continue
+            if len(v) != 3 or any(type(c) is not int or not 0 <= c <= 255 for c in v):
+                raise ValueError(f"invalid {k} color")
         if self.color_reading not in ("auto", "hue", "colors"):
             raise ValueError("invalid color_reading")
         for k in (
@@ -148,9 +158,12 @@ def _reduce(im, notes, limit=700):
 
 def _solid_colors(im, cfg, skip, flat):
     """Reading of a painting, scan or photo as solid colors, or None."""
+    named = cfg.ground or cfg.around
     if cfg.color_reading == "hue":
+        if named:
+            raise ValueError("a named ground needs the reading as solid colors")
         return None
-    if cfg.color_reading == "auto" and not painted.wanted(im, flat, skip):
+    if cfg.color_reading == "auto" and not named and not painted.wanted(im, flat, skip):
         return None
     outside, inside = painted.smallest_pixels(
         cfg.width_mm / im.width, cfg.smallest_area
@@ -163,6 +176,8 @@ def _solid_colors(im, cfg, skip, flat):
         inner_px=inside,
         # Chosen by hand, this reading also sews what hardly differs from the ground.
         pale=cfg.color_reading == "colors",
+        ground=cfg.ground,
+        around=cfg.around,
     )
     if solid and len(solid.shapes) > cfg.max_objects:
         # Large shapes are divided later on, so some room is kept.
@@ -1115,9 +1130,11 @@ def interpret(raw, cfg=None, *, name="Artwork", plans=None):
             crop_px=list(box),
             exclude_px=[list(v) for v in cfg.exclude],
             settings={
-                k: v
+                k: list(v) if type(v) is tuple else v
                 for k, v in asdict(cfg).items()
-                if k not in ("crop", "exclude") and (k, v) != ("color_reading", "auto")
+                if k not in ("crop", "exclude")
+                and (k, v)
+                not in (("color_reading", "auto"), ("ground", None), ("around", None))
             },
         ),
         colors={k: v for k, v in colors.items() if k in used},

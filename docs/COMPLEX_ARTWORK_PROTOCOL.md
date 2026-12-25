@@ -71,6 +71,17 @@ Every DST is decoded by two independent readers. The previews show the stitches 
 
 `source-pixels-4` compares with the color of the ground. On tinted, uneven or dark ground it first took paper texture and drifting light for artwork. The corrected version follows the hue of the ground and its most common tone. It gives the same values as before on all 34 pictures that the project already had. Four of the new pictures changed: tulip, spray, knotwork and patchwork.
 
+### What changed after the reserved run
+
+Everything above describes `source-pixels-4`. The results in REAL_WORLD_COMPLEX_ARTWORK_CHALLENGE.md and RESERVED_ARTWORK_RESULTS.md were measured with it, and they stay as they are.
+
+The reserved run showed that this measure misses parts that are as bright as the ground but clearly of another hue, such as the green leaves of r04. Since 2026-12-25 the measure is `source-pixels-5`. It is stricter in two ways and keeps every limit:
+
+* An area also counts as drawn when its hue differs from the ground by more than 14 in CIELAB.
+* The edge of a photo counts neither as cloth nor as artwork. A cloth color that a person named is used here too.
+
+ARTWORK_REPAIR_RESULTS.md measures the old and the new designs with the new measure, so that both can be compared.
+
 ### What the measures do not show
 
 * When one picture pixel is wider than the 0.25 mm tolerance, thread at the edge of a shape can count as thread on bare ground although the shape is right. The report names this cause as *insufficient source resolution*. The design still counts as held.

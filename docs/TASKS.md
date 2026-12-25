@@ -240,12 +240,17 @@ Open engineering work:
 - [ ] Separate shades of one hue in photographs.
 - [ ] Offer to sew pale parts that lie inside the artwork. Today they are only named.
 - [ ] Offer the smallest area in Studio. The engine names it when it refuses a picture with too many shapes.
-- [ ] Tell the cloth in a photograph from the wall behind it.
+- [x] Let a person name the cloth color and the surroundings: API, web Studio and engine.
+- [ ] Add these two colors to the local Studio.
+- [ ] Tell the cloth in a photograph from a wide wall behind it without help.
 - [ ] Shorten the optimized mode on designs with several hundred objects.
 - [ ] Follow the direction of visible thread in photographs of embroidery.
 - [ ] Store native designs above about 90,000 stitches within 32 MB.
 - [ ] Find out why the Melco check refuses the initial F at 150 mm.
-- [ ] Choose the cloth color of a photograph correctly or ask the user. The edge of r10 and the birds of r01 were read wrongly.
-- [ ] Sew parts whose color differs clearly for the eye but stays below the threshold of the engine, as the leaves of r04 and the red parts of r07.
-- [ ] Repair the two faults of r10: recursion depth at 50 mm, a collapsing polygon at 150 mm.
+- [x] Read the thin edge of a photograph as its surroundings, as in r10, and name a doubtful cloth color. The birds of r01 need a named cloth color.
+- [x] Sew parts whose hue differs clearly although they are as bright as the cloth, as the leaves of r04 and the red parts of r07.
+- [x] Repair the two faults of r10: recursion depth at 50 mm, a collapsing polygon at 150 mm.
+- [x] Compare all 30 complex pictures before and after these repairs. See ARTWORK_REPAIR_RESULTS.md. Two gained files, columbine lost its files.
+- [ ] Decide how a pale thread of about 1 mm² is checked against the picture. It holds back columbine at 15.7, the limit is 15.
+- [ ] Give small accents a thread of their own. The gold flower centers of r04 are 0.03% of the picture and take the olive of the leaves.
 - [ ] Name a design as doubtful when many of its colors are lost, as in r02.

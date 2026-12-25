@@ -13,7 +13,14 @@ from stitchai_engine.object_graph import GraphError, ObjectGraph
 from .config import Design, Problem
 
 # Settings that decide how the picture is read. Object edits hold for one reading only.
-READING = ("width_mm", "artwork", "crop", "exclude")
+READING = (
+    "width_mm",
+    "artwork",
+    "crop",
+    "exclude",
+    "cloth_rgb",
+    "surroundings_rgb",
+)
 
 
 def open_graph(raw):

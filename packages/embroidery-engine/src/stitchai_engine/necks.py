@@ -128,6 +128,10 @@ def _lapped(polygon, parts, lines):
                 more = part.union(g)
                 if more.geom_type == "Polygon" and more.is_valid:
                     out[k] = more
+    if max(g.area for g in out) > polygon.area - 1e-6:
+        # The end behind the cut is shorter than the overlap. One side got the whole
+        # shape back, so there is nothing to divide here.
+        return [polygon]
     return sorted(out, key=lambda g: (-g.area, g.bounds))
 
 

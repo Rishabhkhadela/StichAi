@@ -22,13 +22,19 @@ COLOR_LIMIT = 30.0
 EDGE_PX = 1.25
 # Largest change of hue, in Lab, that uneven light and paper can explain.
 HUE_DRIFT = 9.0
+# From this change of hue on, an area is another color, even if it is just as bright.
+OWN_HUE = 14.0
+# A border color that covers less of the picture is a thin edge, not cloth.
+MARGIN = 0.03
+# A thin edge along more of the border is a drawn frame and belongs to the artwork.
+FRAME = 0.6
 # Smallest opening, in source pixels, for a count that does not depend on the size.
 OPENING_PX = 6
 
 
-def _paper(rgb):
+def _paper(rgb, named=None):
     """Bare tone at every pixel. A photo is lit unevenly, so the tone may drift."""
-    base = _tone(rgb)
+    base = _tone(rgb, named)
     h, w = rgb.shape[:2]
     size = max(12, min(h, w) // 9)
     ny, nx = max(1, round(h / size)), max(1, round(w / size))
@@ -57,8 +63,11 @@ def _paper(rgb):
     return np.stack(planes, axis=-1)
 
 
-def _other_thread(rgb, paper, contrast, limit=30.0):
-    """1 where a pixel is neither cloth nor cloth blended with its darkest neighbor."""
+def _no_blend(rgb, paper, contrast):
+    """How far a pixel is from any blend of the cloth and its strongest neighbor.
+
+    Returns (distance, contrast of that neighbor), both for every pixel.
+    """
     wide = np.pad(contrast, 2, mode="edge")
     tone = np.pad(rgb, ((2, 2), (2, 2), (0, 0)), mode="edge")
     h, w = contrast.shape
@@ -72,13 +81,86 @@ def _other_thread(rgb, paper, contrast, limit=30.0):
     line = dark - paper
     size = np.maximum((line**2).sum(axis=2), 1.0)
     part = np.clip(((rgb - paper) * line).sum(axis=2) / size, 0, 1)
-    off = np.linalg.norm(rgb - paper - part[..., None] * line, axis=2)
+    return np.linalg.norm(rgb - paper - part[..., None] * line, axis=2), best
+
+
+def _other_thread(rgb, paper, contrast, limit=30.0):
+    """1 where a pixel is neither cloth nor cloth blended with its darkest neighbor."""
+    off, _ = _no_blend(rgb, paper, contrast)
     return ((off > limit) & (contrast > 45)).astype(np.float32)
 
 
-def _tone(rgb):
-    """The border tone if it is even, or else the usual bright tone."""
+def _own_hue(rgb, paper, contrast):
+    """Areas as bright as the ground, but clearly of another hue.
+
+    Olive leaves on mauve paper differ from it by less than 45 in every channel, and
+    nobody would call them bare. Only areas count, because a blurred edge between two
+    colors also passes through other hues. Shadow and dirt keep the hue of the ground.
+    A narrow gap between two red shapes is pink in the picture and still bare.
+    """
+    lab = imaging.gaussian(_lab(rgb).astype(np.float32), 0.7)
+    away = lab[..., 1:] - _lab(paper)[..., 1:]
+    seen = (contrast > 45) & (contrast > 0.55 * imaging.window_max(contrast, 2))
+    far = (np.hypot(away[..., 0], away[..., 1]) > OWN_HUE) & ~seen
+    if not far.any():
+        return far
+    off, beside = _no_blend(rgb, paper, contrast)
+    far &= (off > 15) | (beside <= 45)
+    return imaging.dilate(imaging.opening(far, 1.0), 1.0) & far
+
+
+def _like(rgb, tone, limit=40.0):
+    return np.linalg.norm(rgb - np.asarray(tone, dtype=np.float32), axis=-1) < limit
+
+
+def thin_edge(rgb):
+    """(usual color of the border, whether it is a thin edge, share of the border)."""
     border = np.concatenate([rgb[0], rgb[-1], rgb[:, 0], rgb[:, -1]])
+    tone = _ground(rgb, border)
+    thin = float(_like(rgb, tone).mean()) < MARGIN
+    return tone, thin, float(_like(border, tone).mean())
+
+
+def surroundings(rgb, named=None):
+    """What lies around the artwork in a photo, as (tone, mask), or None.
+
+    A black strip beside a photographed cloth is neither cloth nor thread. It is found
+    when the usual color of the border covers almost nothing of the picture. A line all
+    around the picture is a drawn frame, and nobody wants to lose that. A wall covers
+    more, and only a person can tell it from cloth, so its color can be `named`.
+    """
+    if named is None:
+        tone, thin, share = thin_edge(rgb)
+        if not thin or share > FRAME:
+            return None
+    else:
+        tone = _picked(rgb, named)
+    labels, _ = imaging.components(_like(rgb, tone), limit=400000)
+    rim = np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]])
+    mask = np.isin(labels, np.unique(rim[rim > 0]))
+    # The blurred line where it meets the artwork belongs to neither of them.
+    return tone, imaging.dilate(mask, 2.0)
+
+
+def _picked(rgb, named):
+    """The color of the picture that a person pointed at, or a clear refusal."""
+    near = _like(rgb, named)
+    if near.mean() < 0.01:
+        raise ValueError(f"the picture has no area near the color {list(named)}")
+    return np.median(rgb[near], axis=0)
+
+
+def _tone(rgb, named=None):
+    """Tone of the bare ground: the one that a person named, or the usual one."""
+    if named is not None:
+        return _picked(rgb, named)
+    tone, thin, _ = thin_edge(rgb)
+    # Under a thin edge, the cloth is what covers most of the picture.
+    return _commonest(rgb.reshape(-1, 3)) if thin else tone
+
+
+def _ground(rgb, border):
+    """The border tone if it is even, or else the usual bright tone."""
     tone = np.median(border, axis=0)
     if (np.abs(border - tone).max(axis=1) <= 30).mean() > 0.6:
         return tone
@@ -165,18 +247,24 @@ def scene(raw, graph, document):
     unit = mm / k
     size = (im.width * k, im.height * k)
     rgb = np.asarray(im).astype(np.float32)
-    paper = _paper(rgb)
+    settings = graph.source.get("settings", {})
+    paper = _paper(rgb, settings.get("ground"))
     contrast = np.abs(rgb - paper).max(axis=2)
     skip = np.zeros(contrast.shape, dtype=bool)
+    around = surroundings(rgb, settings.get("around"))
+    if around:
+        skip |= around[1]
     for x, y, w, h in graph.source.get("exclude_px", ()):
         skip[max(0, y) : y + h, max(0, x) : x + w] = True
     contrast[skip] = 0
+    other = _own_hue(rgb, paper, contrast) & ~skip
     peak = imaging.window_max(contrast, 2)
     fine = imaging.resize(contrast, k)
     ink = (fine > 0.55 * imaging.resize(peak, k)) & (fine > 45)
     # Pale thread beside dark thread is weaker than half of its neighbor. It is still
     # thread, because no mix of the neighbor and the cloth has its color.
     ink |= (imaging.resize(_other_thread(rgb, paper, contrast), k) > 0.5) & (fine > 45)
+    ink |= imaging.resize(other.astype(np.float32), k) > 0.5
 
     def pixel(x, y):
         return ((x / mm + cx - x0) * k, (cy - y0 - y / mm) * k)
@@ -198,6 +286,9 @@ def scene(raw, graph, document):
         u, v, r = graph.metrics["frame_disc_source_px"]
         yy, xx = np.ogrid[0 : size[1], 0 : size[0]]
         outside |= np.hypot(xx - (u - x0) * k, yy - (v - y0) * k) > r * k
+
+    if around:
+        outside |= imaging.resize(around[1].astype(np.float32), k) > 0.5
 
     names = sorted(graph.colors)
     slot = {f"color-{n}": i + 1 for i, n in enumerate(names)}
@@ -344,7 +435,7 @@ def audit(raw, graph, document, seen=None):
     # For drawings of the result. The numbers below come from these very masks.
     v.masks = dict(missing=missing, extra=extra, wrong=wrong)
     return dict(
-        method="source-pixels-4",
+        method="source-pixels-5",
         sample_mm=round(unit, 4),
         tolerance_mm=round(slack, 3),
         source_ink_mm2=round(total * unit**2, 2),

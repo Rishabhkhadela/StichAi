@@ -4030,6 +4030,66 @@
             "title": "Exclude",
             "default": []
           },
+          "cloth_rgb": {
+            "anyOf": [
+              {
+                "prefixItems": [
+                  {
+                    "type": "integer",
+                    "maximum": 255.0,
+                    "minimum": 0.0
+                  },
+                  {
+                    "type": "integer",
+                    "maximum": 255.0,
+                    "minimum": 0.0
+                  },
+                  {
+                    "type": "integer",
+                    "maximum": 255.0,
+                    "minimum": 0.0
+                  }
+                ],
+                "type": "array",
+                "maxItems": 3,
+                "minItems": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cloth Rgb"
+          },
+          "surroundings_rgb": {
+            "anyOf": [
+              {
+                "prefixItems": [
+                  {
+                    "type": "integer",
+                    "maximum": 255.0,
+                    "minimum": 0.0
+                  },
+                  {
+                    "type": "integer",
+                    "maximum": 255.0,
+                    "minimum": 0.0
+                  },
+                  {
+                    "type": "integer",
+                    "maximum": 255.0,
+                    "minimum": 0.0
+                  }
+                ],
+                "type": "array",
+                "maxItems": 3,
+                "minItems": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Surroundings Rgb"
+          },
           "object_revisions": {
             "items": {
               "additionalProperties": true,
