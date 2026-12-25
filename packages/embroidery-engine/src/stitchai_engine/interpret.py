@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass, replace
 
 import numpy as np
 from PIL import Image
-from shapely import affinity, buffer, contains_xy, linestrings
+from shapely import STRtree, affinity, buffer, contains_xy, linestrings
 from shapely.geometry import LineString, MultiLineString, MultiPolygon, Point, Polygon
 from shapely.ops import linemerge, unary_union
 
@@ -43,6 +43,11 @@ from .ruling import straighten
 from .source_audit import unlisted
 
 UP = 4
+# Half a thread width in millimeters. Above it a pixel is too coarse for reading colors,
+# and then they are read from a finer picture, up to the second value.
+COARSE, FINE = 0.2, 0.16
+# Pixels of that finer picture. It is only read, so it needs less memory than tracing.
+READING = 2_000_000
 
 
 @dataclass(frozen=True)
@@ -170,8 +175,30 @@ def _reduce(im, notes, limit=700):
     return im.resize(size, Image.Resampling.LANCZOS), k
 
 
-def _solid_colors(im, cfg, skip, flat, corner=(0, 0), scale=1.0):
-    """Reading of a painting, scan or photo as solid colors, or None."""
+def _finer(whole, im, k, cfg):
+    """A larger version of `im` for reading colors, with its scale.
+
+    Tracing has a fixed budget, so a pixel covers more of the cloth the larger a design
+    is. Reading the colors needs far less memory, and the tracing grid takes its edges
+    from there. Only very crowded pictures are read again like this. In a sketch or a
+    photograph a finer picture also shows the grain, which then costs more than it gives.
+    """
+    pixel = cfg.width_mm / im.width
+    if k >= 1 or pixel <= COARSE:
+        return im, k
+    room = READING / (whole.width * whole.height)
+    scale = min(1.0, k * pixel / FINE, math.sqrt(room))
+    if scale < 1.1 * k:
+        return im, k
+    size = round(whole.width * scale), round(whole.height * scale)
+    return whole.resize(size, Image.Resampling.LANCZOS), scale
+
+
+def _solid_colors(im, cfg, skip, flat, corner=(0, 0), scale=1.0, whole=None):
+    """Reading of a painting, scan or photo as solid colors, or None.
+
+    The planes of the result are finer than `im` when that is needed, see `_finer`.
+    """
     named = cfg.ground or cfg.around or cfg.areas
     if cfg.color_reading == "hue":
         if named:
@@ -179,23 +206,14 @@ def _solid_colors(im, cfg, skip, flat, corner=(0, 0), scale=1.0):
         return None
     if cfg.color_reading == "auto" and not named and not painted.wanted(im, flat, skip):
         return None
-    outside, inside = painted.smallest_pixels(
-        cfg.width_mm / im.width, cfg.smallest_area
-    )
-    solid = painted.read(
-        im,
-        exclude=skip,
-        max_colors=cfg.max_inks,
-        smallest_px=outside,
-        inner_px=inside,
-        # Chosen by hand, this reading also sews what hardly differs from the ground.
-        pale=cfg.color_reading == "colors",
-        ground=cfg.ground,
-        around=cfg.around,
-        # Shapes that touch are divided later on. One in five becomes two.
-        most=int(0.8 * cfg.max_objects),
-        areas=picked_areas.masks(cfg.areas, im.size, scale, corner),
-    )
+    most = int(0.8 * cfg.max_objects)
+    solid = _read_colors(im, cfg, skip, corner, scale, most)
+    if solid and whole is not None and len(solid.shapes) > most:
+        # Seen too coarsely, thin shapes fall apart and count several times.
+        im, finer = _finer(whole, im, scale, cfg)
+        if finer != scale:
+            skip = _skipped(cfg, finer)
+            solid = _read_colors(im, cfg, skip, corner, finer, most)
     if solid and len(solid.shapes) > cfg.max_objects:
         # Large shapes are divided later on, so some room is kept.
         keep = int(0.85 * cfg.max_objects)
@@ -209,6 +227,26 @@ def _solid_colors(im, cfg, skip, flat, corner=(0, 0), scale=1.0):
         error.smallest_area = area
         raise error
     return solid
+
+
+def _read_colors(im, cfg, skip, corner, scale, most):
+    outside, inside = painted.smallest_pixels(
+        cfg.width_mm / im.width, cfg.smallest_area
+    )
+    return painted.read(
+        im,
+        exclude=skip,
+        max_colors=cfg.max_inks,
+        smallest_px=outside,
+        inner_px=inside,
+        # Chosen by hand, this reading also sews what hardly differs from the ground.
+        pale=cfg.color_reading == "colors",
+        ground=cfg.ground,
+        around=cfg.around,
+        # Shapes that touch are divided later on. One in five becomes two.
+        most=most,
+        areas=picked_areas.masks(cfg.areas, im.size, scale, corner),
+    )
 
 
 class TooManyShapes(ValueError):
@@ -234,11 +272,11 @@ def prepared_picture(raw, cfg=None):
     """
     cfg = cfg or InterpretConfig()
     im = _open(raw)
-    im, box = _select(im, cfg, [])
-    im, k = _reduce(im, [])
+    whole, box = _select(im, cfg, [])
+    im, k = _reduce(whole, [])
     skip = _skipped(cfg, k)
     flat = imaging.flat_art(im, exclude=skip, max_colors=cfg.max_inks)
-    solid = _solid_colors(im, cfg, skip, flat, box[:2], k)
+    solid = _solid_colors(im, cfg, skip, flat, box[:2], k, whole)
     art = solid.art if solid else flat
     if art is None:
         return None
@@ -575,9 +613,21 @@ def _patch(mask, up):
     return imaging.dilate(core, 0.75 * up) if core.any() else None
 
 
-def _flat_masks(flat):
-    """One mask per exact color, with subpixel edges from the color coverage."""
-    cover = np.stack([imaging.resize(v, UP) for v in flat.coverage])
+def _flat_masks(flat, size):
+    """One mask per exact color, with subpixel edges from the color coverage.
+
+    `size` is that of the traced picture. The planes may be finer.
+    """
+    if flat.coverage.shape[1:] == size[::-1]:
+        cover = np.stack([imaging.resize(v, UP) for v in flat.coverage])
+    else:
+        grid = size[0] * UP, size[1] * UP
+        cover = np.stack(
+            [
+                np.asarray(Image.fromarray(v).resize(grid, Image.Resampling.BICUBIC))
+                for v in flat.coverage
+            ]
+        )
     drawn = cover[0] < 0.5
     owner = np.where(drawn, cover[1:].argmax(axis=0), -1)
     total = float(flat.coverage[1:].sum())
@@ -895,21 +945,24 @@ def interpret(raw, cfg=None, *, name="Artwork", plans=None):
     notes, metrics = [], {}
     im = _open(raw)
     size = im.size
-    im, box = _select(im, cfg, notes)
-    im, k = _reduce(im, notes)
+    whole, box = _select(im, cfg, notes)
+    im, k = _reduce(whole, notes)
     skip = _skipped(cfg, k)
     flat = imaging.flat_art(im, exclude=skip, max_colors=cfg.max_inks)
-    painting = _solid_colors(im, cfg, skip, flat, box[:2], k)
+    painting = _solid_colors(im, cfg, skip, flat, box[:2], k, whole)
     if painting:
         flat = painting.art
-        inks, density, drawn, owner = _flat_masks(flat)
+        inks, density, drawn, owner = _flat_masks(flat, im.size)
+        wide = flat.coverage.shape[2]
+        if wide != im.width:
+            notes.append(f"colors were read at {wide / whole.width:.2f} of its size")
         names = list(range(len(inks)))
         metrics["color_reading"] = "shades reduced to solid colors"
         metrics["prepared"] = painting.metrics
         notes += painting.notes
         notes.append("the background color was read as cloth and is not sewn")
     elif flat:
-        inks, density, drawn, owner = _flat_masks(flat)
+        inks, density, drawn, owner = _flat_masks(flat, im.size)
         names = list(range(len(inks)))
         metrics["color_reading"] = "exact flat colors"
         metrics["flat_share"] = flat.flat_share
@@ -1544,6 +1597,13 @@ class _Builder:
         strokes = _strokes(graph, self.frame, 0, 0)
         if not strokes:
             return parts
+        # The reading of shaded thread keeps its exact result until its owner decides.
+        dots = [] if self.support else self.without_line(inside, strokes)
+        if dots:
+            left = {id(g) for g in dots}
+            inside = [g for g in inside if id(g) not in left]
+            if not inside:
+                return parts
         whole = unary_union([self.frame.shape(g) for g in inside])
         self.metrics.setdefault("line_drawings", {})[ink.name] = dict(
             lines=len(strokes),
@@ -1564,7 +1624,19 @@ class _Builder:
             None,
             None,
         )
-        return [g for g in parts if id(g) in self.framed]
+        return [g for g in parts if id(g) in self.framed] + dots
+
+    def without_line(self, parts, strokes):
+        """Sewable parts that no traced line meets, such as round dots.
+
+        A dot has no middle line. In a color of dots alone nothing would remain of it.
+        """
+        lines = STRtree([LineString(v.points) for v in strokes])
+        least = self.cfg.smallest_area / self.frame.scale**2
+        large = [g for g in parts if g.area >= least]
+        shapes = [self.frame.shape(g) for g in large]
+        met = set(lines.query(shapes, predicate="intersects")[0].tolist())
+        return [g for i, g in enumerate(large) if i not in met]
 
     def thin_lines(self, ink, mask, parts):
         """Trace the thin colored lines of a drawing with black outlines.

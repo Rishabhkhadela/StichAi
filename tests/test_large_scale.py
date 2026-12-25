@@ -11,7 +11,16 @@ from shapely.geometry import Point, box
 sys.path.insert(0, str(Path(__file__).parents[1] / "scripts"))
 
 from stitchai_engine import crowded_order, linework  # noqa: E402
-from stitchai_engine.interpret import FILLED, InterpretConfig, interpret  # noqa: E402
+from stitchai_engine.interpret import (  # noqa: E402
+    FILLED,
+    UP,
+    InterpretConfig,
+    _finer,
+    _flat_masks,
+    _reduce,
+    _solid_colors,
+    interpret,
+)
 from stitchai_engine.object_conversion import convert  # noqa: E402
 from stitchai_engine.object_graph import Intent, ObjectGraph  # noqa: E402
 from stitchai_engine.stai import parse, stored, verify  # noqa: E402
@@ -116,3 +125,28 @@ def test_a_generated_picture_is_timed_without_opening_a_list(tmp_path, monkeypat
     row = json.loads((tmp_path / "stress-8.json").read_text(encoding="utf-8"))
     assert row["error"] is None and row["objects"] >= 8
     assert row["seconds"] > 0 and row["peak_memory_mb"] > 0
+
+
+def test_dots_of_one_color_do_not_vanish_as_a_line_drawing():
+    # Middles this wide just pass for lines. A dot has no middle line to trace.
+    im, drawn = artwork(400)
+    graph = interpret(data(im), InterpretConfig(width_mm=im.width * MM_PER_PIXEL))
+    assert drawn <= sum(o.kind != "mark" for o in graph.objects) <= 1.1 * drawn
+
+
+def test_a_crowded_picture_is_read_again_from_more_pixels():
+    im, drawn = artwork(1500)
+    width = im.width * MM_PER_PIXEL
+    small, k = _reduce(im, [])
+    cfg = InterpretConfig(width_mm=width)
+    assert k < 0.6 and _finer(im, small, k, cfg)[1] > 0.95
+    # Nothing finer where a pixel is small already, or where there is no larger picture.
+    near = InterpretConfig(width_mm=0.15 * small.width)
+    assert _finer(im, small, k, near) == (small, k)
+    assert _finer(im, im, 1.0, cfg) == (im, 1.0)
+    coarse = _solid_colors(small, cfg, [], None, (0, 0), k, im)
+    assert len(coarse.shapes) == drawn
+    assert _flat_masks(coarse.art, small.size)[2].shape == (
+        small.height * UP,
+        small.width * UP,
+    )

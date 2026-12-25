@@ -136,6 +136,10 @@ def test_a_file_without_tiny_marks_never_reads_like_a_complete_one():
         assert text.endswith("without pale parts, needs approval")
         assert "needs approval" in report.state(dict(row, mode=mode))
     assert report.state(dict(row, experimental=[])) == "no machine file"
+    asks = dict(row, experimental=[], if_confirmed=dict(eligible=["melco-summit-j4"]))
+    asks["semantic"] = dict(faint_mm2=9.5, missing_share=0.01)
+    assert report.state(asks).endswith("before a person confirms the pale parts")
+    assert report.waiting(row) == [] and "9.5 mm²" in report.waiting(asks)[1][1]
     assert report.state(dict(row, technical="failed")) == "not converted"
 
 

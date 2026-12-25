@@ -17,7 +17,7 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
-from complex_challenge import NAMED, PALE, Frame, save, sewn_from_file
+from complex_challenge import LIMIT_S, NAMED, PALE, Frame, save, sewn_from_file
 from PIL import Image
 from stitchai_engine import source_audit, source_direction, stai
 from stitchai_engine.object_graph import ObjectGraph
@@ -197,6 +197,19 @@ def draw_maps(case, folder):
         save(im.resize(size, Image.Resampling.BOX), folder / name)
 
 
+def waiting(row):
+    """Files that exist only if a person confirms that the pale parts are artwork."""
+    names = (row.get("if_confirmed") or {}).get("eligible")
+    if not names:
+        return []
+    seen = row.get("semantic") or {}
+    return [
+        ["Files after a confirmation", ", ".join(names)],
+        ["Pale parts to confirm", f"{seen.get('faint_mm2', 0)} mm²"],
+        ["Without thread, pale parts included", share(seen.get("missing_share"))],
+    ]
+
+
 def facts(row, before, cloth=None):
     """Every measurement of one run as titled tables."""
     if row["technical"] == "failed":
@@ -225,6 +238,7 @@ def facts(row, before, cloth=None):
                     ],
                     ["Strict DST", row["strict_dst"]],
                     ["Basis of the files", row.get("basis", "no file was made")],
+                    *waiting(row),
                     ["Physical test", "none"],
                 ],
             ),
@@ -301,6 +315,8 @@ def state(row):
         return "not converted"
     strict = row["strict_dst"] == "exported"
     if not strict and not row.get("experimental"):
+        if (row.get("if_confirmed") or {}).get("eligible"):
+            return "no machine file before a person confirms the pale parts"
         return "no machine file"
     kind = "strict file" if strict else "experimental files"
     if row["mode"] in ("fidelity", NAMED) and row["basis"] == "as drawn":
@@ -344,9 +360,20 @@ def main():
     p.add_argument("--before", type=Path)
     p.add_argument("--cloth", action="store_true")
     p.add_argument("--maps", action="store_true")
-    p.add_argument("--manifest", default="datasets/complex_artwork/development.json")
+    p.add_argument(
+        "--manifest",
+        nargs="+",
+        type=Path,
+        default=[Path("datasets/complex_artwork/development.json")],
+    )
     a = p.parse_args()
-    cases = json.loads(Path(a.manifest).read_text(encoding="utf-8"))["cases"]
+    cases = [
+        c
+        for path in a.manifest
+        for c in json.loads(path.read_text(encoding="utf-8"))["cases"]
+    ]
+    alone = a.run / "timing.json"
+    alone = json.loads(alone.read_text(encoding="utf-8")) if alone.is_file() else {}
     known = {c["id"]: c for c in cases}
     place = {c["id"]: n for n, c in enumerate(cases)}
     before = json.loads(a.before.read_text(encoding="utf-8")) if a.before else {}
@@ -362,6 +389,12 @@ def main():
             list(pool.map(work, *zip(*todo, strict=True)))
     for path in found:
         row = json.loads(path.read_text(encoding="utf-8"))
+        again = alone.get(path.parent.name)
+        if again and again["native_sha256"] == row["native_sha256"]:
+            # Measured with nothing else running, for exactly the same design.
+            row.update(again)
+            late = row["seconds"] > LIMIT_S
+            row["technical"] = "over the time limit" if late else "complete"
         color = path.parent / "cloth.json"
         cloth = json.loads(color.read_text())["color"] if color.is_file() else None
         files = {

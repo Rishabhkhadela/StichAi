@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 import shapely
-from stitchai_engine import crowded_order, imaging, linework
+from stitchai_engine import crowded_order, imaging, linework, painted
 
 
 def pictures():
@@ -132,3 +132,11 @@ def test_all_changes_of_an_order_at_once(n):
             got, keep = search.changes(some, 0.5), gain > 0.5
             assert np.array_equal(got[0], moves[keep])
             assert np.array_equal(got[1], gain[keep])
+
+
+def test_the_nearest_color_without_one_large_table():
+    rng = np.random.default_rng(3)
+    planes = list(rng.integers(0, 6, (7, 40, 50)).astype(np.float32))
+    owner = painted._lowest(planes)
+    assert owner.dtype == np.int64
+    assert np.array_equal(owner, np.stack(planes).argmin(axis=0))

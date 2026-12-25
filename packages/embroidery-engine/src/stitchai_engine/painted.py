@@ -679,9 +679,11 @@ def _settle(calm, centers, ignored, max_colors, points):
     """Drop colors that are blends, steps of one shade, or hardly present."""
     room = ~ignored
     total = max(1, int(room.sum()))
-    gaps = np.stack([((calm - c) ** 2).sum(axis=2) for c in centers])
+    # One plane for each color. A color that goes takes its plane along, and nothing is
+    # copied: with many colors this is the largest piece of memory of the whole reading.
+    gaps = [((calm - c) ** 2).sum(axis=2) for c in centers]
     while len(centers) > 2:
-        owner = gaps.argmin(axis=0)
+        owner = _lowest(gaps)
         owner[ignored] = 0
         area = np.bincount(owner[room], minlength=len(centers)) / total
         weak = None
@@ -711,8 +713,18 @@ def _settle(calm, centers, ignored, max_colors, points):
         if weak is None:
             break
         centers = np.delete(centers, weak, axis=0)
-        gaps = np.delete(gaps, weak, axis=0)
+        del gaps[weak]
     return centers
+
+
+def _lowest(planes):
+    """Number of the smallest plane at every pixel, the first one of equals."""
+    least, owner = planes[0].copy(), np.zeros(planes[0].shape, dtype=np.int64)
+    for k, plane in enumerate(planes[1:], 1):
+        less = plane < least
+        owner[less] = k
+        np.minimum(least, plane, out=least)
+    return owner
 
 
 def _seam(mine, owner):
