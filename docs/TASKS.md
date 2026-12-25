@@ -238,19 +238,21 @@ Open engineering work:
 - [ ] Calibrate fabric amounts and promote a machine profile. Both need sewn samples first.
 - [ ] Build and restart the containers, and test the hard time limit and the memory limit on Linux.
 - [ ] Separate shades of one hue in photographs.
-- [ ] Offer to sew pale parts that lie inside the artwork. Today they are only named.
+- [x] Let a person mark an area as artwork or as bare cloth, in both Studios. Pale parts with a clear edge are read as artwork, and the design waits for a confirmation when the fixed measure does not see them.
 - [ ] Offer the smallest area in Studio. The engine names it when it refuses a picture with too many shapes.
 - [x] Let a person name the cloth color and the surroundings: API, web Studio and engine.
-- [ ] Add these two colors to the local Studio.
+- [x] Add these two colors to the local Studio.
 - [ ] Tell the cloth in a photograph from a wide wall behind it without help.
 - [ ] Shorten the optimized mode on designs with several hundred objects.
-- [ ] Follow the direction of visible thread in photographs of embroidery.
-- [ ] Store native designs above about 90,000 stitches within 32 MB.
+- [x] Compare the direction of the rows with the thread visible in a photograph (`source-direction-1`), and offer to turn a fill. Nothing is turned without an answer.
+- [ ] Follow a bent thread direction inside one fill. Only one angle for each fill can be offered.
+- [x] Store large native designs in a shared form, about a third of the size, with the same content after reading.
 - [ ] Find out why the Melco check refuses the initial F at 150 mm.
 - [x] Read the thin edge of a photograph as its surroundings, as in r10, and name a doubtful cloth color. The birds of r01 need a named cloth color.
 - [x] Sew parts whose hue differs clearly although they are as bright as the cloth, as the leaves of r04 and the red parts of r07.
 - [x] Repair the two faults of r10: recursion depth at 50 mm, a collapsing polygon at 150 mm.
 - [x] Compare all 30 complex pictures before and after these repairs. See ARTWORK_REPAIR_RESULTS.md. Two gained files, columbine lost its files.
-- [ ] Decide how a pale thread of about 1 mm² is checked against the picture. It holds back columbine at 15.7, the limit is 15.
-- [ ] Give small accents a thread of their own. The gold flower centers of r04 are 0.03% of the picture and take the olive of the leaves.
+- [x] Give a pale thread the color that the picture shows. Columbine has its files again, and the limit of 15 did not change.
+- [x] Give small accents a thread of their own. The flower centers of r04 are gold again.
+- [ ] Reach a small thread that lies far apart without a long move. This keeps the J5 or J8 file from r03, r07 and others.
 - [ ] Name a design as doubtful when many of its colors are lost, as in r02.

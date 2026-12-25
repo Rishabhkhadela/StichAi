@@ -141,9 +141,19 @@ LATER: dict = dict(
     exclude=[],
     cloth_rgb=None,
     surroundings_rgb=None,
+    areas=[],
     object_revisions=[],
 )
 Tone = Annotated[int, Field(ge=0, le=255)]
+Pixel = Annotated[float, Field(ge=-1, le=65536)]
+
+
+class Area(BaseModel):
+    """A part of the picture that a person marked as artwork or as bare cloth."""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    kind: Literal["artwork", "cloth"]
+    points: list[tuple[Pixel, Pixel]] = Field(min_length=3, max_length=400)
 
 
 class Design(BaseModel):
@@ -183,6 +193,8 @@ class Design(BaseModel):
     # around a photographed cloth. None lets the object reading find them.
     cloth_rgb: tuple[Tone, Tone, Tone] | None = None
     surroundings_rgb: tuple[Tone, Tone, Tone] | None = None
+    # Outlines in pixels of the picture. They overrule the reading.
+    areas: list[Area] = Field(default=[], max_length=64)
     object_revisions: list[dict] = Field(default=[], max_length=200)
 
     @model_serializer(mode="wrap")

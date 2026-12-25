@@ -3698,6 +3698,49 @@
         ],
         "title": "ApprovalIn"
       },
+      "Area": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "artwork",
+              "cloth"
+            ],
+            "title": "Kind"
+          },
+          "points": {
+            "items": {
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "maximum": 65536.0,
+                  "minimum": -1.0
+                },
+                {
+                  "type": "number",
+                  "maximum": 65536.0,
+                  "minimum": -1.0
+                }
+              ],
+              "type": "array",
+              "maxItems": 2,
+              "minItems": 2
+            },
+            "type": "array",
+            "maxItems": 400,
+            "minItems": 3,
+            "title": "Points"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "points"
+        ],
+        "title": "Area",
+        "description": "A part of the picture that a person marked as artwork or as bare cloth."
+      },
       "Artifact": {
         "properties": {
           "id": {
@@ -4089,6 +4132,15 @@
               }
             ],
             "title": "Surroundings Rgb"
+          },
+          "areas": {
+            "items": {
+              "$ref": "#/components/schemas/Area"
+            },
+            "type": "array",
+            "maxItems": 64,
+            "title": "Areas",
+            "default": []
           },
           "object_revisions": {
             "items": {

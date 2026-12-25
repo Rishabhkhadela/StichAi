@@ -479,6 +479,22 @@ export interface components {
             /** Expected */
             expected: string;
         };
+        /**
+         * Area
+         * @description A part of the picture that a person marked as artwork or as bare cloth.
+         */
+        Area: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "artwork" | "cloth";
+            /** Points */
+            points: [
+                number,
+                number
+            ][];
+        };
         /** Artifact */
         Artifact: {
             /**
@@ -662,6 +678,11 @@ export interface components {
                 number,
                 number
             ] | null;
+            /**
+             * Areas
+             * @default []
+             */
+            areas: components["schemas"]["Area"][];
             /**
              * Object Revisions
              * @default []

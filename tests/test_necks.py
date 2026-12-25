@@ -5,7 +5,7 @@ import math
 import numpy as np
 import pytest
 from shapely import union_all
-from shapely.geometry import LineString, Point
+from shapely.geometry import LineString, Point, box
 from stitchai_engine import necks
 from stitchai_engine.object_graph import Stroke
 
@@ -151,3 +151,19 @@ def test_a_cut_hairline_runs_on_but_touching_shapes_do_not():
     )
     assert necks.neck(touch)[0] < 0.4 and not necks._runs_on(touch, necks.neck(touch))
     assert necks._runs_on(way, necks.neck(way))
+
+
+def test_shapes_that_touch_in_a_hairline_come_apart():
+    big, crumb = box(0, 0, 4, 2), box(4.05, 0.8, 4.65, 1.4)
+    shape = union_all([big, crumb, box(3.9, 1.08, 4.2, 1.12)])
+    assert shape.geom_type == "Polygon"
+    parts = necks._pinched(shape)
+    assert [round(p.area, 1) for p in parts] == [8.0, 0.4]
+    assert parts in necks.halves(shape, [])
+    # Nothing but the hairline itself is lost.
+    assert shape.area - union_all(parts).area < 0.01
+
+
+def test_a_shape_without_a_hairline_is_not_pinched():
+    shape = union_all([box(0, 0, 4, 2), box(3.9, 0.8, 5, 1.2)])
+    assert len(necks._pinched(shape)) == 1

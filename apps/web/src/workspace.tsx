@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useTransition } from "react";
+import { Areas } from "./areas";
 import { useList, request, upload, useImage } from "./api";
 import { Badge, Modal, useAction, useSpace, dirty } from "./ui";
 import {
@@ -394,10 +395,12 @@ export function Config({
   d,
   set,
   section = 0,
+  picture,
 }: {
   d: Design;
   set: (x: Design) => void;
   section?: number;
+  picture?: string;
 }) {
   const { limits, experimental } = useSpace();
   function number(k: Field) {
@@ -499,6 +502,24 @@ export function Config({
                 label="Surroundings of the cloth"
                 value={d.surroundings_rgb}
                 set={(c) => set({ ...d, surroundings_rgb: c })}
+              />
+            </details>
+          )}
+          {(d.interpretation || "regions") !== "regions" && (
+            <details>
+              <summary>
+                Mark artwork and cloth
+                {d.areas?.length ? " · " + d.areas.length : ""}
+              </summary>
+              <small>
+                Use this where a pale part was left out, or where a stain, a
+                fold or the paper was sewn. Your areas overrule the automatic
+                reading.
+              </small>
+              <Areas
+                picture={picture}
+                value={d.areas || []}
+                set={(areas) => set({ ...d, areas })}
               />
             </details>
           )}
@@ -832,7 +853,7 @@ export function Wizard({ project }: { project?: P }) {
             </p>
           </>
         ) : (
-          <Config d={d} set={set} section={step} />
+          <Config d={d} set={set} section={step} picture={src} />
         )}
         {a.notice}
         <div className="row between">

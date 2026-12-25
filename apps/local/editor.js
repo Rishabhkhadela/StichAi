@@ -356,7 +356,8 @@ export function mount({
       });
   });
   $("decisions").replaceChildren();
-  for (const item of (objects && data.decisions) || []) {
+  const offers = data.direction?.offers || [];
+  for (const item of objects ? [...data.decisions, ...offers] : []) {
     const box = text($("decisions"), "div", "");
     box.className = "decision";
     text(box, "p", item.question + " " + item.advice);
@@ -372,9 +373,12 @@ export function mount({
     const accept = text(
       bar,
       "button",
-      { accept_omissions: "Leave them out", confirm_order: "Order is right" }[
-        item.edit.op
-      ] || "Confirm",
+      {
+        accept_omissions: "Leave them out",
+        confirm_order: "Order is right",
+        confirm_ground: "This reading is right",
+        set_angle: "Turn the rows",
+      }[item.edit.op] || "Confirm",
     );
     accept.type = "button";
     listen(accept, "click", () => {
@@ -444,7 +448,12 @@ export function mount({
         o.object !== r.object &&
         o.thread !== r.thread &&
         report.regions[i].status !== "excluded"
-          ? [new Option("R" + (i + 1) + " · " + report.regions[i].label, o.object)]
+          ? [
+              new Option(
+                "R" + (i + 1) + " · " + report.regions[i].label,
+                o.object,
+              ),
+            ]
           : [],
       ),
     );
@@ -595,10 +604,10 @@ export function mount({
       (data.change?.title
         ? " · " + data.change.title
         : data.change?.edits?.[0]?.op === "accept_omissions"
-        ? " · small marks left out"
-        : data.change?.edits?.[0]?.op === "fabric"
-          ? " · prepared for " + data.change.edits[0].name
-        : " · R" + (active + 1) + " edited")
+          ? " · small marks left out"
+          : data.change?.edits?.[0]?.op === "fabric"
+            ? " · prepared for " + data.change.edits[0].name
+            : " · R" + (active + 1) + " edited")
     : "Original version · " + job.id.slice(0, 6);
   $("comparison").hidden = !parentPreview;
   if (parentPreview) {

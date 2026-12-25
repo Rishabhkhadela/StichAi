@@ -4,8 +4,8 @@ import math
 from dataclasses import replace
 
 import numpy as np
-from shapely import STRtree, dwithin, points, prepare
-from shapely.geometry import LineString, MultiLineString, Polygon
+from shapely import STRtree, dwithin, get_num_coordinates, points, prepare
+from shapely.geometry import LineString, MultiLineString, MultiPolygon, Polygon, box
 from shapely.ops import unary_union
 
 from .object_graph import Evidence, Relation, polygon_record
@@ -23,6 +23,27 @@ def _shape_of(o):
     return o.polygon
 
 
+# Above this many objects, only the part of a neighbor that lies near an object is used.
+MANY = 200
+
+
+def _around(g, reach, many):
+    """A cut of a shape to the surroundings of `g`, or the shape itself."""
+    if not many:
+        return lambda other: other
+    x0, y0, x1, y1 = g.bounds
+    near = box(x0 - reach, y0 - reach, x1 + reach, y1 + reach)
+
+    def cut(other):
+        if get_num_coordinates(other) < 40:
+            return other
+        part = other.intersection(near)
+        # Where the cut only touches the shape, lines and points can be left over.
+        return part if part.geom_type == "Polygon" else MultiPolygon(_parts(part))
+
+    return cut
+
+
 def settle(objects, relations, cfg, metrics, notes):
     """Add color relations and tuck lower objects slightly under upper ones."""
     solid = [
@@ -33,9 +54,10 @@ def settle(objects, relations, cfg, metrics, notes):
     colors = sorted({o.color for o in solid})
     area = {c: unary_union([o.polygon for o in solid if o.color == c]) for c in colors}
     front, votes = {}, {}
+    wide = {c: area[c].buffer(TOUCH + 0.1) for c in colors}
     for i, a in enumerate(colors):
         for b in colors[i + 1 :]:
-            found = junctions(area[a], area[b])
+            found = junctions(area[a], area[b], near=(wide[a], wide[b]))
             if found is None:
                 continue
             votes[(a, b)] = found
@@ -74,38 +96,40 @@ def settle(objects, relations, cfg, metrics, notes):
     grown = {}
     for o in solid:
         above = []
+        cut = _around(shapes[o.id], max(cfg.tuck, 0.3) + 0.5, len(solid) > MANY)
         for j in tree.query(shapes[o.id].buffer(cfg.tuck + 0.3)):
             other = byid[tree_ids[int(j)]]
-            if (other.color, o.color) in chosen and shapes[other.id].distance(
+            if (other.color, o.color) in chosen and cut(shapes[other.id]).distance(
                 shapes[o.id]
             ) < 0.3:
                 above.append(other)
         if not above:
             continue
-        cover = unary_union([shapes[v.id] for v in above])
+        cover = unary_union([cut(shapes[v.id]) for v in above])
         base = shapes[o.id]
         reach = base.buffer(cfg.tuck, quad_segs=4).intersection(cover.buffer(0.15))
         merged = unary_union([base, reach.buffer(0.02)]).buffer(0.02).buffer(-0.02)
         merged = _close_seam(base, merged, cover)
         merged = max(_parts(merged), key=lambda g: g.area)
         merged = _keep_holes(base, merged).simplify(0.02)
-        inside = [v for v in above if shapes[v.id].intersection(merged).area > 1e-8]
+        inside = [
+            v for v in above if cut(shapes[v.id]).intersection(merged).area > 1e-8
+        ]
         if not merged.is_valid or merged.geom_type != "Polygon" or not inside:
             continue
         # A tuck may not spill onto cloth or onto a color that is not above.
         blocked = [
-            shapes[tree_ids[int(j)]]
+            cut(shapes[tree_ids[int(j)]])
             for j in tree.query(merged)
             if tree_ids[int(j)] != o.id
             and byid[tree_ids[int(j)]] not in above
             and byid[tree_ids[int(j)]].color != o.color
         ]
-        if (
-            blocked
-            and unary_union(blocked).intersection(merged).area
-            > unary_union(blocked).intersection(base).area + 1e-6
-        ):
-            continue
+        if blocked:
+            blocked = unary_union(blocked)
+            before = blocked.intersection(base).area
+            if blocked.intersection(merged).area > before + 1e-6:
+                continue
         added = merged.area - base.area
         if o.kind in ("lattice", "line_drawing"):
             merged, added = base, 0.0
@@ -279,21 +303,26 @@ def _looped(above):
     return any(waiting.values())
 
 
-def junctions(a, b, *, touch=0.3, arm=1.1, skip=0.3):
+# Outlines this close to each other touch.
+TOUCH = 0.3
+
+
+def junctions(a, b, *, touch=TOUCH, arm=1.1, skip=0.3, near=None):
     """Compare outlines where two colors and bare cloth meet.
 
     The front outline runs straight through such a place. The one behind ends there
-    and turns away. Returns the share of smooth passages for both colors.
+    and turns away. Returns the share of smooth passages for both colors. `near` holds
+    both areas grown by `touch` + 0.1, if they are known already.
     """
-    near = a.buffer(touch + 0.1).intersection(b.buffer(touch + 0.1))
-    if near.area < 0.5:
+    grown = near or [g.buffer(touch + 0.1) for g in (a, b)]
+    if grown[0].intersection(grown[1]).area < 0.5:
         return None
     result = {}
     for key, mine, other in (("a", a, b), ("b", b, a)):
         prepare(other)
         turns = []
         for part in _parts(mine):
-            if part.distance(other) > touch:
+            if not dwithin(other, part, touch):
                 continue
             for ring in (part.exterior, *part.interiors):
                 turns += _turns(ring, other, touch, arm, skip)

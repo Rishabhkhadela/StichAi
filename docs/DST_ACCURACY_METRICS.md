@@ -40,3 +40,15 @@ The baseline harness saved full vector reports for 16 drawings. The baseline fou
 |Bracket|227|45|32.84|100.00%|
 
 All seven are single-color, without logical trims. The letter counter is open in the decoded view, but repeated long jumps are a visual and physical concern. The disc uses ten more jumps than before and modeled area fell from 99.59% to 99.41%. The contour split is a tradeoff for exact local connector containment. No inference about production quality follows from these measurements.
+
+## Measurements against the picture
+
+|Name|Since|What it says|
+|---|---|---|
+|`source-pixels-5`|2026-12-25|One fixed contrast of 45 of 255 decides what is drawn. It stays as it is, so results from different versions can be compared.|
+|`source-semantic-1`|2026-12-25|The same shares and marks, but the limit comes from the calmness of the bare cloth. It sees pale paint and does not count a coarse weave. Only for pictures that are read as solid colors.|
+|`source-direction-1`|2026-12-25|Share of the clearly visible lines in the picture that the thread follows within 25 degrees. A report, no gate.|
+
+A design passes when both source measurements agree. If only `source-pixels-5` objects, a person has to confirm the reading. Reports name files that need no answer and files that need this confirmation separately. Neither measurement was changed to let a design pass.
+
+The semantic measurement shares its idea of the cloth with the reading. So it can not prove that the reading is right. That is why the fixed measurement stays, and why the foreground was also compared with labels that were made without seeing any result. See ADVANCED_SCALABLE_SEMANTIC_DIGITIZING.md.

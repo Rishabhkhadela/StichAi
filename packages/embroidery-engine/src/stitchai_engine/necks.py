@@ -193,7 +193,25 @@ def halves(polygon, strokes, least=1.0, most=3):
         sizes = [round(p.area, 1) for p in v]
         if sizes not in [[round(p.area, 1) for p in w] for w in out]:
             out.append(v)
-    return out[:most]
+    crumbs = _pinched(polygon)
+    return out[:most] + ([crumbs] if len(crumbs) > 1 else [])
+
+
+def _pinched(polygon, half=0.05, least=0.15):
+    """Parts that hang together by a hairline only, the small ones included.
+
+    Two shapes of a picture that touch in one pixel are one polygon. No stitch passes
+    there, so a crumb on the far side stays bare unless it is sewn as a mark of its own.
+    """
+    cores = polygon.buffer(-half)
+    cores = [g for g in getattr(cores, "geoms", [cores]) if g.geom_type == "Polygon"]
+    parts = []
+    for core in cores:
+        part = core.buffer(half * 1.01, join_style="mitre").intersection(polygon)
+        part = max(getattr(part, "geoms", [part]), key=lambda g: g.area, default=None)
+        if part is not None and part.geom_type == "Polygon" and part.area >= least:
+            parts.append(part)
+    return sorted(parts, key=lambda g: (-g.area, g.bounds)) or [polygon]
 
 
 def _across(polygon, least):

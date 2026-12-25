@@ -11,3 +11,11 @@ A model license does not establish rights to user references or outputs. Use aut
 ## Phase 13.2 notebook scope
 
 The owner-selected pinned SDXL base retains the CreativeML Open RAIL++-M conditions above. The [Lightning publisher card](https://huggingface.co/ByteDance/SDXL-Lightning/blob/c9a24f48e1c025556787b0c58dd67a091ece2e44/README.md) separately declares openrail++. No commercial deployment clearance for that adapter is implied. Review its distribution terms and those of the exact base together before use. Notebook dependencies reuse the earlier GPU stack and the existing NumPy dependency. IPython display and platform file downloads are runtime facilities. No CUDA, third-party model or adapter weights are packaged.
+
+## Foreground study, 2026-12-25
+
+`scripts/foreground_study.py` compares the engine with two optional models on this computer. They are no part of the product, and no weights are in the repository or in a package.
+
+* [BiRefNet lite, ONNX](https://huggingface.co/onnx-community/BiRefNet_lite-ONNX/tree/de15b22ba131738a16dff04aab8bdf8dc32e3ac1), revision `de15b22ba131738a16dff04aab8bdf8dc32e3ac1`, MIT license.
+* [SAM 2.1 hiera tiny, ONNX](https://huggingface.co/onnx-community/sam2.1-hiera-tiny-ONNX/tree/b9034919d2d898944252ac8984061e0efa48ed21), revision `b9034919d2d898944252ac8984061e0efa48ed21`, Apache 2.0.
+* ONNX Runtime 1.32.0, MIT license, in an environment of its own.

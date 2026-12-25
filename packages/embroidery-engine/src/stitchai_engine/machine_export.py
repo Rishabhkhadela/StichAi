@@ -13,7 +13,7 @@ from shapely.geometry import LineString
 from .dst import encode
 from .dst_reader import decode
 from .sequencing import SequencingConfig, read_inputs
-from .stai import canonical, verify
+from .stai import canonical, stored, verify
 
 
 class GeometryError(ValueError):
@@ -390,7 +390,8 @@ def write_export(doc, out, cfg, validate_only):
                 },
             }
             for name, value in artifacts.items():
-                (stage / name).write_bytes(canonical(value))
+                write = stored if name == "design.stai" else canonical
+                (stage / name).write_bytes(write(value))
             with (stage / "thread_chart.csv").open(
                 "w", newline="", encoding="utf8"
             ) as f:
@@ -449,7 +450,7 @@ def write_export(doc, out, cfg, validate_only):
             files.append("invalid_movements.svg")
         try:
             verify(doc)
-            (out / "design.stai").write_bytes(canonical(doc))
+            (out / "design.stai").write_bytes(stored(doc))
             files.append("design.stai")
             if cfg.trim == "diagnostic-omit":
                 diagnostics = [c for c in doc["commands"] if c["op"] != "TRIM"]

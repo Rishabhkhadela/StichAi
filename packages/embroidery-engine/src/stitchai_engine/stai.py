@@ -8,9 +8,14 @@ import json
 import math
 from pathlib import Path
 from shapely.geometry import shape
+from . import stai_shared
 from .sequencing import SequencingConfig, sequence
 
+# Most bytes of a stored document.
 LIMIT = 32 * 1024 * 1024
+# Most bytes of its plain form, which is what gets verified. A document between the two
+# is stored in the shared form of `stai_shared`.
+WHOLE = 64 * 1024 * 1024
 
 
 def canonical(value):
@@ -21,6 +26,19 @@ def canonical(value):
         separators=(",", ":"),
         allow_nan=False,
     ).encode()
+
+
+def stored(doc):
+    """Bytes to keep of a native document. Up to `LIMIT` they are its plain form."""
+    raw = canonical(doc)
+    if len(raw) <= LIMIT:
+        return raw
+    if len(raw) <= WHOLE:
+        del raw
+        raw = stai_shared.pack(doc).encode()
+        if len(raw) <= LIMIT:
+            return raw
+    raise ValueError("native document size limit")
 
 
 def parse(data):
@@ -35,6 +53,8 @@ def parse(data):
 
     try:
         obj = json.loads(data.decode("utf8"), object_pairs_hook=unique)
+        if stai_shared.is_shared(obj):
+            obj = stai_shared.unpack(obj, WHOLE)
         # One level of nesting after the other.
         level, depth = [[obj]], 0
         while level:
@@ -184,7 +204,7 @@ def verify(doc):
     ):
         raise ValueError("unsupported STAI format or version")
     raw = canonical(doc)
-    if len(raw) > LIMIT:
+    if len(raw) > WHOLE:
         raise ValueError("native document size limit")
     known = _verified.get()
     stamp = None if known is None else sha256(raw).digest()

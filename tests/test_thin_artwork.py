@@ -192,7 +192,9 @@ def test_marks_are_compared_with_thread_and_not_with_the_outline():
     assert missed.area > 0.9 * o.polygon.area
 
 
-def test_a_dot_beside_a_listed_dot_gets_a_line_of_its_own():
+def test_a_dot_beside_a_listed_dot_gets_a_line_of_its_own(monkeypatch):
+    # As if no single stitch could draw a dot of this size.
+    monkeypatch.setattr(linework, "SEED", 0.35)
     im = Image.new("RGB", (700, 700), (90, 60, 45))
     pen = ImageDraw.Draw(im)
     pen.rectangle([175, 175, 525, 525], fill=(230, 220, 190))
@@ -216,8 +218,9 @@ def test_body_wider_than_a_line_is_no_lattice():
     assert _heavy(network(3.0))
 
 
-def test_listed_marks_do_not_use_up_the_limit_of_sewn_paths():
+def test_listed_marks_do_not_use_up_the_limit_of_sewn_paths(monkeypatch):
     """1,800 dots of a dotted ground once left a whole design without stitches."""
+    monkeypatch.setattr(linework, "SEED", 0.35)
     im = Image.new("RGB", (400, 400), (90, 60, 45))
     pen = ImageDraw.Draw(im)
     for x in (60, 220):

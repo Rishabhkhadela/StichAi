@@ -26,6 +26,7 @@ class Travel:
         self.budget = budget
         self.nodes = None
         self.used = Counter()
+        self.reached = {}
         prepare(polygon)
 
     def _build(self):
@@ -81,6 +82,13 @@ class Travel:
         return p, spots, links
 
     def _near(self, point):
+        """Nodes that one stitch reaches from here. One place is asked for often."""
+        point = tuple(point)
+        if point not in self.reached:
+            self.reached[point] = self._look(point)
+        return self.reached[point]
+
+    def _look(self, point):
         d = np.hypot(*(self.nodes - np.asarray(point)).T)
         index = np.nonzero((d >= self.minimum) & (d <= self.maximum))[0]
         if not len(index):

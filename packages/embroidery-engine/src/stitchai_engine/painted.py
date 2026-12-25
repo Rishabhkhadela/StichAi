@@ -23,12 +23,17 @@ from .source_audit import (
     _own_hue,
     _paper,
     _tone,
+    continued,
+    even_paper,
+    foreground,
     surroundings,
     thin_edge,
 )
 
 # CIE76 distance below which two areas get one thread.
 APART = 17.0
+# Share of the picture from which a color close to another can be a paint of its own.
+OWN = 0.01
 # Least difference from the ground, in one RGB channel, that the comparison looks at.
 VISIBLE = 45.0
 # Smaller distances than this are paper grain, thread shine or JPEG noise.
@@ -223,15 +228,23 @@ def _label(lab, centers, rounds=4, pull=1.0):
     return owner
 
 
-def _absorb(owner, smallest, inner):
+# A dot of this share of the smallest area can still be drawn by one stitch.
+DOT = 0.58
+# Lab distance from its surroundings at which a dot is certainly a drawn one.
+CLEAR = 35.0
+
+
+def _absorb(owner, smallest, inner, centers=None):
     """Give specks to the color around them. Returns (owner, specks, pixels).
 
     A speck on the ground stays from `smallest` pixels on, so that it can be reported as
     a mark. Inside thread it needs `inner` pixels, because a hole for a mark that cannot
-    be sewn would only weaken the thread around it.
+    be sewn would only weaken the thread around it. With the colors in `centers`, a dot
+    that differs strongly from the thread around it stays from a smaller size on.
     """
     n = int(owner.max()) + 1
     count = area = 0
+    kept = np.zeros(owner.shape, dtype=bool)
     for turn in range(4):
         small = np.zeros(owner.shape, dtype=bool)
         for k in range(n):
@@ -248,12 +261,12 @@ def _absorb(owner, smallest, inner):
                 tiny |= (sizes < inner) & (enclosed | (k == 0))
             tiny[0] = False
             small |= tiny[labels]
+        small &= ~kept
         if not small.any():
             if turn:
                 break
             continue
         labels, sizes = imaging.components(small, limit=400000)
-        count, area = count + len(sizes) - 1, area + int(small.sum())
         vote = np.stack(
             [
                 imaging.gaussian(((owner == k) & ~small).astype(np.float32), 1.5)
@@ -263,6 +276,19 @@ def _absorb(owner, smallest, inner):
         # The whole speck goes to one color, so that no new crumbs appear.
         total = np.stack([np.bincount(labels.ravel(), v.ravel()) for v in vote])
         best = np.where(total.max(axis=0) > 0, total.argmax(axis=0), 0)
+        if centers is not None and turn:
+            own = np.zeros(len(sizes), dtype=np.int64)
+            own[labels[small]] = owner[small]
+            pure = np.bincount(labels.ravel(), (owner == own[labels]).ravel()) == sizes
+            away = np.linalg.norm(centers[own] - centers[best], axis=1)
+            dot = pure & (own > 0) & (best > 0) & (away > CLEAR)
+            dot &= sizes >= DOT * inner
+            dot[0] = False
+            kept |= dot[labels]
+            small &= ~kept
+            sizes = np.where(dot, 0, sizes)
+        count += int((sizes[1:] > 0).sum())
+        area += int(small.sum())
         owner = np.where(small, best[labels], owner)
     return owner, count, area
 
@@ -311,11 +337,14 @@ def read(
     pale=False,
     ground=None,
     around=None,
+    most=None,
+    areas=None,
 ):
     """Reduce a picture to flat colors. Returns a `Reading`, or None without artwork.
 
     `ground` names the color that is bare cloth, and `around` the color of what lies
     around the artwork in a photo. Both are found in the picture when they are None.
+    With more than `most` shapes, small areas of an own color get no thread of their own.
     """
     rgb = np.asarray(image.convert("RGB")).astype(np.float32)
     h, w = rgb.shape[:2]
@@ -325,6 +354,11 @@ def read(
     beside = surroundings(rgb, around)
     if beside:
         ignored |= beside[1]
+    marked = np.zeros((h, w), dtype=bool)
+    if areas:
+        # A person decided. Cloth is never sewn there, and artwork always is.
+        marked, cloth = areas
+        ignored = (ignored | cloth) & ~marked
     lab = _lab(rgb).astype(np.float32)
     base, rim = ground_color(rgb, ignored, ground)
     lab, drift = _even_light(lab, base, ignored)
@@ -340,7 +374,17 @@ def read(
     tones = _tones(flat, owner, range(len(centers)), centers)
     paper = _paper(rgb, ground)
     seen = _visible(rgb, ignored, paper)
-    owner = _faint(flat, owner, tones, seen | _continued(rgb, seen, ignored, paper))
+    seen |= marked
+    fixed = seen
+    paper = even_paper(paper)
+    seen, calmness = foreground(
+        np.where(ignored, 0, np.abs(rgb - paper).max(axis=2)),
+        seen,
+        ignored,
+        inner_px or smallest_px,
+        rgb,
+    )
+    owner = _faint(flat, owner, tones, seen | continued(rgb, seen, ignored, paper))
     before = owner
     owner = _fringe(flat, owner, tones)
     owner = _no_blends(flat, owner, before, tones, seen)
@@ -348,10 +392,33 @@ def read(
     owner = _borders(
         flat, owner, _tones(flat, owner, range(len(centers)), centers), smallest_px
     )
-    owner, specks, pixels = _absorb(owner, smallest_px, inner_px or smallest_px)
+    owner, specks, pixels = _absorb(
+        owner, smallest_px, inner_px or smallest_px, centers
+    )
     owner = _matched(
         rgb, owner, _tones(flat, owner, range(len(centers)), centers), seen
     )
+    least = inner_px or smallest_px
+    owner = _scattered(_blurred(flat, owner, centers), centers, least)
+    owner, centers = _pale_lines(flat, owner, centers, seen & ~fixed, least, max_colors)
+    plain, dropped, added = (owner, centers), 0, []
+    for new in (ACCENTS, 1, 0):
+        owner, centers, added = _accents(
+            flat, *plain, seen, seen & ~fixed, ignored, least, max_colors, new
+        )
+        # Threads for small areas divide the shapes around them.
+        if most is None or _count(owner, least) <= most:
+            break
+        dropped = new or dropped
+    else:
+        if _count(plain[0], least) < _count(owner, least):
+            (owner, centers), added = plain, []
+    if added:
+        # Rims that had no fitting neighbor before may belong to a new thread.
+        tones = _lab(_tones(flat, owner, range(len(centers)), centers))
+        owner = _scattered(owner, tones, least, len(plain[1]))
+    if marked.any():
+        owner, centers = _marked(flat, owner, centers, marked, least)
     used = [0] + [k for k in range(1, len(centers)) if (owner == k).any()]
     slot = np.zeros(len(centers), dtype=np.int64)
     slot[used] = np.arange(len(used))
@@ -373,6 +440,10 @@ def read(
         ground_rgb=[int(round(float(v))) for v in colors[0]],
         ground_share_of_border=round(rim, 3),
         light_drift=round(drift, 1),
+        # How calm the ground is, and what that changed about what counts as drawn.
+        calmness=calmness,
+        # Colors of small areas that became threads of their own.
+        accents=[dict(rgb=c, pixels=n) for c, n in added],
         grain=round(grain, 2),
         colors=len(colors) - 1,
         # Color and pixels of areas that hardly differ from the ground. Not sewn.
@@ -385,7 +456,8 @@ def read(
         # Mean distance between picture and thread color. Large means many shades.
         simplified=round(float(gap[drawn].mean()), 1),
     )
-    spools = _spools(rgb, owner, colors, seen)
+    faint = seen & ~fixed & drawn
+    spools = _spools(rgb, owner, colors, seen, faint)
     art = imaging.FlatArt(
         tuple(tuple(int(round(float(v))) for v in c) for c in spools),
         cover,
@@ -414,6 +486,17 @@ def read(
                 f" cloth, and rgb {other} is common too. Name the cloth color if this"
                 " is wrong"
             )
+    if faint.mean() >= 0.003:
+        notes.append(
+            f"pale areas, {faint.mean():.1%} of the picture, hardly differ from the"
+            " ground but have a clear edge. They were read as artwork and are sewn"
+        )
+    if dropped:
+        metrics["accents_dropped"] = True
+        notes.append(
+            "small areas of an own color were joined to the nearest thread, because"
+            " this design has very many shapes. A larger smallest area makes room"
+        )
     if weak:
         listed = ", ".join(str(c) for c, _ in sorted(weak, key=lambda v: -v[1])[:3])
         notes.append(
@@ -511,7 +594,78 @@ def _palette(calm, base, ignored, max_colors):
         for c in group:
             if np.linalg.norm(centers - c, axis=1).min() > 0.75 * APART:
                 centers = np.vstack([centers, c[None]])
-    return _settle(calm, centers.astype(np.float32), ignored, max_colors)
+    points = calm[still]
+    points = points[:: max(1, len(points) // 60000)]
+    centers = _overlooked(points, centers.astype(np.float32))
+    return _settle(calm, centers, ignored, max_colors, points)
+
+
+def _overlooked(points, centers):
+    """Add even areas whose color lies between the found ones.
+
+    In a dark picture the olive of a leaf and a black outline are so close that one peak
+    stands for both of them, somewhere in between. What stays far from every color shows
+    that. Each color then moves to the middle of what is left to it.
+    """
+    if len(points) < 1000:
+        return centers
+    many, near = len(centers), 0.5 * APART
+    gap = np.sqrt(((points - centers[_nearest(points, centers)]) ** 2).sum(axis=1))
+    rest = points[gap > near]
+    if len(rest) < OWN * len(points):
+        return centers
+    found, share = _peaks(rest, near, 40, floor=0.02)
+    more = centers
+    for i in np.argsort(-share, kind="stable"):
+        if share[i] * len(rest) < 0.3 * OWN * len(points):
+            break
+        away = np.linalg.norm(more - found[i], axis=1)
+        if away.min() > near and not (away[many:] < 1.3 * near).any():
+            more = np.vstack([more, found[i][None]]).astype(np.float32)
+    if len(more) == many:
+        return centers
+    for _ in range(3):
+        owner = _nearest(points, more)
+        for k in range(1, len(more)):
+            mine = points[owner == k]
+            mine = mine[np.linalg.norm(mine - more[k], axis=1) < near]
+            if len(mine) >= 40:
+                more[k] = np.median(mine, axis=0)
+    good = list(range(many))
+    for k in range(many, len(more)):
+        away = np.linalg.norm(more[good] - more[k], axis=1)
+        # A color that hardly occurs cannot show a gap.
+        others = [
+            good[i]
+            for i in np.flatnonzero(away < 2 * APART)
+            if (owner == good[i]).sum() > OWN * len(points)
+        ]
+        if away.min() > near and all(
+            _two_paints(points, more[k], more[v]) for v in others
+        ):
+            good.append(k)
+    # Without a new color everything stays as it was.
+    return more[good] if len(good) > many else centers
+
+
+def _two_paints(points, a, b):
+    """Whether two colors are two paints and not two shades of one.
+
+    Shades pass into each other, so that every tone between them occurs as well. Between
+    two paints there is a gap, however close they are.
+    """
+    way = b - a
+    gap = float(np.linalg.norm(way))
+    if gap < 0.5 * APART or not len(points):
+        return False
+    along = (points - a) @ (way / gap)
+    beside = np.linalg.norm(points - a - along[:, None] * (way / gap), axis=1)
+    along = along[beside < 0.5 * gap] / gap
+    # How often each tone on the way from -0.35 to 1.35 occurs.
+    often = np.histogram(along, bins=17, range=(-0.35, 1.35))[0]
+    often = (often[:-1] + often[1:]) / 2
+    ends = min(often[:6].max(), often[10:].max())
+    return bool(ends >= 0.2 * OWN * len(points) and often[6:10].min() < 0.7 * ends)
 
 
 def _extremes(calm):
@@ -521,7 +675,7 @@ def _extremes(calm):
     return (off > 10) & (off >= imaging.window_max(off, 1))
 
 
-def _settle(calm, centers, ignored, max_colors):
+def _settle(calm, centers, ignored, max_colors, points):
     """Drop colors that are blends, steps of one shade, or hardly present."""
     room = ~ignored
     total = max(1, int(room.sum()))
@@ -543,7 +697,7 @@ def _settle(calm, centers, ignored, max_colors):
                 weak = k
                 break
         if weak is None:
-            weak = _shade(calm, centers, owner, area)
+            weak = _shade(calm, centers, owner, area, points)
         if weak is None and len(centers) - 1 > max_colors:
             # Too many threads. The least important one is small and close to another.
             cost = [
@@ -572,7 +726,7 @@ def _seam(mine, owner):
     return float((kinds >= 3).mean()) > 0.6
 
 
-def _shade(calm, centers, owner, area):
+def _shade(calm, centers, owner, area, points):
     """The smaller of two colors that pass into each other without a border."""
     n = len(centers)
     pairs, jumps = [], []
@@ -598,7 +752,11 @@ def _shade(calm, centers, owner, area):
                 mine = jumps[pairs == a * n + b]
                 soft = not len(mine) or float(np.median(mine)) < 0.6 * gap
                 limit = 2.0 if soft else 1.0
-            if gap < limit * APART:
+            if gap < limit * APART and not (
+                a
+                and min(area[a], area[b]) > OWN
+                and _two_paints(points, *centers[[a, b]])
+            ):
                 best = gap, b if a == 0 or area[b] <= area[a] else a
     return None if best is None else best[1]
 
@@ -631,56 +789,6 @@ def _visible(rgb, ignored, paper=None):
     strong = contrast > 0.55 * imaging.window_max(contrast, 2)
     seen = strong | (_other_thread(rgb, paper, contrast) > 0.5)
     return (contrast > VISIBLE) & seen | _own_hue(rgb, paper, contrast) & ~ignored
-
-
-def _continued(rgb, seen, ignored, paper=None):
-    """Faint parts of lines that are clearly visible elsewhere.
-
-    A pencil line fades and comes back. The eye follows it, and a thread should too. A
-    faint line counts only together with visible parts of the same line, and only above
-    the grain of the paper.
-    """
-    paper = _paper(rgb) if paper is None else paper
-    contrast = np.abs(rgb - paper).max(axis=2)
-    contrast[ignored] = 0
-    calm = imaging.gaussian(contrast, 0.7)
-    bare = calm[calm < VISIBLE]
-    if not len(bare) or not seen.any():
-        return np.zeros_like(seen)
-    middle = float(np.median(bare))
-    noise = 1.4826 * float(np.median(np.abs(bare - middle)))
-    level = max(0.4 * VISIBLE, middle + 4 * noise)
-    if level >= VISIBLE:
-        return np.zeros_like(seen)
-    crest = (calm > level) & _crest(calm)
-    # The blurred rim of a strong thin line is no line of its own.
-    strong = contrast > 0.55 * imaging.window_max(contrast, 2)
-    weak = crest & (strong | ~imaging.dilate(seen, 2.0))
-    # Where a line suddenly gets fainter, that leaves a gap of one or two pixels.
-    weak |= crest & imaging.closing(weak | seen, 1.5)
-    labels, sizes = imaging.components(weak | seen, limit=400000)
-    share = np.bincount(labels.ravel(), seen.ravel(), minlength=len(sizes))
-    keep = (share >= 4) & (share >= 0.15 * sizes)
-    keep[0] = False
-    return keep[labels] & weak
-
-
-def _crest(values, away=3, margin=1.3):
-    """Pixels that stand out from both sides in one direction, as a line does.
-
-    The blurred edge of an area stands out from one side only, and so does a stain.
-    """
-    h, w = values.shape
-    wide = np.pad(values, away, mode="edge")
-    out = np.zeros((h, w), dtype=bool)
-    for dy, dx in ((0, 1), (1, 0), (1, 1), (1, -1)):
-        far = away if 0 in (dx, dy) else away - 1
-        sides = [
-            wide[away + k * dy : away + k * dy + h, away + k * dx : away + k * dx + w]
-            for k in (-far, far)
-        ]
-        out |= values > margin * np.maximum(*sides)
-    return out
 
 
 def _faint(rgb, owner, colors, seen):
@@ -868,6 +976,314 @@ def _matched(rgb, owner, colors, seen, limit=10.0, margin=5.0):
     return out
 
 
+# Lab distance at which an area no longer is a shade of the thread it was given.
+OTHER = 20.0
+# Threads that small areas may add to a design.
+ACCENTS = 4
+# Pale spots without a hue of their own that cover less of the picture than this get no
+# thread by themselves. A large pale area is always sewn.
+SPOTS = 0.005
+# CIE76 distance from the cloth up to which such a spot may be only another light on it.
+NEAR = 19.0
+# The same for a broad area whose hue is off as well, in all and in hue alone.
+BROAD, HUE = 12.0, 10.0
+
+
+def _marked(rgb, owner, centers, marked, least):
+    """Give thread to everything inside the areas that a person marked as artwork."""
+    labels, counts = imaging.components(marked & (owner == 0), limit=400000)
+    lab = _lab(rgb).astype(np.float32)
+    owner = owner.copy()
+    for k in (np.argsort(-counts[1:], kind="stable") + 1).tolist():
+        mine = labels == k
+        tone = np.median(lab[mine], axis=0)
+        away = np.linalg.norm(centers[1:] - tone, axis=1)
+        if len(away) and (counts[k] < least or away.min() < 0.6 * OTHER):
+            owner[mine] = 1 + int(away.argmin())
+            continue
+        owner[mine] = len(centers)
+        centers = np.vstack([centers, tone[None].astype(centers.dtype)])
+    return owner, centers
+
+
+def _count(owner, least):
+    """Shapes that are large enough to sew."""
+    kinds = np.flatnonzero(np.bincount(owner.ravel()))
+    sizes = [imaging.components(owner == k)[1][1:] for k in kinds.tolist() if k]
+    return sum(int((v >= least).sum()) for v in sizes)
+
+
+def _accents(rgb, owner, centers, seen, faint, ignored, least, most, new=ACCENTS):
+    """Areas with a color of their own that no thread shows.
+
+    The gold middle of a flower covers a few hundredths of a percent of a picture. The
+    palette is made from what is common, so it goes to the olive of the leaves. Here
+    every area that is large enough to sew and clearly off its thread is asked for its
+    color. It moves to a thread that fits, or its color becomes one more thread.
+    Returns (owner, centers, [(color, pixels)] of the new threads).
+    """
+    tones = _lab(_tones(rgb, owner, range(len(centers)), centers))
+    present = np.bincount(owner.ravel(), minlength=len(centers)) > 0
+    lab = imaging.gaussian(_lab(rgb).astype(np.float32), 0.6)
+    own = np.linalg.norm(lab - tones[owner], axis=2)
+    # At a border, the picture blends two colors.
+    rim = np.zeros(owner.shape, dtype=bool)
+    for axis in (0, 1):
+        turn = np.diff(owner, axis=axis) != 0
+        pad = [(0, 0), (0, 0)]
+        for side in ((1, 0), (0, 1)):
+            pad[axis] = side
+            rim |= np.pad(turn, pad)
+    bare = owner == 0
+    # What stands out from calm cloth with a clear edge is drawn, however pale it is.
+    bold = np.where(faint, 0.35, 0.6) * OTHER
+    odd = np.where(bare, seen & (own > bold), (own > OTHER) & ~rim) & ~ignored
+    broad = imaging.gaussian(lab, 1.2) - tones[owner]
+    hue = np.hypot(broad[..., 1], broad[..., 2])
+    shifted = ~bare & (np.linalg.norm(broad, axis=2) > BROAD) & (hue > HUE)
+    shifted = imaging.opening(shifted & ~rim & ~ignored, 2.0)
+    out, found = owner.copy(), []
+    for part, loose, small in (
+        (odd, np.where(bare, own > bold - 0.1 * OTHER, own > 0.6 * OTHER), least),
+        (shifted & ~odd, shifted | (own > BROAD) & ~bare, 8 * least),
+    ):
+        _collect(
+            part,
+            loose & ~ignored,
+            small,
+            lab,
+            owner,
+            tones,
+            present,
+            out,
+            found,
+            least,
+            faint,
+        )
+    added, room = [], owner.size
+    for tone, places, size in sorted(found, key=lambda v: -v[2]):
+        # A color of its own is worth a thread change from a few square millimeters on.
+        # Scattered crumbs on the ground are dirt.
+        inside = sum(n for _, _, n, bed in places if bed)
+        large = size / len(places) >= 4 * least
+        if size < max(4 * least, 0.0003 * room) or not (large or inside > 0.5 * size):
+            continue
+        if size < SPOTS * room and _only_light(tone, tones[0]):
+            pale = sum(int(faint[spot][area].sum()) for spot, area, _, _ in places)
+            # The shadow of an edge, or worn cloth. A person sees it in the list. If it
+            # stands out a little more, it stays with the closest thread.
+            if pale > 0.5 * size or np.linalg.norm(tone - tones[0]) < NEAR:
+                continue
+        if len(added) >= new or len(centers) - 1 >= most + 2:
+            break
+        for spot, area, _, _ in places:
+            out[spot][area] = len(centers)
+        centers = np.vstack([centers, tone[None].astype(centers.dtype)])
+        rgb_ = _rgb(tone[None, None])[0, 0]
+        added.append(([int(round(float(v))) for v in rgb_], size))
+    return out, centers, added
+
+
+def _scattered(owner, centers, least, end=None):
+    """Give up a thread that would only sew specks and rims of a color close to others.
+
+    Nobody changes the thread for the pale seam between a petal and the cloth. Threads
+    from number `end` on are never given up.
+    """
+    out = owner.copy()
+    present = np.flatnonzero(np.bincount(owner.ravel(), minlength=len(centers)))
+    for k in present[present > 0].tolist():
+        if end is not None and k >= end:
+            break
+        mine = owner == k
+        solid = imaging.erode(mine, 1.0).sum()
+        # What a new thread leaves over is no design of its own, however compact.
+        sure = 0.25 if end is None else 0.75
+        if mine.sum() >= 120 * least or solid > max(least, sure * mine.sum()):
+            continue
+        away = np.linalg.norm(centers - centers[k], axis=1)
+        others = [v for v in present.tolist() if v != k and (out == v).any()]
+        best = min(others, key=lambda v: away[v])
+        # The more of it there is, the closer the other color has to be.
+        if away[best] < (OTHER if mine.sum() < 40 * least else 0.75 * OTHER):
+            out[mine] = best
+    return out
+
+
+def _blurred(rgb, owner, centers):
+    """Give the blur of thin lines back to the thread of these lines.
+
+    A line of one picture pixel mixes with the cloth. A whole lattice of such lines then
+    looks like a thread of its own, halfway between its paint and the cloth. Such a
+    thread is thin everywhere, and it lies between its paint and the cloth. The ridge of
+    each line is the paint, and what is paler beside the ridge is cloth.
+    """
+    lab = _lab(rgb).astype(np.float32)
+    used = [k for k in range(1, len(centers)) if (owner == k).any()]
+    tone = {
+        k: np.median(lab[owner == k], axis=0) for k in [0, *used] if k or 0 in owner
+    }
+    if 0 not in tone:
+        return owner
+    out = owner.copy()
+    for k in used:
+        mine = owner == k
+        mixes = []
+        for j in used:
+            way = tone[j] - tone[0]
+            size = float(way @ way)
+            if j == k or size < OTHER**2:
+                continue
+            part = float((tone[k] - tone[0]) @ way) / size
+            off = float(np.linalg.norm(tone[k] - tone[0] - part * way))
+            if 0.2 < part < 0.75 and off < 14:
+                mixes.append((off, j))
+        if not mixes:
+            continue
+        deep = imaging.distance(mine, limit=6)[mine]
+        if (deep > 2.5).mean() > 0.15 or (deep > 1.4).mean() > 0.5:
+            continue
+        j = min(mixes)[1]
+        near = mine & imaging.dilate(owner == j, 2.5)
+        bare = mine & imaging.dilate(owner == 0, 1.5)
+        # A pink stripe between red ones touches no cloth. It is a thread of its own.
+        if near.sum() < 0.5 * mine.sum() or bare.sum() < 0.2 * mine.sum():
+            continue
+        # A piece on its own, such as a stamp on the cloth, keeps the thread.
+        labels, counts = imaging.components(mine, limit=400000)
+        met = np.bincount(labels[near], minlength=len(counts))
+        lines = met > 0
+        lines[0] = False
+        lines = lines[labels]
+        part = ((lab - tone[0]) @ (tone[j] - tone[0])).astype(np.float32)
+        ridge = part >= 0.8 * imaging.window_max(np.where(mine, part, 0), 1)
+        out[lines & ridge] = j
+        out[lines & ~ridge] = 0
+        rest = out == k
+        if 0 < rest.sum() < SPOTS * rest.size:
+            # A few pieces that are only another light on the cloth are no thread.
+            left = np.median(lab[rest], axis=0)
+            if np.linalg.norm(left - tone[0]) < NEAR and _only_light(left, tone[0]):
+                out[rest] = 0
+    return out
+
+
+def _pale_lines(rgb, owner, centers, faint, least, most):
+    """A thread of its own for pale lines that got the thread of something brighter.
+
+    Gray stems between white flowers are too thin to show their color in an even area,
+    so they went to the white thread. All of them together show it on their crests.
+    """
+    lab = _lab(rgb).astype(np.float32)
+    enough = max(40 * least, 0.003 * owner.size)
+    out = owner.copy()
+    for k in range(1, len(centers)):
+        mine = owner == k
+        pale = mine & faint
+        if min(pale.sum(), (mine & ~faint).sum()) < enough:
+            continue
+        away = np.linalg.norm(lab - centers[0], axis=2)
+        crest = pale & (away >= 0.9 * imaging.window_max(np.where(pale, away, 0), 1))
+        if crest.sum() < 0.1 * enough:
+            continue
+        tone = np.median(lab[crest], axis=0)
+        gap = np.linalg.norm(centers - tone, axis=1)
+        gap[[v for v in range(len(centers)) if not (owner == v).any()]] = np.inf
+        bright = np.median(lab[mine & ~faint], axis=0)
+        own = float(np.linalg.norm(bright - tone))
+        if own < OTHER or gap[0] < 0.5 * OTHER:
+            continue
+        gap[[0, k]] = np.inf
+        best = int(gap.argmin())
+        if gap[best] >= 0.6 * OTHER:
+            if len(centers) - 1 >= most + 2:
+                continue
+            best = len(centers)
+            centers = np.vstack([centers, tone[None].astype(centers.dtype)])
+        # The rim of a white flower is as pale as a stem, but white is right beside it.
+        middle = np.linalg.norm(np.stack([tone, bright]) - centers[0], axis=1).mean()
+        pale = mine & (imaging.window_max(np.where(mine, away, 0), 2) < middle)
+        labels, counts = imaging.components(pale, limit=400000)
+        whole = counts >= least
+        whole[0] = False
+        out[whole[labels]] = best
+    return out, centers
+
+
+def _collect(part, loose, small, lab, owner, tones, present, out, found, least, faint):
+    """Sort areas by color: to a thread that fits, or to `found` as a new color."""
+    labels, counts = imaging.components(part, limit=400000)
+    known = present.copy()
+    known[0] = False
+    ys, xs = np.nonzero(labels)
+    order = np.argsort(labels[ys, xs], kind="stable")
+    ys, xs = ys[order], xs[order]
+    ends = np.cumsum(counts[1:])
+    for k in (np.argsort(-counts[1:], kind="stable") + 1).tolist():
+        if counts[k] < 0.4 * small:
+            break
+        y, x = (v[ends[k - 1] - counts[k] : ends[k - 1]] for v in (ys, xs))
+        spot = (
+            slice(max(0, y.min() - 3), y.max() + 4),
+            slice(max(0, x.min() - 3), x.max() + 4),
+        )
+        core = labels[spot] == k
+        area = imaging.dilate(core, 1.5) & loose[spot] | core
+        # Thin remains between two shapes are their blend.
+        deep = imaging.distance(np.pad(area, 1), limit=6)[1:-1, 1:-1]
+        if area.sum() < small or deep.max() < 1.9:
+            continue
+        # The middle shows the color as it is. The rim is blended.
+        full = (deep > 1.4) & core
+        solid = full.sum() >= max(12, least) and deep.max() > 2.5
+        tone = np.median(lab[spot][full if full.sum() >= 6 else core], axis=0)
+        away = np.linalg.norm(tones - tone, axis=1)
+        away[~known] = np.inf
+        best = int(away.argmin())
+        mine = int(np.bincount(owner[spot][core]).argmax())
+        if best != mine and away[best] < 0.6 * OTHER:
+            out[spot][area] = best
+            continue
+        ring = np.bincount(owner[spot][imaging.dilate(area, 2.0) & ~area])
+        near = np.flatnonzero(ring)
+        beside = tones[[v for v in {*near.tolist(), mine} if present[v]]]
+        if not solid and len(beside) > 1:
+            # Light mixes in RGB. Between two strong hues that is far off in Lab.
+            seen_as = _rgb(np.vstack([beside, tone])[None])[0]
+            if _mixture(tone, beside) or _mixture(seen_as[-1], seen_as[:-1], 18.0):
+                continue
+        shade = [tones[v] for v in {mine, 0}]
+        if faint[spot][core].mean() > 0.5:
+            # A shadow on the cloth has no clear edge.
+            shade = [tones[mine]] if mine else []
+        if any(
+            _one_hue(tone, t) and np.linalg.norm(tone - t) < 2 * APART for t in shade
+        ):
+            # Light and shadow on one thread, or on the cloth.
+            continue
+        bed = bool(len(ring)) and ring[0] < 0.5 * ring.sum()
+        size = int(area.sum())
+        for one in found:
+            if np.linalg.norm(one[0] - tone) < 0.7 * OTHER:
+                one[1].append((spot, area, size, bed))
+                one[2] += size
+                break
+        else:
+            found.append([tone, [(spot, area, size, bed)], size])
+
+
+def _only_light(tone, ground):
+    """Whether a pale spot is the cloth in another light, and no paint.
+
+    A shadow is a darker cloth, with the same hue. A worn place is a grayer one. The pale
+    paint of a bud has a hue that the cloth does not have.
+    """
+    light, *hue = np.abs(tone - ground)
+    if float(light) > 1.3 * float(np.hypot(*hue)):
+        return True
+    return float(np.hypot(*tone[1:])) < 0.8 * float(np.hypot(*ground[1:]))
+
+
 def _borders(rgb, owner, colors, smallest, limit=10.0, margin=5.0):
     """Move the border between two threads to where the picture changes its color.
 
@@ -895,7 +1311,7 @@ def _borders(rgb, owner, colors, smallest, limit=10.0, margin=5.0):
     return out
 
 
-def _spools(rgb, owner, colors, seen, limit=10.0):
+def _spools(rgb, owner, colors, seen, faint=None, limit=10.0):
     """Thread to load for each color, close to what the picture shows on the whole.
 
     The darkest middle of a fine pen line is no color that anyone sees. A thread may
@@ -906,13 +1322,25 @@ def _spools(rgb, owner, colors, seen, limit=10.0):
         mine = (owner == k) & seen
         if mine.sum() < 12:
             continue
+        pale = faint is not None and faint[mine].mean() > 0.5
+        if faint is not None and not pale:
+            # The faint parts of a line do not decide which thread it gets.
+            mine &= ~faint
         # The rim of an area is blended with the cloth, and a fine line is all rim.
         solid = imaging.distance(mine, limit=4) > 2
         if solid.sum() >= 40:
             mine = solid
         usual = np.median(rgb[mine], axis=0).astype(np.float32)
+        if pale:
+            # What was read as uneven light moved a pale color toward the cloth.
+            out[k] = usual
+            continue
         gap = float(np.linalg.norm(_lab(usual[None]) - _lab(colors[k][None])))
-        if gap > limit:
+        away = [float(np.abs(c - colors[0]).max()) for c in (colors[k], usual)]
+        if faint is not None and faint[owner == k].any() and away[0] < away[1]:
+            # The faint parts pulled the color of this thread toward the cloth.
+            out[k] = usual
+        elif gap > limit:
             out[k] = usual + (colors[k] - usual) * limit / gap
     return out
 

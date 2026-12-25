@@ -280,6 +280,19 @@ def descend(search, order, awake=None, rounds=2000):
     return value, order
 
 
+def _groups(close):
+    """Number of groups that hang together through close neighbors."""
+    close, left, count = close | close.T, np.ones(len(close), dtype=bool), 0
+    while left.any():
+        count += 1
+        new = np.zeros(len(close), dtype=bool)
+        new[left.argmax()] = True
+        while new.any():
+            left &= ~new
+            new = close[new].any(axis=0) & left
+    return count
+
+
 def begin(near, open_, links, seed=0):
     """Always the nearest object whose needs are sewn already.
 
@@ -359,8 +372,8 @@ class Tour:
             ways = state + step[:, pick]
             last, pick = pick, int(ways.argmin())
             paid.append(step[pick, last])
-        # The dearest step. Above `FINE`, no cut marker may be able to carry it.
-        self.worst = max(paid, default=0.0)
+        # Steps that no cut marker may be able to carry.
+        self.long = sum(v > FINE for v in paid)
         near = table.near[order[:-1], order[1:]]
         self.slack = np.concatenate([[0.0], np.array(paid[::-1]) - near, [0.0]])
 
@@ -440,6 +453,8 @@ class Crowd:
             gap = self.leave[i : i + 32][:, None, :, None] - self.enter[None, :, None]
             hop = np.abs(gap).max(axis=4).min(axis=(2, 3))
             self.near[i : i + 32] = _price(hop)
+        # Groups of objects that lie apart need at least this many long moves.
+        self.gaps = _groups(self.near <= FINE) - 1
 
     def steps(self, a, b):
         """Costs from object `a[k]` to object `b[k]`, with `k` as the last axis."""
@@ -470,8 +485,8 @@ class Crowd:
         for k, (value, order) in enumerate(sorted(starts)):
             order = np.array(order)
             # A long move in a small thread depends on where it begins. Every start gets
-            # the exchanges as long as such a move is left.
-            if not quick and (not k or best.worst > FINE):
+            # the exchanges as long as a move is left that could be shorter.
+            if not quick and (not k or best.long > self.gaps):
                 value, order = shake(search, value, order, tries, dice)
             tour = finish(search, self, first, order)
             if best is None or (tour.value, tour.order) < (best.value, best.order):

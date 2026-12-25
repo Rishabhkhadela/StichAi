@@ -222,11 +222,13 @@ export function Viewport({
   src,
   url,
   d,
+  direction,
 }: {
   scene?: Scene;
   src?: string;
   url?: string;
   d: Design;
+  direction?: boolean;
 }) {
   const { x, y, zoom, mode, grid, opts, hoop } = useView();
   const [split, set] = useState(50),
@@ -245,6 +247,7 @@ export function Viewport({
           "Technical",
           "Realistic",
           "Transparent",
+          ...(direction ? ["Direction"] : []),
           "Compare",
           "Simulation",
         ].map((v) => (

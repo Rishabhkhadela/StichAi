@@ -397,6 +397,7 @@ function Editor({
         {
           Technical: "technical.png",
           Transparent: "transparent.png",
+          Direction: "direction.png",
         } as Record<string, string>
       )[mode] || "realistic.png",
     ),
@@ -604,7 +605,13 @@ function Editor({
             <Tracking job={j} />
           ) : (
             <>
-              <Viewport src={source} d={v.config} scene={s} url={src} />
+              <Viewport
+                src={source}
+                d={v.config}
+                scene={s}
+                url={src}
+                direction={!!path("direction.png")}
+              />
               {j && (
                 <button
                   className={canDST(j) ? "result" : "result caution"}
@@ -640,7 +647,7 @@ function Editor({
             (tab === "Design" ? (
               <>
                 <fieldset disabled={w.role === "viewer"}>
-                  <Config d={d} set={set} />
+                  <Config d={d} set={set} picture={source} />
                 </fieldset>
                 {changed && (
                   <button onClick={() => set(v.config)}>Discard changes</button>

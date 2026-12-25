@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 from time import perf_counter
 from .simulation import load_scene, retime
 from .simulation_render import render
-from .stai import canonical, read_json, make_document
+from .stai import canonical, make_document, read_json, stored
 
 
 def viewer(scene):
@@ -220,7 +220,7 @@ def main(argv=None):
                 ):
                     raise ValueError("stream disagrees with regenerated source")
                 a.stai = Path(temp) / "input.stai"
-                a.stai.write_bytes(canonical(doc))
+                a.stai.write_bytes(stored(doc))
             elif a.commands or a.constraints or a.settings:
                 raise ValueError("Phase 8 inputs require source layers")
             scene = load_scene(

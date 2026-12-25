@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 
 from .controller import PROFILES, WARNING, prepare
 from .machine_export import Profile
-from .stai import canonical, read_json, verification_scope
+from .stai import canonical, read_json, stored, verification_scope
 
 
 def package(source, profile, limits, candidate):
@@ -22,7 +22,7 @@ def package(source, profile, limits, candidate):
         qualified=False,
     )
     files = {
-        name: canonical(item)
+        name: stored(item) if item is doc else canonical(item)
         for name, item in (
             ("experimental.stai", doc),
             ("decoded.json", decoded),

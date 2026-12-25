@@ -34,6 +34,8 @@ A design stays in review when any of these is true. The limits describe a compar
 * An object is less than 95% covered.
 * A mark is smaller than one stitch. Studio lists it with the design width it needs. The user enlarges the design, accepts a proposal, or accepts leaving it out. Nothing drops it silently.
 
+A painting or a photograph is measured twice. The fixed limit above stays the same for every design, so old and new results can be compared. The second measurement takes the limit from the cloth itself, see *Pale artwork*. If only the fixed one objects, the design stays in review until a person confirms the reading. Both results are in `source_audit.json`.
+
 A picture blends a thin line with the cloth, and two threads where they meet. There, any blend of the two counts as the right color. The report also keeps the number without this allowance, and says which part of that lies right beside another thread.
 
 ## Which color is cloth
@@ -42,11 +44,29 @@ Cloth gets no thread, so this choice decides the whole design.
 
 1. **Found in the picture.** The usual color of the border counts as cloth. If that color covers less than 3% of the picture, it is only the edge of a photo. Then the most common color of the whole picture is the cloth, and the edge is left out. A note says so.
 2. **Uncertain.** If less than 70% of the border has the cloth color and another color is common too, a note names both.
-3. **Named by a person.** `ground` in `InterpretConfig`, `cloth_rgb` in the API, or *Cloth color* in the web Studio. `around`, `surroundings_rgb` or *Surroundings of the cloth* names a wall or table beside a photographed cloth. The color must occur in the picture. A named color always leads to the reading as objects with solid colors. The local Studio has no field for it yet.
+3. **Named by a person.** `ground` in `InterpretConfig`, `cloth_rgb` in the API, or *Cloth color* in the web Studio. `around`, `surroundings_rgb` or *Surroundings of the cloth* names a wall or table beside a photographed cloth. The color must occur in the picture. A named color always leads to the reading as objects with solid colors.
+4. **Marked by a person.** *Mark artwork and cloth* in both Studios, `areas` in the API. Up to 64 outlines name a part as artwork or as cloth. A marked part overrules every rule below, in the reading and in the comparison. A later outline lies on top of an earlier one.
 
 Nothing in a stencil print says whether the birds or the gaps between them are cloth. Only a person can decide that.
 
 A part counts as drawn when it differs from the cloth by more than 45 of 255 in one color channel. Since 2026-12-25 it also counts when its hue differs by more than 14 in CIELAB, even if it is just as bright. Examples are olive leaves on mauve paper. This holds for areas only. A blurred edge, or a narrow gap between two red shapes, passes through other hues and stays bare. The comparison with the picture uses the same rule. It is called `source-pixels-5` since then.
+
+### Pale artwork
+
+White petals on pale green paper differ from it by only 25 of 255. On calm paper that is easy to see, on a coarse weave it is not. So the engine measures how calm the bare cloth is, and an area above that unrest counts as drawn when it has a clear edge. The same measure tells specks of a coarse weave from small marks. The rules in short:
+
+* A pale area takes along weaker parts of the same color, also behind dark lines.
+* Light changes slowly over a picture. A place where the measured tone of the paper jumps shows a pale flower, and its tone is taken from the places around it.
+* A small pale spot that is only a darker or grayer cloth is a shadow or a worn place. It gets no thread of its own. It is listed for a person if nothing else explains it.
+* Pale areas are never sewn without a word. A note names their share, and *Open questions* asks for a confirmation when the fixed measurement cannot see them.
+
+### Threads for small areas
+
+The palette comes from what is common in the picture. The gold center of a flower is 0.03% of it. So every area that is large enough to sew and clearly off its thread is asked for its color again. It moves to a thread that fits, or its color becomes one more thread, at most two above the normal number. Two dark paints that are close, such as maroon and black, stay apart when the picture shows two tones and no transition between them. Pale lines between white flowers get their own gray. The blur of thin lines goes back to the thread of these lines.
+
+### Direction of visible thread
+
+`source_direction.py` compares the sewn thread with the lines that the picture shows. *Direction* in the Studio shows both as colors. When a fill runs across clearly visible lines, Studio offers to turn its rows. It never turns them by itself, because brush strokes are no thread. In the 30 complex pictures only 5 to 17% of the artwork shows a clear direction.
 
 ## Three modes
 
@@ -221,11 +241,11 @@ A qualified operator must supervise every sample.
 
 * Photographs cannot separate two threads of one hue. Use flat artwork for that.
 * The most common color at the border counts as the ground, see *Which color is cloth*. In a photograph of a cut piece of cloth that is the wall behind it, so the cloth itself gets sewn. Name both colors, or crop the picture to the cloth.
-* Parts that hardly differ from the ground in brightness and in hue are not sewn. A note names their color and their share of the picture. Examples are white petals on pale green paper and gold thread on gold cloth.
-* A picture may hold up to 600 shapes, a painting up to 750 objects after division. Above that the engine refuses it and names a smallest area that would fit. Studio does not offer that setting yet.
-* A native file may be up to 32 MB. That is about 90,000 stitches.
+* Parts that differ from the ground no more than its own unrest are not sewn. A note names their color and their share of the picture. An example is gold thread on gold cloth.
+* A picture may hold up to 2,000 objects. Above that the engine refuses it and names a smallest area that would fit. Studio does not offer that setting yet.
+* A native file may be up to 32 MB. A document that is larger is written in the shared form of STAI_SCHEMA_V1.md, which takes about a third of the space and says exactly the same.
 * Results on 20 real pictures, with every failure, are in REAL_WORLD_COMPLEX_ARTWORK_CHALLENGE.md.
-* Detailed pictures take 25 to 110 seconds on a six-core laptop and up to 700 MB. See the next section.
+* Detailed pictures take 30 to 200 seconds of processor time on a six-core laptop and up to 700 MB. Measured times are in ADVANCED_SCALABLE_SEMANTIC_DIGITIZING.md.
 * Landings inside split satin no longer line up on the screen. Only a sewn sample shows whether a line is visible on cloth.
 * Digital checks say nothing about pull, puckering, tie security or thread breaks.
 

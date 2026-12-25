@@ -1,4 +1,5 @@
 import { Playback } from "./playback.js";
+import { mountAreas } from "./areas.js";
 import { mount } from "./editor.js";
 import {
   CAUSES,
@@ -20,6 +21,28 @@ if (location.hash) {
   sessionStorage.studio = location.hash.slice(1);
   history.replaceState(null, "", location.pathname + location.search);
 }
+const marked = mountAreas();
+let picture = null;
+// The picture for marking areas is only loaded when somebody opens that part.
+async function showPicture() {
+  if (!el("areaBox").open) return;
+  const file = el("upload").files[0],
+    key = file ? file.name + file.size + file.lastModified : current?.id;
+  if (picture?.key === key) return;
+  if (picture) URL.revokeObjectURL(picture.url);
+  picture = null;
+  marked.show(null);
+  if (!key) return;
+  const blob = file || (await (await api("/" + key + "/source")).blob());
+  picture = { key, url: URL.createObjectURL(blob) };
+  marked.show(picture.url);
+}
+const pictureChanged = () => showPicture().catch((e) => say(e.message));
+el("areaBox").addEventListener("toggle", pictureChanged);
+el("upload").addEventListener("change", () => {
+  marked.fill();
+  pictureChanged();
+});
 let current = null,
   sim,
   frame,
@@ -134,7 +157,8 @@ el("play").onclick = () => {
 };
 function showConfig(j) {
   const cfg = JSON.parse(j.config);
-  for (const f of form.elements) if (f.name) f.value = cfg[f.name] ?? f.defaultValue ?? "";
+  for (const f of form.elements)
+    if (f.name) f.value = cfg[f.name] ?? f.defaultValue ?? "";
   // Versions from before this choice existed used color regions.
   form.elements.namedItem("interpretation").value =
     cfg.interpretation ?? "regions";
@@ -143,9 +167,12 @@ function showConfig(j) {
   el("name").value = j.name;
   el("name").readOnly = true;
   el("upload").value = "";
-  el("submit").textContent = cfg.overrides || cfg.object_revisions
-    ? "Reconvert with global settings only"
-    : "Convert new version";
+  marked.fill(cfg);
+  pictureChanged();
+  el("submit").textContent =
+    cfg.overrides || cfg.object_revisions
+      ? "Reconvert with global settings only"
+      : "Convert new version";
 }
 function lock(value) {
   busy = value;
@@ -206,8 +233,7 @@ async function propose(item, expected) {
 }
 // Fill the form for a larger version. The owner still starts the conversion.
 function enlarge(larger) {
-  const set = (name, value) =>
-    (form.elements.namedItem(name).value = value);
+  const set = (name, value) => (form.elements.namedItem(name).value = value);
   set("width_mm", larger.width_mm);
   const hoop = hoopFor(larger.fits);
   if (hoop) {
@@ -518,22 +544,34 @@ async function openJob(j, select = true, internal = false) {
       a.append(p);
     }
   }
+  const shown = [
+    "normalized",
+    "processed",
+    "segmented",
+    "technical",
+    "realistic",
+  ];
+  if (result.files["direction.png"]) shown.push("direction");
   await Promise.all(
-    ["normalized", "processed", "segmented", "technical", "realistic"].map(
-      async (name) => {
-        const f = add("images", "figure", ""),
-          im = document.createElement("img");
-        im.alt = name;
-        f.append(
-          im,
-          document.createTextNode(name === "normalized" ? "Source" : name),
-        );
-        const b = await (await api(base + name + ".png")).arrayBuffer();
-        if (seq !== revision) return;
-        im.src = URL.createObjectURL(new Blob([b], { type: "image/png" }));
-        urls.push(im.src);
-      },
-    ),
+    shown.map(async (name) => {
+      const f = add("images", "figure", ""),
+        im = document.createElement("img");
+      im.alt = name;
+      f.append(
+        im,
+        document.createTextNode(
+          {
+            normalized: "Source",
+            direction:
+              "direction: the picture on the left, the thread on the right",
+          }[name] || name,
+        ),
+      );
+      const b = await (await api(base + name + ".png")).arrayBuffer();
+      if (seq !== revision) return;
+      im.src = URL.createObjectURL(new Blob([b], { type: "image/png" }));
+      urls.push(im.src);
+    }),
   );
   if (seq !== revision || !result.files["editing.json"]) return;
   const data = await get("editing.json");
@@ -685,6 +723,8 @@ el("new").onclick = () => {
   clear();
   current = null;
   form.reset();
+  marked.fill();
+  pictureChanged();
   el("name").readOnly = false;
   el("heading").textContent = "New design";
   el("submit").textContent = "Convert logo";
@@ -723,6 +763,9 @@ form.onsubmit = async (e) => {
     if (el("form").elements.namedItem("artwork").value === "")
       delete config.artwork;
     else config.artwork -= 1;
+    if (marked.open())
+      throw Error("Finish the open area first, or take back its corners.");
+    Object.assign(config, marked.read());
     const meta = JSON.stringify({
       name: el("name").value,
       config,

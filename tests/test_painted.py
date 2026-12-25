@@ -194,7 +194,7 @@ def many(columns, rows, size, step=16, grain=4.0):
 
 def test_too_many_shapes_are_refused_at_once_with_their_number():
     with pytest.raises(ValueError, match="more than 600 objects: .* 875 separate"):
-        interpret(many(35, 25, 8), InterpretConfig(width_mm=200))
+        interpret(many(35, 25, 8), InterpretConfig(width_mm=200, max_objects=600))
 
 
 @pytest.mark.parametrize("grain", [0, 4.0])
@@ -238,7 +238,7 @@ def test_line_that_fades_is_followed():
     no = np.zeros(rgb.shape[:2], dtype=bool)
     seen = painted._visible(rgb, no)
     assert not seen[60, 110:190].any()
-    more = painted._continued(rgb, seen, no)
+    more = painted.continued(rgb, seen, no)
     assert more[60, 110:190].mean() > 0.95
     # The line does not get wider, and nothing appears beside it.
     assert not more[:58].any() and not more[63:].any()
@@ -248,7 +248,7 @@ def test_faint_line_without_a_visible_part_stays_out():
     rgb = pencil()
     rgb[:, :95] = rgb[:, 205:] = (227, 212, 190)
     no = np.zeros(rgb.shape[:2], dtype=bool)
-    assert not painted._continued(rgb, painted._visible(rgb, no), no).any()
+    assert not painted.continued(rgb, painted._visible(rgb, no), no).any()
 
 
 def test_soft_edge_between_two_colors_is_no_thread():
@@ -383,25 +383,46 @@ def test_light_and_shadow_of_one_thread_stay_one():
     assert not painted._one_hue(olive, gold)
 
 
-def test_a_pale_part_between_drawn_shapes_is_named_and_a_stain_is_not():
-    green, white, ink = (205, 213, 179), (230, 223, 205), (59, 60, 51)
-    im = Image.new("RGB", (300, 200), green)
-    pen = ImageDraw.Draw(im)
-    pen.ellipse([20, 40, 140, 160], fill=ink)
-    pen.ellipse([26, 46, 134, 154], fill=white)
-    without = painted.read(im)
+def paper(*shapes, green=(205, 213, 179), size=(300, 200)):
+    """Drawn ellipses on green paper with a little grain: (box, tone, blur)."""
+    im = Image.new("RGB", size, green)
+    for spot, tone, blur in shapes:
+        layer = Image.new("L", size, 0)
+        ImageDraw.Draw(layer).ellipse(spot, fill=255)
+        im.paste(
+            Image.new("RGB", size, tone), mask=layer.filter(ImageFilter.BoxBlur(blur))
+        )
+    grain = np.random.default_rng(3).normal(0, 1.2, (size[1], size[0], 1))
+    return Image.fromarray(np.clip(np.asarray(im) + grain, 0, 255).astype(np.uint8))
+
+
+INK, WHITE = (59, 60, 51), (230, 223, 205)
+
+
+def test_a_pale_part_with_a_clear_edge_is_sewn_and_told():
+    im = paper(([20, 40, 140, 160], INK, 0), ([26, 46, 134, 154], WHITE, 0))
+    r = painted.read(im)
+    assert nearest(r.art.palette[1:], WHITE) < 14
+    assert r.metrics["pale_inside_share"] < 0.01
+    assert any("pale areas" in n and "are sewn" in n for n in r.notes)
+
+
+def test_a_fainter_part_between_drawn_shapes_is_named():
+    part = (227, 221, 201)
+    im = paper(([20, 40, 140, 160], INK, 0), ([26, 46, 134, 154], part, 0))
+    r = painted.read(im)
     share = np.pi * 54**2 / (300 * 200)
-    assert without.metrics["pale_inside_share"] == pytest.approx(share, rel=0.12)
-    assert any("not sewn" in n and "between drawn shapes" in n for n in without.notes)
-    # The same tone on bare paper is a stain. It changes nothing.
-    pen.ellipse([190, 60, 270, 140], fill=white)
-    stained = painted.read(im)
-    found = [r.metrics["pale_inside_share"] for r in (without, stained)]
-    assert found[1] == pytest.approx(found[0], rel=0.05)
-    assert len(stained.art.palette) == len(without.art.palette)
+    assert r.metrics["pale_inside_share"] == pytest.approx(share, rel=0.15)
+    assert any("not sewn" in n and "between drawn shapes" in n for n in r.notes)
     # A shape with nothing pale in it gets no such note.
-    pen.rectangle([0, 0, 300, 200], fill=green)
-    pen.ellipse([20, 40, 140, 160], fill=ink)
-    plain = painted.read(im)
+    plain = painted.read(paper(([20, 40, 140, 160], INK, 0)))
     assert not plain.metrics["pale_inside"]
     assert not any("between drawn shapes" in n for n in plain.notes)
+
+
+def test_a_stain_on_bare_paper_is_not_sewn():
+    drawn = ([20, 40, 140, 160], INK, 0)
+    clean = painted.read(paper(drawn))
+    stained = painted.read(paper(drawn, ([170, 40, 290, 160], WHITE, 24)))
+    assert len(stained.art.palette) == len(clean.art.palette)
+    assert stained.metrics["calmness"]["faint_px"] == 0

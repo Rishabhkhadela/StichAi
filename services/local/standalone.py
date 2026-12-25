@@ -29,7 +29,7 @@ from stitchai_api.pipeline import digest, png, process, validate
 from stitchai_engine.object_conversion import revise
 from stitchai_engine.object_graph import GraphError, ObjectGraph
 from stitchai_engine.palette_review import analyze
-from stitchai_engine.stai import canonical
+from stitchai_engine.stai import canonical, parse
 
 if __package__:
     from . import creative
@@ -45,6 +45,7 @@ ASSETS = {
     "creative.css": "text/css",
     "workflow.js": "text/javascript",
     "index.html": "text/html",
+    "areas.js": "text/javascript",
     "editor.js": "text/javascript",
     "review.js": "text/javascript",
     "studio.js": "text/javascript",
@@ -57,6 +58,7 @@ PUBLIC = {
     "realistic.png",
     "processed.png",
     "segmented.png",
+    "direction.png",
     "normalized.png",
     "simulation_scene.json",
     "validation.json",
@@ -168,7 +170,7 @@ def object_record(config, report, files):
     """Inspector data for object interpretation, from published bytes only."""
     from collections import Counter
 
-    doc = json.loads(files["design.stai"])
+    doc = parse(files["design.stai"])
     graph = json.loads(files["object_graph.json"])
     plans = {p["region"]: p for p in doc["plans"]}
     source = {o["id"]: o for o in graph["objects"]}
@@ -228,6 +230,7 @@ def object_record(config, report, files):
         regeneration="full",
         graph=report["interpretation"]["graph_sha256"],
         decisions=report["interpretation"]["decisions"],
+        direction=report["interpretation"].get("direction"),
         fabric=graph["metrics"].get("fabric", {}).get("name"),
     )
 
@@ -238,7 +241,7 @@ def editing_record(config, report, files):
         return object_record(config, report, files)
     from collections import Counter
 
-    doc = json.loads(files["design.stai"])
+    doc = parse(files["design.stai"])
     v = json.loads(files["vectors.json"])
     counts = Counter((cmd["region"], cmd["op"]) for cmd in doc["commands"])
     order = []

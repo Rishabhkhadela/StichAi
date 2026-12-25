@@ -418,6 +418,7 @@ def arrange(stops, blocks, *, start=None, rounds=6, kicks=12, memo=None, earlier
     """
     result, picks, chosen = [], [], []
     here = np.array([start if start is not None else (0.0, 0.0)])
+    begin = here[0]
     for color in blocks:
         group = [s for s in stops if s.color == color]
         if not group:
@@ -454,6 +455,9 @@ def arrange(stops, blocks, *, start=None, rounds=6, kicks=12, memo=None, earlier
                 if m > SHORT
             ],
             longest_move_mm=round(max(moves, default=0.0), 2),
+            # A controller that counts jumps would read this first move as a cut.
+            opens_far=bool(chosen)
+            and float(np.abs(begin - np.array(picks[0])).max()) > OPENING,
             moves_over_two_jumps=sum(m > 24.2 for m in moves),
             moves_over_three_jumps=sum(m > 36.3 for m in moves),
             total_move_mm=round(math.fsum(moves), 1),
@@ -650,9 +654,30 @@ def block_orders(blocks, needs, limit=48):
     return out
 
 
+def openers(stops, blocks, needs, start=(0.0, 0.0)):
+    """The given thread order with another thread first, the nearest one at the start.
+
+    Only threads that no layer holds back, and that begin near enough for a first move.
+    """
+    near = {}
+    for s in stops:
+        if not s.after:
+            far = float(np.abs(s.entries - np.array(start)).max(axis=1).min())
+            near[s.color] = min(far, near.get(s.color, math.inf))
+    ready = [
+        c
+        for c in blocks[1:]
+        if not needs.get(c, set()) & set(blocks) - {c}
+        and near.get(c, math.inf) <= OPENING
+    ]
+    ready.sort(key=lambda c: near[c])
+    return [[c, *(b for b in blocks if b != c)] for c in ready]
+
+
 def rank(report):
     """Compare two travel plans. Moves that no cut marker can carry count first."""
     return (
+        report["opens_far"],
         report["moves_over_three_jumps"],
         report["moves_over_two_jumps"],
         report["total_move_mm"],

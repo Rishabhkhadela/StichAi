@@ -19,6 +19,7 @@ from dataclasses import asdict, dataclass
 from functools import cached_property, lru_cache
 
 import numpy as np
+import shapely
 from shapely import buffer, covers, linestrings, prepare, union_all
 from shapely.geometry import LineString, MultiLineString, Point
 from shapely.ops import unary_union
@@ -755,6 +756,45 @@ def holds_a_stitch(polygon):
     if long - THREAD < ROOM - 1e-9 or wide < NARROW:
         return None
     return short_line(p, q, THREAD / 2, wide)
+
+
+# Smallest mark that one shortest stitch still draws at its own size, in mm².
+SEED = 0.15
+
+
+def seed(polygon):
+    """The single stitch that draws a dot shorter than thread and stitch, or None.
+
+    Both needle points lie on the machine grid and at most half a grid step outside the
+    mark. The thread between them covers most of the mark and little beside it.
+    """
+    if polygon.area < SEED:
+        return None
+    x0, y0, x1, y1 = polygon.bounds
+    if max(x1 - x0, y1 - y0) > 2:
+        return None
+    room = polygon.buffer(0.5 / GRID)
+    xs = np.arange(math.floor(x0 * GRID), math.ceil(x1 * GRID) + 1)
+    ys = np.arange(math.floor(y0 * GRID), math.ceil(y1 * GRID) + 1)
+    p = np.stack([v.ravel() for v in np.meshgrid(xs, ys)], axis=1) / GRID
+    p = p[shapely.contains_xy(room, p[:, 0], p[:, 1])]
+    a, b = np.triu_indices(len(p), 1)
+    size = np.hypot(*(p[a] - p[b]).T)
+    # A little more than the shortest stitch leaves the planner no doubt.
+    fits = (size > STITCH + 1e-6) & (size <= 1.0)
+    a, b = a[fits], b[fits]
+    if not len(a):
+        return None
+    strips = buffer(
+        linestrings(p[np.stack([a, b], axis=1)]), THREAD / 2, cap_style="flat"
+    )
+    inside = shapely.area(shapely.intersection(strips, polygon))
+    beside = shapely.area(strips) - inside
+    k = int(np.argmax(np.round(inside - beside, 6)))
+    if inside[k] < 0.6 * polygon.area or beside[k] > 0.35 * (inside[k] + beside[k]):
+        return None
+    ends = [tuple((np.round(p[v[k]] * GRID) / GRID).tolist()) for v in (a, b)]
+    return tuple(ends), (THREAD, THREAD)
 
 
 def mark_scale(polygon):

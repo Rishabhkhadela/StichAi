@@ -5,7 +5,7 @@ from time import perf_counter
 
 from PIL import Image, ImageDraw
 from shapely.geometry import shape
-from stitchai_engine import design_modes, size_limits
+from stitchai_engine import design_modes, size_limits, source_direction
 from stitchai_engine.controller import CARRY, PROFILES, WARNING
 from stitchai_engine.decomposition import cuts
 from stitchai_engine.grid_planning import capability
@@ -18,7 +18,7 @@ from stitchai_engine.simulation import load_scene
 from stitchai_engine.simulation_cli import viewer
 from stitchai_engine.simulation_render import render
 from stitchai_engine.source_audit import scene as source_scene
-from stitchai_engine.stai import canonical, parse, verify
+from stitchai_engine.stai import canonical, parse, stored, verify
 
 from .config import ENGINE, Problem
 
@@ -187,6 +187,7 @@ def process_objects(data, c, s, stage, export, *, why="chosen by user"):
         exclude=tuple(getattr(c, "exclude", ()) or ()),
         ground=getattr(c, "cloth_rgb", None),
         around=getattr(c, "surroundings_rgb", None),
+        areas=tuple(a.model_dump() for a in getattr(c, "areas", ()) or ()),
     )
     try:
         result = convert(
@@ -210,7 +211,10 @@ def process_objects(data, c, s, stage, export, *, why="chosen by user"):
     graph, doc = result.graph, result.document
     limit(len(doc["commands"]) <= s.events)
     tick("validating_geometry", canonical(doc["commands"]))
-    native = canonical(doc)
+    try:
+        native = stored(doc)
+    except ValueError as error:
+        raise Problem("RESOURCE_LIMIT_EXCEEDED", 413) from error
     limit(len(native) <= s.artifact_bytes)
     published = verify(parse(native))
     files["design.stai"] = native
@@ -223,7 +227,10 @@ def process_objects(data, c, s, stage, export, *, why="chosen by user"):
     files["review.json"] = canonical(
         design_modes.review(graph, doc, result.audit, limits, offered)
     )
-    del seen
+    ways = source_direction.look(doc, seen)
+    direction = source_direction.compare(doc, seen, ways)
+    files["direction.png"] = png(source_direction.picture(ways))
+    del seen, ways
     files["segmented.png"] = png(_picture(graph, pre.image.size))
     tick("validating_export", native)
     status, reason = "NOT_REQUESTED", None
@@ -284,7 +291,9 @@ def process_objects(data, c, s, stage, export, *, why="chosen by user"):
             revision=graph.revision,
             graph_sha256=graph.sha256,
             size_mm=[round(graph.width_mm, 2), round(graph.height_mm, 2)],
-            decisions=decisions(graph),
+            decisions=decisions(graph, result.audit),
+            direction={k: v for k, v in direction.items() if k != "objects"}
+            | dict(offers=source_direction.turns(direction, graph)),
             audit={k: v for k, v in result.audit.items() if not isinstance(v, list)},
             moves=result.travel,
             details={

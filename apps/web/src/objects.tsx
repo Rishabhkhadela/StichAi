@@ -32,6 +32,12 @@ export type Proposal = {
   separate?: boolean;
   details: Place[];
 };
+export type Question = {
+  question: string;
+  advice: string;
+  objects: string[];
+  edit: { op: string } & Record<string, unknown>;
+};
 type Detail = { cause: string; message: string; advice: string };
 export type Review = {
   size_mm: [number, number];
@@ -81,6 +87,14 @@ type Machine = {
   turned_90_degrees?: boolean;
   settings?: string;
 };
+/** Comparison of the sewn thread with lines that the picture shows. */
+export type Direction = {
+  looked_at_mm2: number;
+  clear_mm2: number;
+  close_share?: number;
+  mean_difference_deg?: number;
+  offers: Question[];
+};
 export type ObjectReport = Report & {
   machines?: Machine[];
   controller?: { profile: string; status: string; reason: string | null };
@@ -90,6 +104,8 @@ export type ObjectReport = Report & {
     audit: Record<string, number | null>;
     moves: { cuts?: number };
     details?: { counts?: Record<string, number> };
+    decisions?: Question[];
+    direction?: Direction;
   };
 };
 export const causes: Record<string, string> = {
@@ -208,6 +224,70 @@ export function Offer({
         Make a version with this change
       </button>
     </section>
+  );
+}
+const answers: Record<string, string> = {
+  confirm_ground: "This reading is right",
+  confirm_order: "The order is right",
+  accept_omissions: "Leave these marks out",
+  confirm: "Sew it as shown",
+  set_angle: "Turn the rows",
+};
+export function Directions({
+  d,
+  busy,
+  save,
+}: {
+  d: Direction;
+  busy: boolean;
+  save: (edits: object[]) => void;
+}) {
+  const seen = d.looked_at_mm2 ? d.clear_mm2 / d.looked_at_mm2 : 0;
+  return (
+    <details>
+      <summary>Thread direction · {d.offers.length}</summary>
+      <p>
+        {d.close_share === undefined
+          ? "The picture shows no clear thread direction."
+          : `The picture shows a clear direction on ${share(seen)} of the artwork. ` +
+            `There, ${share(d.close_share)} of the thread runs the same way.`}{" "}
+        The view “Direction” shows the picture on the left and the thread on the
+        right. A color stands for a direction.
+      </p>
+      {!!d.offers.length && (
+        <Questions rows={d.offers} busy={busy} save={save} />
+      )}
+    </details>
+  );
+}
+/** Open questions about the reading. Only a person can answer them. */
+export function Questions({
+  rows,
+  busy,
+  save,
+}: {
+  rows: Question[];
+  busy: boolean;
+  save: (edits: object[]) => void;
+}) {
+  if (!rows.length) return <p>No open question about the artwork.</p>;
+  return (
+    <>
+      {rows.slice(0, 40).map((q, i) => (
+        <section className="panel stack" key={i} aria-label={q.question}>
+          <b>{q.question}</b>
+          <p>{q.advice}</p>
+          <small>
+            {q.objects.length} {q.objects.length === 1 ? "object" : "objects"}:{" "}
+            {q.objects.slice(0, 6).join(", ")}
+            {q.objects.length > 6 ? " …" : ""}
+          </small>
+          <button disabled={busy} onClick={() => save([q.edit])}>
+            {answers[q.edit.op] || "Confirm"}
+          </button>
+        </section>
+      ))}
+    </>
   );
 }
 export function LayerRow({
@@ -475,6 +555,7 @@ export function Objects({
       await a.submit(v.project_id, v.source_id, next.config, true, next.id);
     });
   const layers = (r.regions as Layer[]).filter((o) => o.object),
+    questions = r.interpretation?.decisions || [],
     small = review.proposals.some((p) => !p.separate),
     larger = review.larger;
   return (
@@ -489,6 +570,21 @@ export function Objects({
       </p>
       {a.notice}
       <Decision j={j} required={!!v.config.object_revisions?.length} />
+      <details open={!!questions.length}>
+        <summary>Open questions · {questions.length}</summary>
+        <Questions
+          rows={questions}
+          busy={locked}
+          save={(edits) => make("objects", { edits })}
+        />
+      </details>
+      {r.interpretation?.direction && (
+        <Directions
+          d={r.interpretation.direction}
+          busy={locked}
+          save={(edits) => make("objects", { edits })}
+        />
+      )}
       <details open={!!review.proposals.length}>
         <summary>Offered changes · {review.proposals.length}</summary>
         {!review.proposals.length && <p>Nothing to decide at this size.</p>}

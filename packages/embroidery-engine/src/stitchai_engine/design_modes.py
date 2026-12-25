@@ -537,6 +537,7 @@ CHANGES = {
     "set_thread": "thread colors changed",
     "set_above": "layer decisions",
     "confirm_order": "layer orders confirmed",
+    "confirm_ground": "decisions what is pale artwork and what is cloth",
     "fabric": "fabric preparations",
 }
 

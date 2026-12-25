@@ -35,7 +35,30 @@ class Conversion:
 
 
 def differences(result):
-    """Plain sentences for every failed comparison with the picture."""
+    """Plain sentences for every failed comparison with the picture.
+
+    Where the cloth allows a second comparison, both must agree. If only the one with
+    the fixed limit fails, then a person decides whether pale parts are artwork and
+    specks are cloth. Without that answer the design stays on hold.
+    """
+    found, second = _failed(result), result.get("semantic")
+    if second is None:
+        return found
+    real = _failed(second)
+    if real:
+        return real + [text for text in found if text not in real]
+    return [] if second["confirmed"] or not found else found
+
+
+def undecided(result):
+    """Whether the answer of a person would settle the comparison."""
+    second = result.get("semantic")
+    return bool(
+        second and not second["confirmed"] and _failed(result) and not _failed(second)
+    )
+
+
+def _failed(result):
     out = []
     if result["missing_share"] > MISSING:
         out.append(f"{result['missing_share']:.1%} of the drawn area has no thread")
@@ -60,9 +83,31 @@ def differences(result):
     return out
 
 
-def decisions(graph):
+def decisions(graph, result=None):
     """Open questions for the user, with the edit that answers each one."""
     out = []
+    if result and undecided(result):
+        second = result["semantic"]
+        parts = []
+        if second["faint_mm2"] >= 1:
+            parts.append(
+                f"{second['faint_mm2']:.0f} mm² hardly differ from the cloth and are"
+                " sewn as pale artwork."
+            )
+        if second["texture_mm2"] >= 1:
+            parts.append(
+                f"{second['texture_mm2']:.0f} mm² of small specks look like the weave"
+                " of the cloth and are not sewn."
+            )
+        out.append(
+            dict(
+                question=" ".join(parts) or "Pale parts were read as artwork.",
+                advice="Compare them with the picture. Confirm this reading, or leave"
+                " single parts out.",
+                objects=second["faint_objects"] or [o.id for o in graph.active][:1],
+                edit=dict(op="confirm_ground"),
+            )
+        )
     marks = [o for o in graph.active if o.kind == "mark"]
     if marks:
         need = max(o.minimum_design_width_mm or 0 for o in marks)
@@ -145,7 +190,7 @@ def convert(raw, cfg=None, *, name="Artwork", revisions=(), progress=lambda *_: 
         return Conversion(graph, document, result, travel, "UNSUPPORTED", reasons)
     if reasons and document["status"] == "supported":
         document = hold_for_review(document, "source_difference", "; ".join(reasons))
-    reasons += [d["question"] for d in decisions(graph)]
+    reasons += [d["question"] for d in decisions(graph, result)]
     held = {}
     for p in document["plans"]:
         if p["status"] == "supported" or p["object"]["kind"] == "mark":

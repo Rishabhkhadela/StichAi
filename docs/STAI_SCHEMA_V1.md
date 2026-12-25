@@ -9,3 +9,7 @@ Canonical serialization sorts object keys, preserves arrays, emits literal Unico
 ## Phase 12.3
 
 The engine_version field permits 0.4.0, 0.5.0 and 0.6.0. The serialized orientation-1 search selects 0.6.0 semantics. The verifier regenerates the stream before trusting a document. Never silently upgrade older stored plans.
+
+## Shared form for large documents
+
+A plain document above 32 MiB is stored as `STAI-SHARED` 1.0.0. Smaller documents keep their plain bytes, so every older file is unchanged. The shared form writes equal parts once and refers to them, turns a list of equal records into one list per field, and writes a repeated value with its count. Numbers are not rounded. `parse` returns the plain document, and everything is verified in that form, including its SHA-256. The unpacked size is limited as well, so a small file cannot grow without bound. The code is in `stai_shared.py`.

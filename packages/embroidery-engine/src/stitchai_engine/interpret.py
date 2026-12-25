@@ -15,7 +15,18 @@ from shapely import affinity, buffer, contains_xy, linestrings
 from shapely.geometry import LineString, MultiLineString, MultiPolygon, Point, Polygon
 from shapely.ops import linemerge, unary_union
 
-from . import folds, grids, imaging, linework, necks, painted, rings, stroke_graph
+from . import (
+    folds,
+    grids,
+    imaging,
+    linework,
+    necks,
+    painted,
+    picked_areas,
+    rings,
+    source_direction,
+    stroke_graph,
+)
 from . import mesh as open_grid
 from .layer_order import SOLID_PART
 from .object_graph import (
@@ -27,7 +38,7 @@ from .object_graph import (
     Stroke,
     polygon_record,
 )
-from .object_order import CROWD
+from .object_order import CROWD, LARGE
 from .ruling import straighten
 from .source_audit import unlisted
 
@@ -52,7 +63,7 @@ class InterpretConfig:
     smallest_opening: float = 0.3
     tuck: float = 0.35
     detect_frames: bool = True
-    max_objects: int = 600
+    max_objects: int = 2000
     # "auto" decides from the picture. "hue" reads shaded thread or print on pale cloth,
     # "colors" reduces a painting, scan or photo on any ground to solid thread colors.
     color_reading: str = "auto"
@@ -60,8 +71,11 @@ class InterpretConfig:
     # what surrounds the artwork in a photo. None finds them in the picture.
     ground: tuple[int, int, int] | None = None
     around: tuple[int, int, int] | None = None
+    # What a person marked as artwork or as cloth. See `picked_areas`.
+    areas: tuple[dict, ...] = ()
 
     def __post_init__(self):
+        object.__setattr__(self, "areas", picked_areas.checked(self.areas))
         for k in ("ground", "around"):
             v = getattr(self, k)
             if v is None:
@@ -156,9 +170,9 @@ def _reduce(im, notes, limit=700):
     return im.resize(size, Image.Resampling.LANCZOS), k
 
 
-def _solid_colors(im, cfg, skip, flat):
+def _solid_colors(im, cfg, skip, flat, corner=(0, 0), scale=1.0):
     """Reading of a painting, scan or photo as solid colors, or None."""
-    named = cfg.ground or cfg.around
+    named = cfg.ground or cfg.around or cfg.areas
     if cfg.color_reading == "hue":
         if named:
             raise ValueError("a named ground needs the reading as solid colors")
@@ -178,6 +192,9 @@ def _solid_colors(im, cfg, skip, flat):
         pale=cfg.color_reading == "colors",
         ground=cfg.ground,
         around=cfg.around,
+        # Shapes that touch are divided later on. One in five becomes two.
+        most=int(0.8 * cfg.max_objects),
+        areas=picked_areas.masks(cfg.areas, im.size, scale, corner),
     )
     if solid and len(solid.shapes) > cfg.max_objects:
         # Large shapes are divided later on, so some room is kept.
@@ -217,11 +234,11 @@ def prepared_picture(raw, cfg=None):
     """
     cfg = cfg or InterpretConfig()
     im = _open(raw)
-    im, _ = _select(im, cfg, [])
+    im, box = _select(im, cfg, [])
     im, k = _reduce(im, [])
     skip = _skipped(cfg, k)
     flat = imaging.flat_art(im, exclude=skip, max_colors=cfg.max_inks)
-    solid = _solid_colors(im, cfg, skip, flat)
+    solid = _solid_colors(im, cfg, skip, flat, box[:2], k)
     art = solid.art if solid else flat
     if art is None:
         return None
@@ -882,7 +899,7 @@ def interpret(raw, cfg=None, *, name="Artwork", plans=None):
     im, k = _reduce(im, notes)
     skip = _skipped(cfg, k)
     flat = imaging.flat_art(im, exclude=skip, max_colors=cfg.max_inks)
-    painting = _solid_colors(im, cfg, skip, flat)
+    painting = _solid_colors(im, cfg, skip, flat, box[:2], k)
     if painting:
         flat = painting.art
         inks, density, drawn, owner = _flat_masks(flat)
@@ -1133,7 +1150,12 @@ def interpret(raw, cfg=None, *, name="Artwork", plans=None):
                 for k, v in asdict(cfg).items()
                 if k not in ("crop", "exclude")
                 and (k, v)
-                not in (("color_reading", "auto"), ("ground", None), ("around", None))
+                not in (
+                    ("color_reading", "auto"),
+                    ("ground", None),
+                    ("around", None),
+                    ("areas", ()),
+                )
             },
         ),
         colors={k: v for k, v in colors.items() if k in used},
@@ -1186,6 +1208,11 @@ class _Builder:
             [v for m in made for v in m[0]], [v for m in made for v in m[1]]
         )
         done, sizes = 0, [g.area for *_, parts in self.layers for g in parts]
+        least = self.cfg.smallest_area / self.frame.scale**2
+        large = sum(size >= least for size in sizes)
+        self.close_edge = large > LARGE
+        # Dots only take what the larger shapes leave of the allowed objects.
+        self.room_for_dots = max(0, int(self.most() - 1.25 * large))
         for ink, mask, parts in self.layers:
             parts = self.drawing(ink, mask, parts)
             parts, mask = self.open_grids(ink, mask, parts)
@@ -1194,7 +1221,8 @@ class _Builder:
                 parts = [g if id(g) in self.framed else self.sharpen(g) for g in parts]
             for g in sorted(parts, key=lambda g: (-g.area, g.bounds)):
                 # A mark that is too small to sew is only listed. It costs no work.
-                if len(self.objects) - self.marks >= self.most():
+                full = len(self.objects) - self.marks >= self.most()
+                if full and g.area >= least:
                     raise self.too_many(done, sizes)
                 done += 1
                 if id(g) in self.framed:
@@ -1214,8 +1242,8 @@ class _Builder:
             )
 
     def most(self):
-        """Objects allowed. Parts of a divided shape are small and quick to plan."""
-        return int((1.25 if self.touching else 1) * self.cfg.max_objects)
+        """Objects allowed in one design."""
+        return self.cfg.max_objects
 
     def too_many(self, done, sizes):
         """The error for a picture whose shapes make more objects than allowed."""
@@ -1236,6 +1264,10 @@ class _Builder:
         return error
 
     scraps = 0
+    # Dots that one stitch draws.
+    seeds = room_for_dots = 0
+    # In a design of many small shapes the run below each edge lies closer to it.
+    close_edge = False
     thread_line = InterpretConfig.line_width
 
     def add_grid(self, grid, inks):
@@ -2024,10 +2056,18 @@ class _Builder:
         gy, gx = np.gradient(np.where(body, tone - calm, 0))
         xx, yy = float((gx * gx)[core].sum()), float((gy * gy)[core].sum())
         xy = float((gx * gy)[core].sum())
-        if (tone - calm)[core].std() < 0.008:
-            return None
-        if math.hypot(xx - yy, 2 * xy) < 0.55 * (xx + yy):
-            return None
+        lively = (tone - calm)[core].std() >= 0.008
+        if not lively or math.hypot(xx - yy, 2 * xy) < 0.55 * (xx + yy):
+            if not self.touching:
+                return None
+            # In a painting only parts of an area may show brush strokes or veins. They
+            # count when they are clear, cover enough of it and agree with each other.
+            turn, sure = source_direction.field(tone, body)
+            clear = np.where(core & (sure > source_direction.SURE), sure, 0)
+            angle, even = source_direction.usual(turn, clear)
+            if (clear > 0).sum() < 0.12 * core.sum() or even < 0.75:
+                return None
+            return angle
         # Tone changes across a thread. The thread runs at a right angle to that.
         return -(0.5 * math.degrees(math.atan2(2 * xy, xx - yy)) + 90) % 180
 
@@ -2259,6 +2299,26 @@ class _Builder:
     def short_mark(self, ink, shape):
         """Sew a very small mark as one line where a full stitch fits inside it."""
         found = linework.holds_a_stitch(shape)
+        room = len(self.objects) - self.marks < self.most()
+        dots = self.touching and room and self.seeds < self.room_for_dots
+        dot = linework.seed(shape) if dots and not found else None
+        if dot:
+            self.seeds += 1
+            self.push(
+                ink,
+                "line_drawing",
+                "small dot",
+                None,
+                (Stroke(0, 1, *dot),),
+                Evidence(round(shape.area, 4), basis="visible small mark"),
+                Intent(
+                    "bean",
+                    alternatives=("double_running",),
+                    reason="one stitch sewn three times is as large as this dot",
+                ),
+                None,
+            )
+            return True
         if not found:
             return False
         points, widths = found
@@ -2284,7 +2344,8 @@ class _Builder:
         sewn = listed = 0
         for m in missed:
             n = len(self.objects)
-            if m.area >= self.cfg.smallest_area:
+            large = m.area >= self.cfg.smallest_area
+            if not m.doubt and (large or self.touching and m.area >= linework.SEED):
                 f, u = self.frame, m.unit / self.frame.scale
                 x = m.corner[0] / f.scale + f.cx
                 y = f.cy - m.corner[1] / f.scale
@@ -2292,19 +2353,21 @@ class _Builder:
                 fine = np.kron(m.mask, np.ones((3, 3), dtype=bool))
                 for g in _polygons(fine):
                     g = affinity.affine_transform(g, [u / 3, 0, 0, u / 3, x, y])
-                    if g.area * f.scale**2 >= 0.5 * self.cfg.smallest_area:
+                    if not large:
+                        self.short_mark(inks[m.color], f.shape(g))
+                    elif g.area * f.scale**2 >= 0.5 * self.cfg.smallest_area:
                         self.add_plain(inks[m.color], g, None, "small mark")
             if len(self.objects) == n:
                 mark = Polygon(m.box)
                 need = self.cfg.width_mm * linework.mark_scale(mark)
                 chosen = m.area >= InterpretConfig.smallest_area
                 reason = "smaller than the chosen smallest area" if chosen else None
-                self.push_mark(inks[m.color], mark, (), m.area, need, reason)
+                self.push_mark(inks[m.color], mark, (), m.area, need, m.doubt or reason)
                 listed += 1
             else:
                 sewn += 1
         if len(self.objects) - self.marks > self.most():
-            raise ValueError(f"more than {self.most()} objects")
+            raise TooManyShapes(f"more than {self.most()} objects")
         if sewn:
             self.notes.append(f"{sewn} small marks were added from the full picture")
         if listed:
@@ -2352,6 +2415,8 @@ class _Builder:
                 evidence.contrast,
                 (evidence.basis + "; runs on below a black line")[:400],
             )
+        if self.close_edge and kind in FILLED:
+            intent = replace(intent, close_edge=True)
         self.objects.append(
             EmbroideryObject(
                 self.name(kind),
@@ -2437,6 +2502,9 @@ class _Builder:
             others, self.objects = self.objects, []
             f, s = self.frame, 1 / self.frame.scale
             for part in shapes:
+                small = part.area < self.cfg.smallest_area
+                if small and self.short_mark(ink, part):
+                    continue
                 g = affinity.affine_transform(part, [s, 0, 0, -s, f.cx, f.cy])
                 self.add_plain(ink, g, o.parent, o.label or "part")
             made, self.objects = self.objects, others
@@ -2459,9 +2527,20 @@ class _Builder:
             if after >= TARGET * o.polygon.area:
                 break
         if best is None or best[0] <= before * o.polygon.area + 0.1:
-            return [o]
+            return [self.closer(o, before)]
         parts.update(best[2])
         return best[1]
+
+    def closer(self, o, before):
+        """The object with a run closer to its edge, if that covers more of it."""
+        if o.intent.close_edge:
+            return o
+        plan = self.plans[o.id]
+        other = replace(o, intent=replace(o.intent, close_edge=True))
+        if self.plan(other) > before:
+            return other
+        self.plans[o.id] = plan
+        return o
 
     def curl(self, o, ink):
         """A line that is curled up more tightly than one stitch is a dot."""

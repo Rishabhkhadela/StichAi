@@ -57,3 +57,7 @@ See [artwork provenance and CC BY 4.0 attribution](../datasets/release_candidate
 ## Complex artwork set
 
 `datasets/complex_artwork` holds 20 pictures by other people: 16 under CC0 1.0 from the Smithsonian (Cooper Hewitt) and the Cleveland Museum of Art, and 4 in the public domain from Wikimedia Commons. See [sources, artists, licenses and hashes](../datasets/complex_artwork/RIGHTS.md). The museums do not endorse this project. No runtime dependency was added.
+
+## Optional foreground study
+
+MODEL_LICENSES.md lists BiRefNet lite, SAM 2.1 tiny and ONNX Runtime. They are used by a study script only. No runtime dependency was added.

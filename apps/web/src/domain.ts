@@ -56,6 +56,7 @@ type Unused =
   | "exclude"
   | "cloth_rgb"
   | "surroundings_rgb"
+  | "areas"
   | "object_revisions";
 export type Design = Omit<S["Design"], Unused> &
   Partial<Pick<S["Design"], Unused>>;
@@ -97,7 +98,9 @@ export const sameReading = (a: Design, b: Design) =>
       "cloth_rgb",
       "surroundings_rgb",
     ] as const
-  ).every((k) => JSON.stringify(a[k] ?? null) === JSON.stringify(b[k] ?? null));
+  ).every(
+    (k) => JSON.stringify(a[k] ?? null) === JSON.stringify(b[k] ?? null),
+  ) && JSON.stringify(a.areas || []) === JSON.stringify(b.areas || []);
 export type Rgb = [number, number, number];
 export const toHex = (c: readonly number[]) =>
   "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");

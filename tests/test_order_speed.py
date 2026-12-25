@@ -120,3 +120,45 @@ def test_two_colors_with_very_many_objects_are_still_sewn():
     mixed = dict(rules, region_order=rules["region_order"][::-1])
     with pytest.raises(sequencing.PlanError, match="dependency limit"):
         sequencing.read_inputs(plans, tight, mixed)
+
+
+def test_a_long_first_move_counts_when_thread_orders_are_compared():
+    """A controller that counts jumps reads a long first move as a cut."""
+
+    def dot(key, color, x):
+        at = np.array([[float(x), 0.0]])
+        return order.Stop(key, color, at, at, set())
+
+    group = [dot("far", "c0", 60), dot("near", "c1", 5)]
+    away = order.arrange(group, ["c0", "c1"])[2]
+    home = order.arrange(group, ["c1", "c0"])[2]
+    assert away["opens_far"] and not home["opens_far"]
+    assert order.rank(home) < order.rank(away)
+    # The limit comes first, even if every other move is worse.
+    worse = {**home, "moves_over_three_jumps": 9, "total_move_mm": 1e6}
+    assert order.rank(worse) < order.rank(away)
+
+
+def test_a_start_point_is_where_the_first_move_begins():
+    at = np.array([[60.0, 0.0]])
+    group = [order.Stop("s", "c", at, at, set())]
+    assert not order.arrange(group, ["c"], start=(50.0, 0.0))[2]["opens_far"]
+
+
+def test_only_threads_that_begin_near_the_start_are_tried_first():
+    def dot(key, color, x, after=()):
+        at = np.array([[float(x), 0.0]])
+        return order.Stop(key, color, at, at, set(after))
+
+    group = [
+        dot("a", "a", 90),
+        dot("b", "b", 30),
+        dot("c", "c", 1),
+        dot("d", "d", 10),
+        dot("e", "e", 50),
+        dot("f", "f", 2, ["a"]),
+    ]
+    # Thread c lies above b, e begins too far away, and f waits for an object of a.
+    found = order.openers(group, list("abcdef"), {"c": {"b"}})
+    assert found == [list("dabcef"), list("bacdef")]
+    assert order.openers(group[:1], ["a"], {}) == []

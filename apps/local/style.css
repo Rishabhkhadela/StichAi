@@ -476,3 +476,44 @@ summary {
 .versions td:last-child {
   text-align: right;
 }
+.areas {
+  position: relative;
+}
+.areas img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+#areaBox input[type="color"] {
+  width: 44px;
+  height: 28px;
+  padding: 2px;
+}
+.areas svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+.areas polygon,
+.areas polyline {
+  vector-effect: non-scaling-stroke;
+  stroke-width: 2;
+}
+.areas .artwork {
+  fill: #1f8f4d55;
+  stroke: #1f8f4d;
+}
+.areas .cloth {
+  fill: #c2410c55;
+  stroke: #c2410c;
+}
+.areas .draft {
+  fill: none;
+}
+.areas circle {
+  fill: #fff;
+  stroke: #111;
+  vector-effect: non-scaling-stroke;
+}

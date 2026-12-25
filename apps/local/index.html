@@ -253,6 +253,45 @@
             >Automatic keeps the color region result when it is complete.
             Otherwise it reads lines, columns, fills and layers.</small
           >
+          <details id="areaBox">
+            <summary>Cloth color, artwork and cloth areas<span id="areaCount"></span></summary>
+            <small
+              >For objects and layers. Name a color if cloth and artwork are the
+              wrong way round, or if a wall or table was sewn. Mark an area if a
+              pale part was left out, or if a stain, a fold or the paper was
+              sewn.</small
+            >
+            <label class="check"
+              ><input type="checkbox" id="groundNamed" /> Name the bare cloth
+              <input type="color" id="groundColor" aria-label="Color of the bare cloth" disabled
+            /></label>
+            <label class="check"
+              ><input type="checkbox" id="aroundNamed" /> Name what surrounds it
+              <input type="color" id="aroundColor" aria-label="Color of the surroundings" disabled
+            /></label>
+            <label
+              >The next area is<select id="areaKind">
+                <option value="artwork">Artwork: sew it</option>
+                <option value="cloth">Cloth: leave it bare</option>
+              </select></label
+            >
+            <div class="areas">
+              <img id="areaPicture" alt="Picture to mark areas in" hidden />
+              <svg id="areaLayer" preserveAspectRatio="none" role="img"
+                aria-label="Click to set the corners of an area"></svg>
+            </div>
+            <small
+              >Click around the part, corner by corner. A later area lies on top
+              of an earlier one.</small
+            >
+            <div class="bar">
+              <button type="button" id="areaAdd" disabled>Add this area</button
+              ><button type="button" id="areaBack" disabled>
+                Take back the last corner
+              </button>
+            </div>
+            <div id="areaList"></div>
+          </details>
           <label
             >Artwork in screenshot · optional<input
               name="artwork"

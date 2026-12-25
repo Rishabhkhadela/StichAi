@@ -15,7 +15,7 @@ from functools import lru_cache
 import numpy as np
 from PIL import Image, ImageDraw
 
-from . import imaging
+from . import imaging, picked_areas
 from .recent import Recent
 
 THREAD = 0.4
@@ -66,6 +66,248 @@ def _paper(rgb, named=None):
         for k in range(3)
     ]
     return np.stack(planes, axis=-1)
+
+
+def even_paper(paper, limit=10.0):
+    """The bare tone without the places that took a pale area for the ground.
+
+    Light changes slowly over a picture. A place in the middle of a white flower, where
+    the tone jumps, shows the flower. The fixed measurement keeps the first estimate.
+    """
+    h, w = paper.shape[:2]
+    size = max(12, min(h, w) // 9)
+    ny, nx = max(1, round(h / size)), max(1, round(w / size))
+    if ny < 3 or nx < 3:
+        return paper
+    ys = ((np.arange(ny) + 0.5) * h / ny).astype(int)
+    xs = ((np.arange(nx) + 0.5) * w / nx).astype(int)
+    tones = paper[ys][:, xs].reshape(-1, 3)
+    v, u = (a.ravel() for a in np.mgrid[-1 : 1 : ny * 1j, -1 : 1 : nx * 1j])
+    form = np.stack([np.ones_like(u), u, v, u * u, u * v, v * v], axis=1)
+    # Most of the places show the ground. The fit leaves the others out step by step.
+    good = np.abs(tones - np.median(tones, axis=0)).max(axis=1) <= 2 * limit
+    for _ in range(8):
+        if good.sum() < 0.5 * len(good):
+            return paper
+        fit = form @ np.linalg.lstsq(form[good], tones[good], rcond=None)[0]
+        off = np.abs(tones - fit).max(axis=1)
+        now = off <= limit
+        if (now == good).all():
+            break
+        good = now
+    if good.all():
+        return paper
+    tones = np.where(good[:, None], tones, fit).reshape(ny, nx, 3).astype(np.float32)
+    planes = [
+        np.asarray(
+            Image.fromarray(tones[..., k]).resize((w, h), Image.Resampling.BILINEAR)
+        )
+        for k in range(3)
+    ]
+    return np.stack(planes, axis=-1)
+
+
+# Least contrast, in one RGB channel, of a mark on ground of unknown calmness.
+VISIBLE = 45.0
+# No area is fainter than this. A person would not call it drawn.
+FAINTEST = 24.0
+# Speck of cloth texture, as a share of the smallest area that can be sewn.
+SPECK = 0.6
+
+
+# Smallest area to sew, in pixels, of a picture as the reader sees it.
+USUAL = 60.0
+# Longest side in pixels at which faint areas are judged. The reading works at this size.
+LOOK = 700
+
+
+def _spread(values):
+    """Usual value and usual deviation. A few strong marks do not change them."""
+    middle = float(np.median(values))
+    return middle, 1.4826 * float(np.median(np.abs(values - middle)))
+
+
+def foreground(contrast, seen, skip, least, rgb=None):
+    """What is drawn, judged by how calm the cloth itself is.
+
+    One limit for every picture takes the weave of a satin for artwork, and pale petals
+    on smooth paper for cloth. Here the bare ground tells how far it varies. Specks that
+    do not stand out from that are texture. An area below the usual limit is drawn if it
+    is clearly outside of what the ground does, large enough to sew, and has a clear
+    edge. A stain and a shadow fade out instead.
+
+    `seen` is what the fixed limit finds and `least` the smallest area to sew, in pixels.
+    With the picture itself, a pale area also takes along weaker parts of its color.
+    Returns (drawn, facts about the ground).
+    """
+    # All distances grow with the picture, so that a larger scan reads the same.
+    s = max(1.0, math.sqrt(least / USUAL))
+    calm = imaging.gaussian(contrast.astype(np.float32), 0.7 * s)
+    away = ~imaging.dilate(imaging.opening(seen, 1.0), 4 * s) & ~skip
+    if away.sum() < 500:
+        away = ~seen & ~skip
+    if away.sum() < 500:
+        return seen, None
+    middle, noise = _spread(contrast[away])
+    facts = dict(middle=round(middle, 1), noise=round(noise, 1), texture_px=0)
+    facts["faint_px"] = 0
+    out = seen
+    high, low = (
+        middle + 7 * noise,
+        max(FAINTEST, float(np.dot(_spread(calm[away]), (1, 6)))),
+    )
+    if high > VISIBLE:
+        labels, counts = imaging.components(seen, limit=400000)
+        peak = imaging.peaks(labels, contrast, len(counts))
+        weak = (counts < SPECK * least) & (peak < high)
+        weak[0] = False
+        # A crumb beside a drawn line is a piece of that line.
+        strong = seen & ~weak[labels]
+        beside = np.bincount(
+            labels.ravel(), imaging.dilate(strong, 3 * s).ravel(), len(counts)
+        )
+        weak &= beside < 0.5 * counts
+        out = seen & ~weak[labels]
+        facts["texture_px"] = int(counts[weak].sum())
+    if low < VISIBLE:
+        # The blurred rim of a strong shape is no faint area of its own.
+        room = (calm > low) & ~skip & ~seen
+        labels, counts = imaging.components(
+            room & ~imaging.dilate(seen, 2 * s), limit=400000
+        )
+        if len(counts) > 1:
+            inside = labels > 0
+            edge = inside & ~imaging.erode(inside | seen, s)
+            reach = round(2 * s)
+            jump = imaging.window_max(calm, reach) + imaging.window_max(-calm, reach)
+            names, steps, own = labels[edge], jump[edge], calm[inside]
+            size = np.maximum(np.bincount(labels[inside], own, len(counts)), 1e-6)
+            mean = size / np.maximum(counts, 1)
+            rim = np.maximum(np.bincount(names, minlength=len(counts)), 1)
+            step = np.bincount(names, steps, len(counts)) / rim
+            keep = (counts >= least) & (step > 0.6 * (mean - middle))
+            keep[0] = False
+            if keep.any():
+                # What is clear of the ground carries its weaker parts along.
+                soft = max(0.66 * FAINTEST, float(np.dot(_spread(calm[away]), (1, 4))))
+                found = keep[labels] & inside
+                found = imaging.dilate(found, 4 * s) & (calm > soft) & ~skip & ~seen
+                # The blurred rim is no part of a pale area either. A dark line across
+                # the area is no measure for that.
+                own = np.where(seen, 0, np.minimum(calm, VISIBLE))
+                found &= calm > 0.55 * imaging.window_max(own, 2)
+                if rgb is not None:
+                    found = _weaker(
+                        calm, found, seen, skip, soft, middle, least, s, rgb
+                    )
+                out = out | found
+                facts["faint_px"] = int(found.sum())
+    return out, facts
+
+
+def _weaker(calm, found, seen, skip, soft, middle, least, s, rgb):
+    """Grow pale areas into their slightly weaker parts, across dark lines as well.
+
+    A part belongs to a pale area nearby when it has about the same color, and when it
+    ends as clearly wherever it borders on bare ground. A part between lines has no such
+    border. The shade between the dots of a stippled shadow has another color.
+
+    Only a pale area with some body takes other parts along. The narrow shade beside a
+    painted stem does not.
+    """
+    own = np.where(seen, 0, np.minimum(calm, VISIBLE))
+    solid = calm > 0.55 * imaging.window_max(own, 2)
+    for _ in range(6):
+        body = found & imaging.dilate(imaging.erode(found, 4 * s), 5 * s)
+        if not body.any():
+            break
+        room = (calm > soft) & ~skip & ~found & ~imaging.dilate(seen, 2 * s)
+        labels, counts = imaging.components(room, limit=400000)
+        if len(counts) < 2:
+            break
+        inside = labels > 0
+        size = np.bincount(labels[inside], calm[inside], len(counts))
+        mean = size / np.maximum(counts, 1)
+        # Tone of the pale area nearby, over the usual width of a line.
+        share = np.maximum(imaging.gaussian(body.astype(np.float32), 2.5 * s), 1e-3)
+        beside = inside & imaging.dilate(body, 5 * s)
+        meets = np.bincount(labels[beside], minlength=len(counts))
+
+        def nearby(values):
+            part = imaging.gaussian(np.where(body, values, 0), 2.5 * s) / share
+            sums = np.bincount(labels[beside], part[beside], len(counts))
+            return sums / np.maximum(meets, 1)
+
+        tone, off = nearby(calm), np.zeros(len(counts))
+        for k in range(3):
+            mine = np.bincount(labels[inside], rgb[..., k][inside], len(counts))
+            off = np.maximum(
+                off, np.abs(mine / np.maximum(counts, 1) - nearby(rgb[..., k]))
+            )
+        edge = inside & ~imaging.erode(inside | seen | found, s)
+        reach = round(2 * s)
+        jump = imaging.window_max(calm, reach) + imaging.window_max(-calm, reach)
+        rim = np.bincount(labels[edge], minlength=len(counts))
+        step = np.bincount(labels[edge], jump[edge], len(counts)) / np.maximum(rim, 1)
+        clear = (rim < 0.5 * np.sqrt(counts)) | (step > 0.6 * (mean - middle))
+        more = (counts >= 0.25 * least) & (meets > 0) & clear
+        more &= (mean > 0.7 * tone) & (mean < 1.4 * tone) & (off < 0.5 * FAINTEST)
+        more[0] = False
+        if not more.any():
+            break
+        grown = imaging.dilate(more[labels], 2 * s) & (calm > soft) & ~skip & ~seen
+        found = found | grown & solid
+    return found
+
+
+def continued(rgb, seen, ignored, paper=None):
+    """Faint parts of lines that are clearly visible elsewhere.
+
+    A pencil line fades and comes back. The eye follows it, and a thread should too. A
+    faint line counts only together with visible parts of the same line, and only above
+    the grain of the paper.
+    """
+    paper = _paper(rgb) if paper is None else paper
+    contrast = np.abs(rgb - paper).max(axis=2)
+    contrast[ignored] = 0
+    calm = imaging.gaussian(contrast, 0.7)
+    bare = calm[calm < VISIBLE]
+    if not len(bare) or not seen.any():
+        return np.zeros_like(seen)
+    middle = float(np.median(bare))
+    noise = 1.4826 * float(np.median(np.abs(bare - middle)))
+    level = max(0.4 * VISIBLE, middle + 4 * noise)
+    if level >= VISIBLE:
+        return np.zeros_like(seen)
+    crest = (calm > level) & _crest(calm)
+    # The blurred rim of a strong thin line is no line of its own.
+    strong = contrast > 0.55 * imaging.window_max(contrast, 2)
+    weak = crest & (strong | ~imaging.dilate(seen, 2.0))
+    # Where a line suddenly gets fainter, that leaves a gap of one or two pixels.
+    weak |= crest & imaging.closing(weak | seen, 1.5)
+    labels, sizes = imaging.components(weak | seen, limit=400000)
+    share = np.bincount(labels.ravel(), seen.ravel(), minlength=len(sizes))
+    keep = (share >= 4) & (share >= 0.15 * sizes)
+    keep[0] = False
+    return keep[labels] & weak
+
+
+def _crest(values, away=3, margin=1.3):
+    """Pixels that stand out from both sides in one direction, as a line does.
+
+    The blurred edge of an area stands out from one side only, and so does a stain.
+    """
+    h, w = values.shape
+    wide = np.pad(values, away, mode="edge")
+    out = np.zeros((h, w), dtype=bool)
+    for dy, dx in ((0, 1), (1, 0), (1, 1), (1, -1)):
+        far = away if 0 in (dx, dy) else away - 1
+        sides = [
+            wide[away + k * dy : away + k * dy + h, away + k * dx : away + k * dx + w]
+            for k in (-far, far)
+        ]
+        out |= values > margin * np.maximum(*sides)
+    return out
 
 
 def _no_blend(rgb, paper, contrast):
@@ -273,6 +515,11 @@ def _read(raw, graph):
         skip |= around[1]
     for x, y, w, h in graph.source.get("exclude_px", ()):
         skip[max(0, y) : y + h, max(0, x) : x + w] = True
+    marked = picked_areas.masks(
+        settings.get("areas", ()), im.size, corner=graph.source["crop_px"][:2]
+    )
+    if marked:
+        skip = (skip | marked[1]) & ~marked[0]
     contrast[skip] = 0
     blend = _no_blend(rgb, paper, contrast)
     other = _own_hue(rgb, paper, contrast, blend) & ~skip
@@ -284,7 +531,69 @@ def _read(raw, graph):
     pale = _other_thread(rgb, paper, contrast, blend=blend)
     ink |= (imaging.resize(pale, k) > 0.5) & (fine > 45)
     ink |= imaging.resize(other.astype(np.float32), k) > 0.5
-    return im, rgb, paper, k, ink, around
+    if marked:
+        ink |= imaging.resize(marked[0].astype(np.float32), k) > 0.5
+    drawn, facts = _drawn(rgb, paper, contrast, skip, ink, k, settings, mm)
+    if facts is not None and max(im.size) > LOOK:
+        drawn, facts = _from_afar(im, paper, skip, ink, drawn, facts, settings, mm)
+    return im, rgb, paper, k, ink, around, drawn, facts
+
+
+def _drawn(rgb, paper, contrast, skip, ink, k, settings, mm):
+    """The ink when the cloth itself says how strong a mark has to be.
+
+    Returns (ink or None, facts). None where that changes nothing.
+    """
+    seen = contrast > VISIBLE
+    least = settings.get("smallest_area", 0.35) / mm**2
+    even = even_paper(paper)
+    if even is not paper:
+        paper, contrast = even, np.where(skip, 0, np.abs(rgb - even).max(axis=2))
+    out, facts = foreground(contrast, seen, skip, least, rgb)
+    if facts is not None and max(contrast.shape) <= LOOK:
+        # The faint parts of a visible line belong to the line.
+        out = out | continued(rgb, out, skip, paper)
+        facts["faint_px"] = int((out & ~seen).sum())
+    if facts is None or not (facts["faint_px"] or facts["texture_px"]):
+        return None, facts
+    faint = imaging.resize((out & ~seen).astype(np.float32), k) > 0.5
+    texture = imaging.resize((seen & ~out).astype(np.float32), k) > 0.5
+    facts["faint"], facts["texture"] = faint & ~ink, texture & ink
+    return ink & ~texture | faint, facts
+
+
+def _from_afar(im, paper, skip, ink, drawn, facts, settings, mm):
+    """The faint areas of a large picture, judged on a reduced copy of it.
+
+    Averaging takes the grain away, so that a pale area shows more clearly. The specks of
+    the weave can only be judged at full size.
+    """
+    f = LOOK / max(im.size)
+    size = (round(im.width * f), round(im.height * f))
+    rgb = np.asarray(im.resize(size, Image.Resampling.LANCZOS)).astype(np.float32)
+    # The bare tone may change over the picture, but only slowly.
+    ys = np.minimum(((np.arange(size[1]) + 0.5) / f).astype(int), im.height - 1)
+    xs = np.minimum(((np.arange(size[0]) + 0.5) / f).astype(int), im.width - 1)
+    paper, skip = paper[ys][:, xs], skip[ys][:, xs]
+    contrast = np.abs(rgb - paper).max(axis=2)
+    contrast[skip] = 0
+    seen = contrast > VISIBLE
+    even = even_paper(paper)
+    if even is not paper:
+        paper, contrast = even, np.where(skip, 0, np.abs(rgb - even).max(axis=2))
+    least = settings.get("smallest_area", 0.35) / (mm / f) ** 2
+    out, seen_facts = foreground(contrast, seen, skip, least, rgb)
+    texture = facts.get("texture", np.zeros_like(ink))
+    facts = dict(facts, faint_px=0, texture=texture, faint=np.zeros_like(ink))
+    if seen_facts is not None:
+        out = out | continued(rgb, out, skip, paper)
+        found = Image.fromarray((out & ~seen).astype(np.uint8) * 255)
+        found = found.resize(ink.shape[::-1], Image.Resampling.BILINEAR)
+        facts["faint"] = (np.asarray(found) > 127) & ~ink
+        facts["faint_px"] = int((out & ~seen).sum())
+    if not (facts["faint_px"] or facts["texture_px"]):
+        return None, facts
+    return ink & ~facts["texture"] | facts["faint"], facts
 
 
 # The last picture that was read. One conversion looks for missed marks and compares the
@@ -298,7 +607,9 @@ def scene(raw, graph, document):
     mm = graph.metrics["mm_per_source_pixel"]
     cx, cy = graph.metrics["center_source_px"]
     key = hashlib.sha256(raw).digest(), mm, repr(sorted(graph.source.items()))
-    im, rgb, paper, k, ink, around = _LAST.get(key, lambda: _read(raw, graph))
+    im, rgb, paper, k, ink, around, drawn, facts = _LAST.get(
+        key, lambda: _read(raw, graph)
+    )
     ink = ink.copy()
     unit = mm / k
     size = (im.width * k, im.height * k)
@@ -343,7 +654,12 @@ def scene(raw, graph, document):
             last = pixel(*c["point"])
     owner = np.asarray(top)
     ink &= ~outside
+    if graph.metrics.get("color_reading") != "shades reduced to solid colors":
+        # Every other way of reading a picture uses the fixed limit.
+        drawn = None
     return Scene(
+        drawn=None if drawn is None else drawn & ~outside,
+        facts=facts,
         im=im,
         rgb=rgb,
         paper=paper,
@@ -366,11 +682,67 @@ def tolerance(mm):
     return max(0.25, 0.75 * mm)
 
 
+# What the second measurement repeats. All else is reported once.
+MEANING = (
+    "source_ink_mm2",
+    "missing_share",
+    "missing",
+    "lost_marks",
+    "extra_share",
+    "extra",
+    "threads",
+    "color_error_mean",
+    "wrong_color_share",
+    "wrong_color_share_with_edges",
+    "openings_in_picture",
+)
+
+
+def confirmed(graph):
+    """Whether a person agreed with what was read as artwork and as cloth."""
+    return any(e.get("op") == "confirm_ground" for e in graph.edits)
+
+
 def audit(raw, graph, document, seen=None):
-    """Return measured differences between the picture and the sewn thread."""
+    """Return measured differences between the picture and the sewn thread.
+
+    One fixed limit of contrast decides what counts as drawn, so that results stay
+    comparable from version to version. Where the cloth is calmer or rougher than this
+    limit assumes, `semantic` holds the same comparison with a limit taken from the
+    cloth. It is a second opinion and never replaces the first one silently.
+    """
     v = seen or scene(raw, graph, document)
+    out = _compare(v, graph, v.ink)
+    if v.drawn is None:
+        return out
+    first = v.masks
+    again = _compare(v, graph, v.drawn)
+    v.semantic_masks, v.masks = v.masks, first
+    area = v.unit**2
+    faint, texture = (v.facts[n] & ~v.outside for n in ("faint", "texture"))
+    pale = []
+    for o in graph.objects:
+        if o.kind == "mark" or o.polygon is None or o.review == "excluded":
+            continue
+        x, y = (int(q) for q in v.pixel(*o.polygon.representative_point().coords[0]))
+        if 0 <= y < faint.shape[0] and 0 <= x < faint.shape[1] and faint[y, x]:
+            pale.append(o.id)
+    out["semantic"] = dict(
+        method="source-semantic-1",
+        ground=dict(middle=v.facts["middle"], noise=v.facts["noise"]),
+        # Drawn below the fixed limit, and texture of the cloth above it.
+        faint_mm2=round(float(faint.sum()) * area, 2),
+        texture_mm2=round(float(texture.sum()) * area, 2),
+        faint_objects=pale,
+        confirmed=confirmed(graph),
+        **{k: again[k] for k in MEANING},
+    )
+    return out
+
+
+def _compare(v, graph, ink):
     im, rgb, paper, mm, k, unit = v.im, v.rgb, v.paper, v.mm, v.k, v.unit
-    ink, owner, sewn, outside, names = v.ink, v.owner, v.sewn, v.outside, v.names
+    owner, sewn, outside, names = v.owner, v.sewn, v.outside, v.names
     pixel, place = v.pixel, v.place
 
     slack = tolerance(mm)
@@ -533,11 +905,49 @@ def unlisted(raw, graph, sewn=None, tiny=0.35):
     # The same distance as in `audit`, so that both agree about every mark.
     slack = tolerance(v.mm)
     reach = int(math.ceil((slack + 0.2) / v.unit)) + 1
-    known = imaging.distance(~known, limit=reach) * v.unit <= slack
+    gap = imaging.distance(~known, limit=reach) * v.unit
+    # A crumb that only the end of a path comes near may lose it again, because the
+    # start of a path moves later on.
+    known, close = gap <= slack, gap <= 0
     names = sorted(graph.colors)
     palette = _lab(np.array([graph.colors[n] for n in names], dtype=np.float32))
+    named = _named(graph, v)
+    found = _separate(v, v.ink, known, close, named, tiny)
+    if v.drawn is not None:
+        # Pale places that only the second comparison sees. Nobody but a person can
+        # tell such a spot from a fold or a stain.
+        for y, x in found:
+            named[y, x] = True
+        found += _separate(v, v.drawn, known, close, named, tiny)
     out = []
-    labels, counts = imaging.components(v.ink, limit=400000)
+    for y, x in found:
+        a, b = v.place(x.min(), y.max() + 1), v.place(x.max() + 1, y.min())
+        tone = np.median(v.rgb[y // v.k, x // v.k], axis=0).astype(np.float32)
+        k = int(np.linalg.norm(palette - _lab(tone[None]), axis=1).argmin())
+        mask = np.zeros((np.ptp(y) + 9, np.ptp(x) + 9), dtype=bool)
+        mask[y - y.min() + 4, x - x.min() + 4] = True
+        doubt = None
+        if v.ink[y, x].mean() < 0.3:
+            doubt = "so pale that it may belong to the cloth"
+        elif v.drawn is not None and v.facts["texture"][y, x].mean() > 0.6:
+            doubt = "looks like the weave of the cloth"
+        out.append(
+            Unlisted(
+                box=(a, (b[0], a[1]), b, (a[0], b[1])),
+                area=float(len(y)) * v.unit**2,
+                color=names[k],
+                mask=mask,
+                corner=v.place(x.min() - 4, y.min() - 4),
+                unit=v.unit,
+                doubt=doubt,
+            )
+        )
+    return out
+
+
+def _separate(v, ink, known, close, named, tiny):
+    """Pixels of each separate mark in `ink` that no object accounts for."""
+    labels, counts = imaging.components(ink, limit=400000)
     hit = np.bincount(labels.ravel(), weights=known.ravel(), minlength=len(counts))
     # The audit asks for a quarter. A path still moves a little when its start is chosen
     # later on, so a mark that is only just reached counts as missed here. On a mark that
@@ -545,34 +955,19 @@ def unlisted(raw, graph, sewn=None, tiny=0.35):
     # mark of three picture pixels a tenth of a millimeter does.
     size = counts * v.unit**2
     share = np.where(size < 0.2, 0.85, np.where(size < tiny, 0.6, 0.4))
+    near = np.bincount(labels.ravel(), weights=close.ravel(), minlength=len(counts))
+    hit = np.where(size < 0.15, near, hit)
     some = (hit < share * counts) & (size >= LOST)
-    named = _named(graph, v).ravel()
-    some &= np.bincount(labels.ravel(), named, len(counts)) < 0.25 * counts
+    some &= np.bincount(labels.ravel(), named.ravel(), len(counts)) < 0.25 * counts
     some[0] = False
     if not some.any():
-        return out
+        return []
     ys, xs = np.nonzero(some[labels])
     which = labels[ys, xs]
     order = np.argsort(which, kind="stable")
     ys, xs, which = ys[order], xs[order], which[order]
-    for part in np.split(np.arange(len(which)), np.flatnonzero(np.diff(which)) + 1):
-        x, y = xs[part], ys[part]
-        a, b = v.place(x.min(), y.max() + 1), v.place(x.max() + 1, y.min())
-        tone = np.median(v.rgb[y // v.k, x // v.k], axis=0).astype(np.float32)
-        k = int(np.linalg.norm(palette - _lab(tone[None]), axis=1).argmin())
-        mask = np.zeros((np.ptp(y) + 9, np.ptp(x) + 9), dtype=bool)
-        mask[y - y.min() + 4, x - x.min() + 4] = True
-        out.append(
-            Unlisted(
-                box=(a, (b[0], a[1]), b, (a[0], b[1])),
-                area=float(len(part)) * v.unit**2,
-                color=names[k],
-                mask=mask,
-                corner=v.place(x.min() - 4, y.min() - 4),
-                unit=v.unit,
-            )
-        )
-    return out
+    parts = np.split(np.arange(len(which)), np.flatnonzero(np.diff(which)) + 1)
+    return [(ys[part], xs[part]) for part in parts]
 
 
 def _named(graph, v):
@@ -624,6 +1019,8 @@ class Unlisted:
     mask: np.ndarray
     corner: tuple
     unit: float
+    # Why this may be no artwork at all. Such a mark is listed and never sewn unasked.
+    doubt: str | None = None
 
 
 # Marks below this many square millimeters are grain. Nobody would miss them.

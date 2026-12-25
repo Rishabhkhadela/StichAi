@@ -107,7 +107,10 @@ def test_sewing_order_is_the_one_of_the_first_search():
             after = {f"s{q}" for q in range(i) if rng.random() < 0.06}
             exits = np.array([spot() for _ in ends])
             stops.append(Stop(f"s{i}", "c", np.array(ends), exits, after))
-        return arrange(stops, ["c"])
+        order, entries, travel = arrange(stops, ["c"])
+        # The way to the first stitch was not looked at then.
+        travel.pop("opens_far")
+        return order, entries, travel
 
     found = repr([case(n) for n in range(30)]).encode()
     assert hashlib.sha256(found).hexdigest() == (

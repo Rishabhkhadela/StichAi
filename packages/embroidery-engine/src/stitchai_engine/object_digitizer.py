@@ -27,6 +27,9 @@ LINES = ("double_running", "running", "bean")
 SMALL = 12.0
 # Below this area a plain mark is a handful of stitches.
 DOT = 6.0
+# The run below the edge of an object with `close_edge`: how far inside it lies, and the
+# radius of the narrow tips that it leaves out. The first one that is enough is taken.
+EDGES = ((0.15, 0.05), (0.12, 0.1), (0.1, 0.1))
 FILLED = ("satin", "radial_satin", "directional_fill")
 # How often one exact segment may repeat within a declared technique.
 REPEATS = dict(running=2, double_running=2, bean=6, satin=3, tatami=3)
@@ -169,17 +172,17 @@ class _Below:
         del self.points[mark:]
         return False
 
-    def add_outline(self, insets):
+    def add_outline(self, insets, tip=0.2, shortest=2.5):
         """A run beside the outline, as close to the edge as it can be sewn."""
         for inset in insets:
             # Opening removes hairpin tips that a run could not turn around in.
-            inner = self.polygon.buffer(-inset - 0.2, quad_segs=4)
-            inner = inner.buffer(0.2, quad_segs=4)
+            inner = self.polygon.buffer(-inset - tip, quad_segs=4)
+            inner = inner.buffer(tip, quad_segs=4)
             for g in getattr(inner, "geoms", [inner]):
                 if g.is_empty:
                     continue
                 for ring in (g.exterior, *g.interiors):
-                    if ring.length > 2.5:
+                    if ring.length > shortest:
                         outline = list(ring.simplify(0.04).coords)
                         steps = column_satin.divide(outline, self.polygon)
                         if steps:
@@ -195,10 +198,10 @@ class _Below:
         return path, ["walk"] * (len(self.points) - 1) + list(kinds)
 
 
-def _repair(needles, kinds, polygon, spacing):
+def _repair(needles, kinds, polygon, spacing, edge=None):
     """Sew bare spots and the edge first, below the visible stitches.
 
-    The visible path is kept point for point.
+    The visible path is kept point for point. `edge` is one of `EDGES`.
     """
     thread = linework.imprint(needles)
     bare = polygon.difference(thread)
@@ -210,7 +213,10 @@ def _repair(needles, kinds, polygon, spacing):
     ]
     parts = sorted(parts, key=lambda g: -g.area)[:60]
     below = _Below(polygon)
-    below.add_outline((0.25, 0.4))
+    if edge:
+        below.add_outline(edge[:1], edge[1], 2.0)
+    else:
+        below.add_outline((0.25, 0.4))
     here = below.points[-1] if below.points else needles[0]
     while parts:
         g = min(parts, key=lambda g: g.distance(Point(here)))
@@ -223,6 +229,43 @@ def _repair(needles, kinds, polygon, spacing):
         if below.add(rows):
             here = below.points[-1]
     return below.before(needles, kinds)
+
+
+def _calmer(o, technique, near, pitch, turn, fabric):
+    """The same technique a little wider, where many stitches would end on one spot.
+
+    A few hundredths of a millimeter move the landings of neighbors apart. Returns
+    (spacing, attempt, repaired), or None if that does not help.
+    """
+    for wider in (0.02, 0.05):
+        wide = round(pitch + wider, 2)
+        try:
+            got, repaired = _attempt(o, technique, near, wide, turn), False
+            if 0.6 <= got[5]["area_ratio"] < TARGET + 0.004:
+                got, repaired = _repaired(o, got, wide)
+            if fabric:
+                *path, under = _foundation(*got[:3], got[4], fabric)
+                got = (*path, *got[2:5], dict(got[5], fabric_foundation=under))
+            got = (*got, _checked(o, *got[:5]))
+        except ValueError:
+            continue
+        if got[5]["area_ratio"] >= TARGET and not got[6][2]:
+            return wide, got, repaired
+    return None
+
+
+def _repaired(o, got, pitch):
+    """The attempt with the best repair, if one covers more. Returns (it, changed)."""
+    best = got
+    for edge in EDGES if o.intent.close_edge else (None,):
+        fixed = _repair(got[0], got[1], got[2], pitch, edge)
+        if fixed:
+            report = _measure(fixed[0], got[2], got[5])
+            if report["area_ratio"] > best[5]["area_ratio"]:
+                best = (*fixed, *got[2:5], report)
+        if best[5]["area_ratio"] >= TARGET:
+            break
+    return best, best is not got
 
 
 def _foundation(needles, kinds, polygon, strategy, fabric):
@@ -346,10 +389,14 @@ def _dot(o, near, fabric):
     around = [int(f * len(ring)) for f in (0, 0.5, 0.25, 0.75)]
     starts = [near, *(tuple(ring[k].tolist()) for k in around)]
     kinds = ("satin", 0.15), ("satin", 0.3), ("directional_fill", 0)
+    step = 15
+    if o.intent.close_edge:
+        # The closer edge does what many more directions did before.
+        starts, step = starts[:2], 30
     ways, between = [
         [
             (first + turn, *kind, pitch)
-            for turn in range(0, 180, 15)
+            for turn in range(0, 180, step)
             for kind in kinds
             for pitch in pitches
         ]
@@ -364,11 +411,7 @@ def _dot(o, near, fabric):
                 got = _attempt(one, technique, start, pitch, rows)
                 if got[5]["area_ratio"] < 0.6:
                     continue
-                fixed = _repair(got[0], got[1], got[2], pitch)
-                if fixed:
-                    report = _measure(fixed[0], got[2], got[5])
-                    if report["area_ratio"] > got[5]["area_ratio"]:
-                        got = (*fixed, *got[2:5], report)
+                got, _ = _repaired(o, got, pitch)
                 if got[5]["area_ratio"] >= TARGET - 0.05:
                     close.append((turn, technique, inset, pitch))
                 if got[5]["area_ratio"] < TARGET:
@@ -408,9 +451,12 @@ def plan_object(o, *, near=None, fabric=None):
             order += [(technique, 0.34, 90.0), (technique, 0.34, 45.0)]
             if o.polygon is not None and o.polygon.area < SMALL:
                 # On a few square millimeters the ends of the rows decide.
+                turns = (
+                    (30, 60, 120, 150) if o.intent.close_edge else range(15, 180, 15)
+                )
                 order += [
                     (technique, pitch, float(turn))
-                    for turn in range(15, 180, 15)
+                    for turn in turns
                     for pitch in (0.4, 0.3)
                 ]
     seen = {}
@@ -424,12 +470,7 @@ def plan_object(o, *, near=None, fabric=None):
             got = _attempt(o, technique, near, pitch, turn)
             repaired = False
             if not line and 0.6 <= got[5]["area_ratio"] < TARGET + 0.004:
-                fixed = _repair(got[0], got[1], got[2], pitch)
-                if fixed:
-                    report = _measure(fixed[0], got[2], got[5])
-                    if report["area_ratio"] > got[5]["area_ratio"]:
-                        got = (*fixed, *got[2:5], report)
-                        repaired = True
+                got, repaired = _repaired(o, got, pitch)
             if fabric and not line:
                 *path, under = _foundation(*got[:3], got[4], fabric)
                 report = dict(got[5], fabric_foundation=under)
@@ -438,6 +479,10 @@ def plan_object(o, *, near=None, fabric=None):
         except ValueError as error:
             tries.append(dict(technique=technique, error=str(error)))
             continue
+        if got[6][2] and not line and got[5]["area_ratio"] >= TARGET:
+            calm = _calmer(o, technique, near, pitch, turn, fabric)
+            if calm:
+                pitch, got, repaired = calm
         report = got[5]
         ratio = report.get("area_ratio", 1.0)
         full = report["missing_length_mm"] < 0.5 if line else ratio >= TARGET
@@ -454,7 +499,12 @@ def plan_object(o, *, near=None, fabric=None):
         )
         # A line where satin was wanted is honest but thinner than the artwork.
         wanted = not line or o.intent.technique in LINES
-        score = (full and wanted, 0.5 if line else ratio)
+        # Many landings on one spot ask for another look at the other techniques.
+        score = (
+            full and wanted and not got[6][2],
+            full and wanted,
+            0.5 if line else ratio,
+        )
         if best is None or score > best[0]:
             best = (score, technique, got, full, pitch)
         if score[0]:
@@ -464,7 +514,7 @@ def plan_object(o, *, near=None, fabric=None):
         if found:
             technique, turn, pitch, got = found
             ratio = got[5]["area_ratio"]
-            best = ((True, ratio), technique, got, True, pitch)
+            best = ((True, True, ratio), technique, got, True, pitch)
             tries.append(
                 dict(
                     technique=technique,
@@ -960,7 +1010,7 @@ def digitize(graph, *, settings=None, progress=lambda *_: None, known=None):
     `known` holds {id: (object, first plan)} from `interpret`. A plan is used again only
     for exactly the same object without a fabric.
     """
-    from .object_order import LONG, Stop, arrange, block_orders, rank
+    from .object_order import LONG, Stop, arrange, block_orders, openers, rank
     from .stai import make_document
 
     objects = {o.id: o for o in graph.active}
@@ -1006,7 +1056,7 @@ def digitize(graph, *, settings=None, progress=lambda *_: None, known=None):
         earlier = {}
         order, entries, travel = arrange(stops, blocks, earlier=earlier)
         tried = set()
-        while travel["long_moves"]:
+        while travel["long_moves"] or travel["opens_far"]:
             # A cut marker cannot carry these moves. Sew the objects before them
             # from another end, and swap threads that no layer relation orders.
             fresh = [
@@ -1025,6 +1075,14 @@ def digitize(graph, *, settings=None, progress=lambda *_: None, known=None):
             stops = [stop(k) for k in base]
             memo = {}
             tries = min(48, max(4, 1000 // len(stops)))
+            for trial in openers(stops, blocks, needs) if travel["opens_far"] else ():
+                # Only another first thread can shorten the way to the first stitch.
+                progress("ordering threads")
+                got = arrange(stops, trial, rounds=3, memo=memo, earlier=earlier)
+                if not got[2]["opens_far"]:
+                    order, entries, travel = got
+                    blocks = trial
+                    break
             for trial in block_orders(blocks, needs, tries):
                 progress("ordering threads")
                 got = arrange(stops, trial, rounds=3, memo=memo, earlier=earlier)
@@ -1054,7 +1112,7 @@ def digitize(graph, *, settings=None, progress=lambda *_: None, known=None):
                 else:
                     plans[k] = _enter(objects[k], plans[k], entry)
             before = k
-        travel = {k: v for k, v in travel.items() if k != "slots"}
+        travel = {k: v for k, v in travel.items() if k not in ("slots", "opens_far")}
         constraints["color_order"] = blocks
         constraints["region_order"] = [region_id(objects[k]) for k in order]
     left = [k for k in plans if k not in sewn]

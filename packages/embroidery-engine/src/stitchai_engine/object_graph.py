@@ -119,10 +119,15 @@ class Intent:
     spread_mm: float = 0.0
     alternatives: tuple[str, ...] = ()
     reason: str = ""
+    # Sew the run below the edge closer to it. A small shape then misses less thread
+    # there. The files of older designs do not have this field, and it is left out.
+    close_edge: bool = False
 
     def __post_init__(self):
         if self.technique not in TECHNIQUES or set(self.alternatives) - set(TECHNIQUES):
             raise GraphError("unknown technique")
+        if type(self.close_edge) is not bool:
+            raise GraphError("close_edge must be true or false")
         if self.angle_deg is not None:
             _number(self.angle_deg, -360, 360)
         _number(self.spacing_mm, 0.3, 0.8)
@@ -296,6 +301,9 @@ class ObjectGraph:
 
     def to_dict(self):
         body = json.loads(json.dumps(asdict(self), allow_nan=False))
+        for o in body["objects"]:
+            if not o["intent"]["close_edge"]:
+                del o["intent"]["close_edge"]
         return dict(format=FORMAT, version=VERSION, **body)
 
     @property
@@ -326,7 +334,10 @@ class ObjectGraph:
                     for s in (_exact(Stroke, s) for s in o["strokes"])
                 )
                 o["evidence"] = Evidence(**_exact(Evidence, o["evidence"]))
-                intent = dict(_exact(Intent, o["intent"]))
+                intent = o["intent"]
+                if isinstance(intent, dict) and "close_edge" not in intent:
+                    intent = dict(intent, close_edge=False)
+                intent = dict(_exact(Intent, intent))
                 intent["alternatives"] = tuple(intent["alternatives"])
                 o["intent"] = Intent(**intent)
                 o["reasons"] = tuple(o["reasons"])
@@ -468,6 +479,10 @@ def apply_edits(graph, edits, *, trial=False):
                 raise GraphError("no unsewable marks are waiting for a decision")
             for o in marks:
                 objects[o.id] = replace(o, review="excluded")
+        elif op == "confirm_ground":
+            # The user agrees that pale parts are artwork and that specks are cloth.
+            # The edit itself is the record. No object changes.
+            need(edit)
         elif op == "confirm_order":
             need(edit)
             relations = [

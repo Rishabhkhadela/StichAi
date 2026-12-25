@@ -13,6 +13,7 @@ this commit. Its sizes and modes are fixed here, and the folder has to be new.
 
 A design whose only open question is a mark below one stitch is also exported with
 these marks left out. Such files lie in `marks_left_out` and need the owner's approval.
+Files that wait for a person to confirm the reading of pale parts lie in `if_confirmed`.
 Nothing here is evidence of a physical sew-out.
 
 `--ground` names the color of the picture that is bare cloth, and `--around` the color of
@@ -48,6 +49,7 @@ from stitchai_engine import (
     object_digitizer,
     object_order,
     size_limits,
+    source_direction,
     stai,
 )
 from stitchai_engine.dst_reader import decode
@@ -59,7 +61,7 @@ from stitchai_engine.interpret import (
 from stitchai_engine.object_conversion import convert, decisions, differences
 from stitchai_engine.object_graph import apply_edits
 from stitchai_engine.source_audit import _lab, _median3, audit, scene
-from stitchai_engine.stai import canonical, parse, verify
+from stitchai_engine.stai import canonical, parse, stored, verify
 
 MANIFEST = Path("datasets/complex_artwork/development.json")
 SIZES = (50, 100, 150, 200)
@@ -480,6 +482,31 @@ def again_without_marks(graph, doc):
         object_digitizer.plan_object = real
 
 
+def if_confirmed(raw, graph, doc, hoop, out):
+    """What a person would get who agrees with the pale parts as they were read.
+
+    Nothing is confirmed here. The files lie in a folder of their own and wait for that
+    decision.
+    """
+    changed, other = apply_edits(graph, [dict(op="confirm_ground")]), doc
+    if any(o.kind == "mark" for o in changed.active):
+        changed, other = again_without_marks(changed, doc)
+    problems = differences(audit(raw, changed, other))
+    plans = [p for p in other["plans"] if p["object"]["kind"] != "mark"]
+    if problems or not all(p["layers"] and _complete(p) for p in plans):
+        return dict(eligible=[], still_open=problems)
+    folder = out / "if_confirmed"
+    folder.mkdir()
+    (folder / "design.stai").write_bytes(stored(other))
+    files = export(other, hoop, folder, folder)
+    for k, f in files.items():
+        if "blocked" not in f:
+            name = folder if k == "strict" else folder / "experimental" / k
+            f.update(decoded_facts((name / "design.dst").read_bytes(), hoop))
+    good = [k for k, f in files.items() if "blocked" not in f]
+    return dict(eligible=good, basis="waits for a person to confirm", files=files)
+
+
 # First plan of every object, before the sequence changes where it is entered.
 PLANS = []
 
@@ -596,7 +623,8 @@ def one(
         better = optimize(raw, done)
         graph, doc = better.graph, better.document
         clean = doc["status"] == "supported" and not better.differences
-        quality = "SUPPORTED" if clean and not decisions(graph) else "REVIEW"
+        asked = decisions(graph, better.audit)
+        quality = "SUPPORTED" if clean and not asked else "REVIEW"
         row["changes"] = [
             dict(
                 title=p["title"],
@@ -608,14 +636,16 @@ def one(
             for p in better.proposals
         ]
     seconds, used = time.perf_counter() - start, time.process_time() - busy
-    native = canonical(doc)
-    problem = None
+    problem = native = None
     if not doc["commands"]:
         # Complete plans are worth nothing if no sewing order came out of them.
         problem = "sewing order", "; ".join(doc["reasons"]) or "no stitches"
-    elif len(native) > stai.LIMIT:
-        text = f"document of {len(native) / 2**20:.1f} MB, allowed are "
-        problem = "resource limit", text + f"{stai.LIMIT / 2**20:.0f} MB"
+    else:
+        try:
+            native = stored(doc)
+        except ValueError:
+            text = f"document of {len(canonical(doc)) / 2**20:.1f} MB, allowed are "
+            problem = "resource limit", text + f"{stai.WHOLE / 2**20:.0f} MB"
     if problem:
         row.update(
             stage="after the conversion",
@@ -671,6 +701,9 @@ def one(
         ),
         extra_at_edges=extra_at_edges(seen),
         missing_mm2=losses(seen, graph, doc),
+        # Measured apart from the fixed limits, which stay as they are.
+        semantic=found.get("semantic"),
+        direction=source_direction.compare(doc, seen),
         peak_landings=peak_landings(doc),
         travel=travel(doc),
         needed_width_mm=max(
@@ -696,7 +729,7 @@ def one(
         if other["status"] == "supported" and not problems:
             folder = out / "marks_left_out"
             folder.mkdir()
-            (folder / "design.stai").write_bytes(canonical(other))
+            (folder / "design.stai").write_bytes(stored(other))
             ready, row["basis"] = other, "small marks left out, needs approval"
             if row["pale_parts_share"] >= PALE:
                 row["basis"] = "small marks and pale parts left out, needs approval"
@@ -704,6 +737,8 @@ def one(
                 row["basis"] = row["basis"].replace(" left", " and photo edge left")
         else:
             row["still_open"] = problems
+    if ready is None and hoop:
+        row["if_confirmed"] = if_confirmed(raw, graph, doc, hoop, out)
     data = None
     if ready and hoop:
         files = export(ready, hoop, folder, folder)

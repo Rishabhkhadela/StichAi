@@ -21,7 +21,7 @@ import psutil
 from complex_challenge import MANIFEST, cases, opened, sha
 from stitchai_engine.interpret import InterpretConfig
 from stitchai_engine.object_conversion import convert
-from stitchai_engine.stai import canonical, parse, verify
+from stitchai_engine.stai import canonical, parse, stored, verify
 
 STEP_S = 0.02
 
@@ -118,7 +118,7 @@ def main():
     if result:
         doc = result.document
         start = time.perf_counter()
-        native = canonical(doc)
+        native = stored(doc)
         middle = time.perf_counter()
         verify(parse(native))
         row.update(
@@ -127,7 +127,8 @@ def main():
             objects=len(result.graph.objects),
             stitches=sum(c["op"] == "STITCH" for c in doc["commands"]),
             commands_sha256=hashlib.sha256(canonical(doc["commands"])).hexdigest(),
-            document_mb=round(len(native) / 2**20, 2),
+            document_mb=round(len(canonical(doc)) / 2**20, 2),
+            stored_mb=round(len(native) / 2**20, 2),
             document_parts_mb={
                 k: round(len(canonical(v)) / 2**20, 2) for k, v in doc.items()
             },
