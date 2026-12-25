@@ -9,6 +9,31 @@ export const kinds = {
 const MOST = 64,
   CORNERS = 400;
 
+/** Areas that another program proposed for this picture, or a clear refusal. */
+export function proposed(text: string, size: [number, number]): Area[] {
+  let data: { areas?: Area[]; size_px?: number[] } | null;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw Error("This file holds no proposed areas.");
+  }
+  const list = data?.areas;
+  if (!Array.isArray(list) || !list.length || list.length > MOST)
+    throw Error("This file holds no proposed areas.");
+  if (data?.size_px?.[0] !== size[0] || data.size_px[1] !== size[1])
+    throw Error("These areas belong to a picture of another size.");
+  return list.map(({ kind, points }) => {
+    const ok =
+      kind in kinds &&
+      Array.isArray(points) &&
+      points.length >= 3 &&
+      points.length <= CORNERS &&
+      points.every((p) => p.length === 2 && p.every(Number.isFinite));
+    if (!ok) throw Error("This file holds no proposed areas.");
+    return { kind, points };
+  });
+}
+
 export function Areas({
   picture,
   value,
@@ -20,7 +45,8 @@ export function Areas({
 }) {
   const [kind, choose] = useState<Area["kind"]>("artwork"),
     [draft, draw] = useState<Area["points"]>([]),
-    [size, measure] = useState<[number, number]>([0, 0]);
+    [size, measure] = useState<[number, number]>([0, 0]),
+    [refused, refuse] = useState("");
   const line = Math.max(1, Math.max(...size) / 250);
   function add(e: MouseEvent<SVGSVGElement>) {
     const box = e.currentTarget.getBoundingClientRect();
@@ -113,6 +139,30 @@ export function Areas({
           Take back the last corner
         </button>
       </div>
+      <label>
+        Load proposed areas · optional
+        <input
+          type="file"
+          accept=".json,application/json"
+          disabled={!size[0]}
+          onChange={async (e) => {
+            const file = e.currentTarget.files?.[0];
+            e.currentTarget.value = "";
+            if (!file) return;
+            try {
+              set(proposed(await file.text(), size));
+              refuse("");
+            } catch (why) {
+              refuse((why as Error).message);
+            }
+          }}
+        />
+      </label>
+      {refused && <p role="alert">{refused}</p>}
+      <small>
+        Another program can propose areas, for example an AI cut-out. They
+        replace the list below. Check each one and remove what is wrong.
+      </small>
       {value.map((a, i) => (
         <div className="row between" key={i}>
           <span>

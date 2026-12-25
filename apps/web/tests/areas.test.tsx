@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { Areas, type Area } from "../src/areas";
+import { Areas, proposed, type Area } from "../src/areas";
 import { Directions, Questions, type Question } from "../src/objects";
-import { corner } from "../../local/areas.js";
+import { corner, proposed as local } from "../../local/areas.js";
 import { defaults, sameReading } from "../src/domain";
 
 afterEach(cleanup);
@@ -131,5 +131,50 @@ describe("thread direction", () => {
     const none = { looked_at_mm2: 200, clear_mm2: 0, offers: [] };
     render(<Directions d={none} busy={false} save={vi.fn()} />);
     expect(screen.getByText(/no clear thread direction/)).toBeTruthy();
+  });
+});
+
+describe("areas that another program proposes", () => {
+  const area = {
+    kind: "cloth",
+    points: [
+      [0, 0],
+      [9, 0],
+      [9, 9],
+    ],
+  };
+  const file = (v: object) => JSON.stringify({ size_px: [800, 400], ...v });
+  it.each([
+    ["web", proposed],
+    ["local", local],
+  ])("takes good ones and refuses the rest, %s", (_, read) => {
+    expect(read(file({ areas: [{ ...area, note: 1 }] }), [800, 400])).toEqual([
+      area,
+    ]);
+    for (const bad of [
+      "no json",
+      "null",
+      file({ areas: [] }),
+      file({ areas: Array(65).fill(area) }),
+      file({ areas: [{ ...area, kind: "wall" }] }),
+      file({ areas: [{ ...area, points: area.points.slice(1) }] }),
+      file({ areas: [{ ...area, points: [[0, 0], [1], [2, 2]] }] }),
+    ])
+      expect(() => read(bad, [800, 400])).toThrow(/no proposed areas/);
+    expect(() => read(file({ areas: [area] }), [400, 800])).toThrow(
+      /another size/,
+    );
+  });
+  it("replaces the list and says why a file is refused", async () => {
+    const { set } = open();
+    const pick = (text: string) =>
+      fireEvent.change(screen.getByLabelText(/Load proposed areas/), {
+        target: { files: [{ text: async () => text }] },
+      });
+    pick("no json");
+    expect((await screen.findByRole("alert")).textContent).toMatch(/no prop/);
+    expect(set).not.toHaveBeenCalled();
+    pick(file({ areas: [area] }));
+    await vi.waitFor(() => expect(set).toHaveBeenCalledWith([area]));
   });
 });

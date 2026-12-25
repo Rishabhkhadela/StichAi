@@ -17,6 +17,31 @@ export function corner(x, y, box, size) {
   ];
 }
 
+/** Areas that another program proposed for this picture, or a clear refusal. */
+export function proposed(text, size) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw Error("This file holds no proposed areas.");
+  }
+  const list = data?.areas;
+  if (!Array.isArray(list) || !list.length || list.length > MOST)
+    throw Error("This file holds no proposed areas.");
+  if (data?.size_px?.[0] !== size[0] || data.size_px[1] !== size[1])
+    throw Error("These areas belong to a picture of another size.");
+  return list.map(({ kind, points }) => {
+    const ok =
+      kind in KINDS &&
+      Array.isArray(points) &&
+      points.length >= 3 &&
+      points.length <= CORNERS &&
+      points.every((p) => p.length === 2 && p.every(Number.isFinite));
+    if (!ok) throw Error("This file holds no proposed areas.");
+    return { kind, points };
+  });
+}
+
 export function mountAreas() {
   const picture = get("areaPicture"),
     layer = get("areaLayer"),
@@ -78,6 +103,20 @@ export function mountAreas() {
   get("areaBack").addEventListener("click", () => {
     draft.pop();
     draw();
+  });
+  get("areaFile").addEventListener("change", async (e) => {
+    const file = e.target.files[0],
+      note = get("areaNote");
+    e.target.value = "";
+    if (!file) return;
+    try {
+      areas = proposed(await file.text(), size());
+      draft = [];
+      note.textContent = "";
+      draw();
+    } catch (why) {
+      note.textContent = why.message;
+    }
   });
   for (const name of ["ground", "around"])
     get(name + "Named").addEventListener("change", (e) => {

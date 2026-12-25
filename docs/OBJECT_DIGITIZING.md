@@ -45,7 +45,7 @@ Cloth gets no thread, so this choice decides the whole design.
 1. **Found in the picture.** The usual color of the border counts as cloth. If that color covers less than 3% of the picture, it is only the edge of a photo. Then the most common color of the whole picture is the cloth, and the edge is left out. A note says so.
 2. **Uncertain.** If less than 70% of the border has the cloth color and another color is common too, a note names both.
 3. **Named by a person.** `ground` in `InterpretConfig`, `cloth_rgb` in the API, or *Cloth color* in the web Studio. `around`, `surroundings_rgb` or *Surroundings of the cloth* names a wall or table beside a photographed cloth. The color must occur in the picture. A named color always leads to the reading as objects with solid colors.
-4. **Marked by a person.** *Mark artwork and cloth* in both Studios, `areas` in the API. Up to 64 outlines name a part as artwork or as cloth. A marked part overrules every rule below, in the reading and in the comparison. A later outline lies on top of an earlier one.
+4. **Marked by a person.** *Mark artwork and cloth* in both Studios, `areas` in the API. Up to 64 outlines name a part as artwork or as cloth. A marked part overrules every rule below, in the reading and in the comparison. A later outline lies on top of an earlier one. **Load proposed areas** reads such outlines from a file that another program wrote, for example `scripts/foreground_study.py areas` with an AI mask. A person checks and removes them before the conversion. No AI model is part of the engine.
 
 Nothing in a stencil print says whether the birds or the gaps between them are cloth. Only a person can decide that.
 

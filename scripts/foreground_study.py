@@ -4,6 +4,8 @@
     foreground_study.py engine PICTURES GRAPHS NAME OUT   masks of finished conversions
     foreground_study.py points PICTURES OUT NAME...       points to label, as sheets
     foreground_study.py score OUT LABELS.json... --names a,b
+    foreground_study.py areas PICTURES OUT MODEL ENGINE FOLDER
+                                 where a model and the engine disagree, for Studio
 
 PICTURES is a manifest with `id`, `file` and `crop` for every case. The AI models are
 no part of the product. They run on this computer, and no picture leaves it. A mask is a
@@ -12,6 +14,9 @@ PNG of the cropped picture, at most `SIDE` pixels wide or high: white is artwork
 The labels come from people or from readers who see only the picture with numbered
 points, never a mask or a result. Half of the points lie anywhere, the others where the
 methods disagree. Every point counts by the share of the picture that it stands for.
+
+The files of `areas` can be loaded in both Studios under "Load proposed areas". A person
+checks them there. Nothing in the engine reads a mask.
 """
 
 import json
@@ -27,6 +32,8 @@ MEAN, STD = np.array([0.485, 0.456, 0.406]), np.array([0.229, 0.224, 0.225])
 KINDS = ("artwork", "cloth", "surroundings", "unclear")
 # Points anywhere and points where the methods disagree, for each picture.
 ANYWHERE, DISPUTED = 20, 20
+# Limits of the Studio, and the smallest area worth a question, in mm² at 100 mm.
+AREAS, CORNERS, WORTH = 64, 390, 3.0
 
 
 def cases(manifest):
@@ -314,6 +321,80 @@ def score(out, files, names):
     print(json.dumps(result["mean"], indent=1), result["agreement"])
 
 
+def whole(shape):
+    """Parts without holes. An opening is cut through its middle."""
+    from shapely.geometry import Polygon, box
+
+    out = []
+    for part in getattr(shape, "geoms", [shape]):
+        if part.geom_type != "Polygon" or part.is_empty:
+            continue
+        if not part.interiors:
+            out.append(part)
+            continue
+        x = max((Polygon(r) for r in part.interiors), key=lambda g: g.area).centroid.x
+        x0, y0, x1, y1 = part.bounds
+        for side in (box(x0 - 1, y0 - 1, x, y1 + 1), box(x, y0 - 1, x1 + 1, y1 + 1)):
+            out += whole(part.intersection(side))
+    return out
+
+
+def outlines(mask, least):
+    """The larger parts of a mask as closed outlines with few corners, in pixels."""
+    from shapely.geometry import Polygon
+    from stitchai_engine import imaging
+
+    labels, counts = imaging.components(mask, limit=400000)
+    out = []
+    for i in np.flatnonzero(counts[1:] >= least) + 1:
+        rings = imaging.contours((labels == i).astype(np.float32), 0.5)
+        rings = [Polygon(r).buffer(0) for r in rings if len(r) > 3]
+        rings = sorted((g for g in rings if not g.is_empty), key=lambda g: -g.area)
+        shape = rings[0]
+        for hole in rings[1:]:
+            if hole.area > least / 3:
+                shape = shape.difference(hole)
+        for part in whole(shape):
+            step = 0.5
+            while len(part.exterior.coords) > CORNERS:
+                simple = part.simplify(step)
+                part = max(getattr(simple, "geoms", [simple]), key=lambda g: g.area)
+                step *= 1.5
+            if part.area >= least:
+                out.append(part)
+    return out
+
+
+def areas(manifest, out, model, name, folder):
+    """Areas a person may accept or refuse, where a model contradicts the engine."""
+    from stitchai_engine import imaging
+
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    for case in cases(manifest):
+        seen, ours = read(out, model, case["id"]), read(out, name, case["id"])
+        if seen is None or ours is None:
+            continue
+        x0, y0, x1, _ = case["crop"]
+        scale, mm = (x1 - x0) / seen.shape[1], 100 / seen.shape[1]
+        found = []
+        for kind, part in (("cloth", ~seen & ours), ("artwork", seen & ~ours)):
+            part = imaging.opening(part, max(1.0, 0.4 / mm))
+            for g in outlines(part, WORTH / mm**2):
+                ring = [
+                    [round(x0 + x * scale, 1), round(y0 + y * scale, 1)]
+                    for x, y in g.exterior.coords[:-1]
+                ]
+                found.append((g.area, dict(kind=kind, points=ring)))
+        # The largest first, so that a small one inside it lies on top.
+        found = [a for _, a in sorted(found, key=lambda v: -v[0])[:AREAS]]
+        with Image.open(case["file"]) as im:
+            size = list(im.size)
+        text = json.dumps(dict(proposed_by=model, size_px=size, areas=found))
+        (folder / (case["id"] + ".json")).write_text(text, "utf-8")
+        print(case["id"], len(found), "areas", flush=True)
+
+
 def main(args):
     if len(args) == 4 and args[0] == "propose":
         propose(*args[1:])
@@ -323,6 +404,8 @@ def main(args):
         points(args[1], args[2], args[3:])
     elif len(args) >= 5 and args[0] == "score" and args[-2] == "--names":
         score(args[1], args[2:-2], args[-1].split(","))
+    elif len(args) == 6 and args[0] == "areas":
+        areas(*args[1:])
     else:
         raise SystemExit(__doc__)
 
