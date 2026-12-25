@@ -258,4 +258,9 @@ Open engineering work:
 - [ ] Name a design as doubtful when many of its colors are lost, as in r02.
 - [x] Compare all 30 complex pictures again after the work on large designs and pale parts. See ADVANCED_SCALABLE_SEMANTIC_DIGITIZING.md: all 30 convert, 22 give experimental files, 5 more after a confirmation.
 - [ ] Run `notebooks/FOREGROUND_T4.ipynb` once on a real T4. It was only read and checked here.
-- [ ] Bring the designs above 180 s and the median time down. The profile is flat, so this needs work on several parts.
+- [x] Bring the designs above 180 s and the median time down. Alone, every design of the 30 now stays below 180 s, and the median is below 60 s. The profile is flat, so more needs work on several parts.
+- [x] Pass a controlled test with 1,500 and 2,000 drawn objects, within the time, memory and document limits.
+- [ ] Keep large designs below 180 s when several of them run at once.
+- [ ] Read more fine detail in large designs without taking the grain of a sketch for drawing. Only crowded pictures are read from more pixels now.
+- [ ] Dark cloth between small dark red flowers gets sewn, as in patchwork. 36 of its 74 openings are lost.
+- [ ] Owner's decision: two black dots of reference B are not sewn. Sewing them changes its exact stitches.

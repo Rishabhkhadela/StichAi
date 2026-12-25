@@ -243,9 +243,10 @@ A qualified operator must supervise every sample.
 * The most common color at the border counts as the ground, see *Which color is cloth*. In a photograph of a cut piece of cloth that is the wall behind it, so the cloth itself gets sewn. Name both colors, or crop the picture to the cloth.
 * Parts that differ from the ground no more than its own unrest are not sewn. A note names their color and their share of the picture. An example is gold thread on gold cloth.
 * A picture may hold up to 2,000 objects. Above that the engine refuses it and names a smallest area that would fit. Studio does not offer that setting yet.
+* Tracing looks at about 600 by 600 pixels, whatever the size of the design. When a picture shows more than 1,600 shapes and a pixel covers more than 0.2 mm, its colors are read again from up to two million pixels. Other large designs can still lose fine detail.
 * A native file may be up to 32 MB. A document that is larger is written in the shared form of STAI_SCHEMA_V1.md, which takes about a third of the space and says exactly the same.
 * Results on 20 real pictures, with every failure, are in REAL_WORLD_COMPLEX_ARTWORK_CHALLENGE.md.
-* Detailed pictures take 30 to 200 seconds of processor time on a six-core laptop and up to 700 MB. Measured times are in ADVANCED_SCALABLE_SEMANTIC_DIGITIZING.md.
+* Detailed pictures take 30 to 200 seconds of processor time on a six-core laptop and up to 700 MB of memory. Measured times are in ADVANCED_SCALABLE_SEMANTIC_DIGITIZING.md.
 * Landings inside split satin no longer line up on the screen. Only a sewn sample shows whether a line is visible on cloth.
 * Digital checks say nothing about pull, puckering, tie security or thread breaks.
 

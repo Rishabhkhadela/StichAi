@@ -163,7 +163,7 @@ def on_cloth(case, folder):
     (folder / "cloth.json").write_text(json.dumps(dict(color=color)), encoding="utf-8")
     for home in (folder, folder / "marks_left_out"):
         for path in sorted(home.glob("**/*.dst")):
-            doc = json.loads((home / "design.stai").read_text(encoding="utf-8"))
+            doc = stai.parse((home / "design.stai").read_bytes())
             frame = Frame(graph, None)
             sheet, pen = frame.sheet(color)
             frame.legs(pen, sewn_from_file(path.read_bytes(), doc))
