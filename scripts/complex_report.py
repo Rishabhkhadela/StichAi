@@ -1,12 +1,13 @@
 """Interactive visual comparison of a complex artwork run, as one local web page.
 
-    complex_report.py RUN_FOLDER [--before SUMMARY.json] [--cloth]
+    complex_report.py RUN_FOLDER [--before SUMMARY.json] [--cloth] [--maps]
 
 The page needs no server and loads nothing from the network. Pictures stay in the run
 folder. Everything it shows is a simulation, not a photograph of embroidery.
 
 The background of a picture is read as cloth and gets no thread. ``--cloth`` draws every
 machine file once more on cloth of that color, because the design is only right on it.
+``--maps`` adds what was read as artwork, and the directions of picture and thread.
 """
 
 import argparse
@@ -18,6 +19,7 @@ from pathlib import Path
 import numpy as np
 from complex_challenge import NAMED, PALE, Frame, save, sewn_from_file
 from PIL import Image
+from stitchai_engine import source_audit, source_direction, stai
 from stitchai_engine.object_graph import ObjectGraph
 from stitchai_engine.source_audit import _tone
 
@@ -29,6 +31,9 @@ VIEWS = (
     ("stitches", "Stitch plan"),
     ("decoded", "Decoded DST"),
     ("decoded_cloth", "Decoded DST on the cloth color"),
+    ("foreground", "Read as artwork. Pink: pale parts, white: cloth, dark: outside"),
+    ("direction_picture", "Direction seen in the picture. Gray: none"),
+    ("direction_thread", "Direction of the thread"),
 )
 OVERLAYS = (
     ("missing", "Missing thread", "#e0008c"),
@@ -163,6 +168,33 @@ def on_cloth(case, folder):
             sheet, pen = frame.sheet(color)
             frame.legs(pen, sewn_from_file(path.read_bytes(), doc))
             return save(sheet, folder / "decoded_cloth")
+
+
+def draw_maps(case, folder):
+    """What was read as artwork, and the directions of picture and thread."""
+    source = folder / "object_graph.json"
+    if not source.is_file():
+        return
+    graph = ObjectGraph.from_dict(json.loads(source.read_text(encoding="utf-8")))
+    document = stai.parse((folder / "design.stai").read_bytes())
+    v = source_audit.scene(Path(case["file"]).read_bytes(), graph, document)
+    size, m, k = Frame(graph, None).size, v.k // 2, v.k
+    ink, outside = v.ink[m::k, m::k], v.outside[m::k, m::k]
+    drawn = ink if v.drawn is None else v.drawn[m::k, m::k]
+    sheet = 0.25 * v.rgb + 0.75 * 255
+    sheet[ink | drawn] = v.rgb[ink | drawn]
+    pale = drawn & ~ink
+    sheet[pale] = 0.35 * v.rgb[pale] + 0.65 * np.array([224, 0, 140])
+    sheet[outside] = 0.3 * v.rgb[outside]
+    seen = source_direction.look(document, v)
+    left, right, _ = source_direction.maps(seen)
+    for name, a in (
+        ("foreground", sheet),
+        ("direction_picture", 255 * left),
+        ("direction_thread", 255 * right),
+    ):
+        im = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
+        save(im.resize(size, Image.Resampling.BOX), folder / name)
 
 
 def facts(row, before, cloth=None):
@@ -311,6 +343,7 @@ def main():
     p.add_argument("run", type=Path)
     p.add_argument("--before", type=Path)
     p.add_argument("--cloth", action="store_true")
+    p.add_argument("--maps", action="store_true")
     p.add_argument("--manifest", default="datasets/complex_artwork/development.json")
     a = p.parse_args()
     cases = json.loads(Path(a.manifest).read_text(encoding="utf-8"))["cases"]
@@ -318,13 +351,15 @@ def main():
     place = {c["id"]: n for n, c in enumerate(cases)}
     before = json.loads(a.before.read_text(encoding="utf-8")) if a.before else {}
     found, rows = sorted(a.run.glob("*/row.json")), []
-    if a.cloth:
+    for wanted, work in ((a.cloth, on_cloth), (a.maps, draw_maps)):
+        if not wanted:
+            continue
         todo = []
         for path in found:
             row = json.loads(path.read_text(encoding="utf-8"))
             todo.append((known[row["id"]], path.parent))
         with ProcessPoolExecutor(3) as pool:
-            list(pool.map(on_cloth, *zip(*todo, strict=True)))
+            list(pool.map(work, *zip(*todo, strict=True)))
     for path in found:
         row = json.loads(path.read_text(encoding="utf-8"))
         color = path.parent / "cloth.json"

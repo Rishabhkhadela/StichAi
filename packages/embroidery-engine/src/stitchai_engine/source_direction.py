@@ -198,12 +198,8 @@ def turns(found, graph):
     return out
 
 
-def picture(seen, side=900):
-    """The directions as colors: the picture on the left, the thread on the right.
-
-    A color stands for a direction, as the four strokes below show. Gray means that the
-    picture shows no clear direction there.
-    """
+def maps(seen):
+    """(picture, thread, color of every degree) as RGB from 0 to 1."""
     wheel = np.array(
         [colorsys.hsv_to_rgb(a / 180, 0.85, 0.9) for a in range(180)], np.float32
     )
@@ -212,7 +208,16 @@ def picture(seen, side=900):
     left = np.where(clear, wheel[np.round(seen.angle).astype(int) % 180], paper)
     sewn = (seen.turned > 0)[..., None]
     ways = np.maximum(seen.turned.astype(int) - 1, 0) % 180
-    right = np.where(sewn, wheel[ways], 0.96)
+    return left, np.where(sewn, wheel[ways], 0.96), wheel
+
+
+def picture(seen, side=900):
+    """The directions as colors: the picture on the left, the thread on the right.
+
+    A color stands for a direction, as the four strokes below show. Gray means that the
+    picture shows no clear direction there.
+    """
+    left, right, wheel = maps(seen)
     gap = np.ones((left.shape[0], max(4, left.shape[1] // 50), 3))
     both = np.concatenate([left, gap, right], axis=1)
     im = Image.fromarray((both * 255).astype(np.uint8))
