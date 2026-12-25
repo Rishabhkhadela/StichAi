@@ -44,7 +44,7 @@ Twenty pictures from museum collections and Wikimedia Commons, 16 under CC0 and 
 | initial-y | Y Zeese 1890 | curved decorative lettering | very complex |
 | celtic | Celtic-knot-insquare-39crossings | mandala or lattice | complex |
 
-Another ten pictures are reserved. A separate agent chose them, and nobody who works on the engine has seen them. They have not been run.
+Another ten pictures were reserved. A separate agent chose them, and nobody who works on the engine had seen them before their one run. Their results are in [RESERVED_ARTWORK_RESULTS.md](RESERVED_ARTWORK_RESULTS.md) and are not part of the numbers here.
 
 ## Targets
 
@@ -412,18 +412,18 @@ Nothing was sewn. If a qualified operator is available, this order gives the mos
 
 ## The ten reserved pictures
 
-They stay locked. Their run needs a frozen commit and a permission file from the owner for exactly that commit. The hash of the list is `6717cd686589fa49388892ab68d697494d07b34e5618c32d471f5d14011872bb`.
+The owner allowed their one run at the frozen commit `118c265`. It took place on 2026-12-25. At 100 mm, 8 of 10 convert and 4 give experimental files, against 18 and 14 of 20 here. All results are in [RESERVED_ARTWORK_RESULTS.md](RESERVED_ARTWORK_RESULTS.md). The hash of the list is `6717cd686589fa49388892ab68d697494d07b34e5618c32d471f5d14011872bb`.
 
 **One disclosed slip.** On 2026-12-24 a command printed the names of the five top fields of the reserved list: `schema`, `set`, `selected_by`, `date`, `cases`. No picture, title or category was shown.
 
-The numbers above are development results. The engine was improved while looking at these 20 pictures, so new artwork will probably do worse.
+The numbers above are development results. The engine was improved while looking at these 20 pictures. The ten reserved ones confirmed that new artwork does worse.
 
 ## Open items, the most useful first
 
 For the owner:
 
 1. **Sew a first sample.** Start with the celtic design at 50 mm. Everything about real thread is still a model.
-2. **Allow the run of the ten reserved pictures** at the frozen commit, or keep them locked.
+2. **Supply new customer artwork with confirmed rights.** The ten reserved pictures have had their run, so the next claim about unseen artwork needs a new set.
 3. **Decide about small marks:** enlarge them, leave them out, or sew a larger design. Each proposal is listed with its reason in `row.json` of the optimized run, and Studio shows the same list for any design that is opened there.
 4. **Supply better pictures** where they exist. The cipher, the towel and the rose spray gain most.
 

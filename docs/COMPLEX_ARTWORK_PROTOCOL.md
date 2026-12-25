@@ -98,3 +98,5 @@ python scripts/complex_summary.py OUTPUT
 4. Report all ten, including refusals, timeouts and crashes. No change of the engine, a limit or a measure comes between two designs.
 
 After this run the ten count as development. A claim about new artwork then needs a new set.
+
+**The run took place on 2026-12-25** at commit `118c265`. The computer ran short of memory, so it was done in parts, and four runs were started a second time with the owner's permission. The results, the interruptions and the numbers with first starts only are in [RESERVED_ARTWORK_RESULTS.md](RESERVED_ARTWORK_RESULTS.md). The rules above were not changed.

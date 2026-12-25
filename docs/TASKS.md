@@ -231,7 +231,7 @@ Waiting for the owner:
 - [ ] Name a qualified operator and a machine for the sew-out packets.
 - [ ] Provide a private host and test accounts for the live checks in PRIVATE_STAGING_GUIDE.md.
 - [ ] Supply larger pictures of the references. They would help more than any setting.
-- [ ] Allow the run of the ten reserved complex pictures at the frozen commit. See COMPLEX_ARTWORK_PROTOCOL.md.
+- [x] Allow the run of the ten reserved complex pictures at the frozen commit. Run on 2026-12-25 at `118c265`: at 100 mm 8 of 10 converted, 4 with experimental files. The set is now development. See RESERVED_ARTWORK_RESULTS.md.
 
 Open engineering work:
 
@@ -245,3 +245,7 @@ Open engineering work:
 - [ ] Follow the direction of visible thread in photographs of embroidery.
 - [ ] Store native designs above about 90,000 stitches within 32 MB.
 - [ ] Find out why the Melco check refuses the initial F at 150 mm.
+- [ ] Choose the cloth color of a photograph correctly or ask the user. The edge of r10 and the birds of r01 were read wrongly.
+- [ ] Sew parts whose color differs clearly for the eye but stays below the threshold of the engine, as the leaves of r04 and the red parts of r07.
+- [ ] Repair the two faults of r10: recursion depth at 50 mm, a collapsing polygon at 150 mm.
+- [ ] Name a design as doubtful when many of its colors are lost, as in r02.
