@@ -319,6 +319,10 @@ def _shift(p, along, total, line, turn, cfg):
 
 # Pairs of landings measured together. More of them no longer fit the fast memory.
 TOGETHER = 1500
+# Pairs of samples whose distance is measured at once.
+PAIRS = 1_000_000
+# Stitches that are checked for a fold at once.
+FOLDS = 40_000
 
 
 @lru_cache(32)
@@ -345,14 +349,18 @@ def _stitches(points, g, cfg, reach, slack):
     ahead = np.arange(1, top + 1)
     x, y = np.full((2, n + top), np.nan, dtype=np.float32)
     x[:n], y[:n] = g.T
-    at = ahead[:, None] + np.arange(n)
-    dx, dy = x[at] - x[:n], y[at] - y[:n]
-    size = np.hypot(dx, dy)
-    # A landing behind the last sample is `nan` and fails both tests.
-    ok = (size >= cfg.minimum - 1e-9) & (size <= cfg.maximum + 1e-9)
-    k, i = np.nonzero(ok)
-    dx, dy, size = dx[k, i], dy[k, i], size[k, i]
-    k = k + 1
+    # A long walk has millions of pairs, and few of them have a permitted length. Some
+    # steps at a time are looked at together. The pairs keep their sequence.
+    found = []
+    for steps in np.array_split(ahead, min(top, math.ceil(top * n / PAIRS))):
+        at = steps[:, None] + np.arange(n)
+        dx, dy = x[at] - x[:n], y[at] - y[:n]
+        size = np.hypot(dx, dy)
+        # A landing behind the last sample is `nan` and fails both tests.
+        ok = (size >= cfg.minimum - 1e-9) & (size <= cfg.maximum + 1e-9)
+        k, i = np.nonzero(ok)
+        found.append((k + steps[0], i, dx[k, i], dy[k, i], size[k, i]))
+    k, i, dx, dy, size = (np.concatenate(v) for v in zip(*found))
     px, py = points.T.copy()
     full, quick, count = _inner(reach)
 
@@ -383,8 +391,9 @@ def _stitches(points, g, cfg, reach, slack):
     fine = worst <= slack
     # A fold at a tip leaves the drawn tip outside, yet the stitch itself can
     # still lie exactly on the line. Check that direction only where needed.
-    fold = np.flatnonzero(~fine & (worst <= cfg.minimum + 0.05) & (k > 1))
-    if len(fold):
+    folds = np.flatnonzero(~fine & (worst <= cfg.minimum + 0.05) & (k > 1))
+    for begin in range(0, len(folds), FOLDS):
+        fold = folds[begin : begin + FOLDS]
         inner = np.arange(int(k[fold].max()) + 1)
         spots = i[fold, None] + np.where(inner <= k[fold, None], inner, 0)
         ax, ay = px[spots], py[spots]

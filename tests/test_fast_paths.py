@@ -140,3 +140,20 @@ def test_the_nearest_color_without_one_large_table():
     owner = painted._lowest(planes)
     assert owner.dtype == np.int64
     assert np.array_equal(owner, np.stack(planes).argmin(axis=0))
+
+
+def test_stitches_of_a_long_walk_in_blocks(monkeypatch):
+    rng = np.random.default_rng(6)
+    turn = np.cumsum(rng.normal(0, 0.12, 900))
+    walk = np.cumsum(np.stack([np.cos(turn), np.sin(turn)], axis=1) * 0.12, axis=0)
+    points = walk.astype(np.float32)
+    grid = (np.round(walk * 10) / 10).astype(np.float32)
+    cfg = linework.LineConfig()
+    every = linework._stitches(points, grid, cfg, 40, 0.2)
+    assert len(every[0]) > 1000
+    for pairs in (900, 5000, 17):
+        monkeypatch.setattr(linework, "PAIRS", pairs)
+        monkeypatch.setattr(linework, "FOLDS", 7)
+        some = linework._stitches(points, grid, cfg, 40, 0.2)
+        for a, b in zip(every, some, strict=True):
+            assert a.dtype == b.dtype and np.array_equal(a, b)
