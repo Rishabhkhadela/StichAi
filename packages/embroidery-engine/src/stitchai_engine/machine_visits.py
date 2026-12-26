@@ -123,6 +123,11 @@ class _Search:
             most = self.cut if owner[a] == owner[b] else self.change
             if m > most:
                 long_.append((a, b, m - most))
+        # The planner keeps the way to the first stitch short for every machine. Here
+        # one machine is chosen, and its own limit counts.
+        first = next(s for s in stops if s.key == order[0])
+        begin = first.entries[report["slots"][0]]
+        report = dict(report, opens_far=float(np.abs(begin).max()) > self.change)
         return long_, order, report
 
     def allowed(self, blocks):

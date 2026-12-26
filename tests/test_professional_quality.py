@@ -695,6 +695,28 @@ def test_only_openings_that_can_be_sewn_are_offered():
     assert done["status"] == "supported"
 
 
+def test_the_way_to_the_first_stitch_has_the_limit_of_the_chosen_machine():
+    """Red, blue, red works with J5 only when a red part 40 mm from the middle is first."""
+    graph = design(
+        [
+            fill("left", box(-52, -5, -40, 5), "red"),
+            fill("right", box(40, -5, 52, 5), "red"),
+            fill("middle", box(-6, -5, 6, 5), "blue"),
+        ],
+        dict(red=[190, 25, 49], blue=[30, 45, 105]),
+    )
+    first = {}
+    document, _ = digitize(graph, first=first)
+    key, field = "brother-pr1050x-j5", Profile(width=200, height=200)
+    with pytest.raises(ValueError, match="long (jump|travel)"):
+        compile_controller(document, key, field)
+    _, _, better, facts = machine_visits.visits(graph, document, key, first=first)
+    assert facts["added_stops"] == 1
+    start = next(c["point"] for c in better["commands"] if c["op"] == "JUMP")
+    assert 36 < max(map(abs, start)) < 48.4
+    assert compile_controller(better, key, field)
+
+
 def test_the_converted_size_always_has_a_row_of_its_own():
     image = Image.new("RGB", (300, 200), "white")
     ImageDraw.Draw(image).rectangle((20, 20, 280, 180), fill=(24, 40, 110))

@@ -13,8 +13,10 @@ from stitchai_api import db as d
 from stitchai_api import editing
 from stitchai_api.config import Design, Problem
 from stitchai_api.jobs import OBJECT_STAGES, STAGES, Progress
+from stitchai_engine.controller import compile_controller
+from stitchai_engine.machine_export import Profile
 from stitchai_engine.object_graph import ObjectGraph
-from stitchai_engine.stai import canonical
+from stitchai_engine.stai import canonical, parse
 from workflow11 import Workflow
 
 
@@ -392,7 +394,8 @@ def test_review_names_sizes_marks_and_ways(w):
     one = Finished(w, hoop_width=100, hoop_height=100)
     review = one.json("review.json")
     sizes = {r["width_mm"]: r for r in review["sizes"]["sizes"]}
-    assert set(sizes) == {50, 75, 100, 125, 150, 200}
+    # The converted size has a row of its own.
+    assert set(sizes) == {50, 60, 75, 100, 125, 150, 200}
     assert sizes[100]["fits_selected_hoop"] and not sizes[125]["fits_selected_hoop"]
     assert (review["sizes"]["advised_width_mm"] or 0) <= 100
     assert sum(v["marks"] for v in review["marks"].values()) >= 2
@@ -414,7 +417,7 @@ def test_more_thread_stops_are_searched_and_only_offered(w):
     pen.rectangle([780, 60, 880, 140], fill=(190, 25, 49))
     out = io.BytesIO()
     im.save(out, "PNG")
-    w.version(out.getvalue(), **{**OBJECTS, "width_mm": 140, "hoop_width": 200})
+    w.version(out.getvalue(), **{**OBJECTS, "width_mm": 105, "hoop_width": 200})
     one = Finished(w, w.v)
     assert one.job["quality"] == "SUPPORTED"
 
@@ -447,3 +450,12 @@ def test_more_thread_stops_are_searched_and_only_offered(w):
     three = Finished(w, yes["id"])
     assert three.job["quality"] == "SUPPORTED"
     assert row(three)["status"] == "TEST_ONLY"
+    # What the Studio says is what the export does.
+    field = Profile(width=200, height=100)
+    for job, works in ((one, False), (three, True)):
+        document = parse(job.read("design.stai").content)
+        if works:
+            assert compile_controller(document, "brother-pr1050x-j5", field)
+        else:
+            with pytest.raises(ValueError, match="long (jump|travel)"):
+                compile_controller(document, "brother-pr1050x-j5", field)
