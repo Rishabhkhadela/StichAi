@@ -268,5 +268,7 @@ Open engineering work:
 - [ ] Draw a missed line or dot in the Studio. The engine accepts such an edit already.
 - [x] Try every offered change before it is offered, so that a changed version can still be sewn.
 - [ ] Finish the complete job of a design with about 1,900 shapes within 180 s. The conversion of patchwork fits, but the checks and previews after it do not.
+- [ ] Read a picture once for all of its versions. Each changed version and each search for more stops reads it again, up to two minutes for a large design. On the development computer this puts r07 above 180 s.
+- [ ] Say in the size table when a larger design would pass 2,000 shapes. Patchwork from 125 mm and coral from 150 mm are refused.
 - [x] Let a person decide each disputed place as artwork or cloth, in both Studios.
 - [x] Offer three ways to sew one artwork, with sizes and the kind of every tiny mark.
