@@ -7,6 +7,7 @@ from celery import Celery
 from celery.signals import worker_ready, worker_shutdown
 from redis import Redis
 
+from .capacity import workers
 from .config import Settings
 from .db import sessions
 from .jobs import reconcile, run
@@ -21,7 +22,7 @@ app.conf.update(
     task_ignore_result=True,
     task_acks_late=True,
     worker_prefetch_multiplier=1,
-    worker_concurrency=cfg.concurrency,
+    worker_concurrency=workers(cfg),
     task_soft_time_limit=cfg.timeout,
     task_time_limit=cfg.timeout + 10,
     worker_max_tasks_per_child=25,
@@ -36,7 +37,13 @@ app.conf.update(
 @worker_shutdown.connect
 def lifecycle(signal=None, **kwargs):
     logging.getLogger("stitchai").info(
-        json.dumps({"event": signal.name if signal else "worker"})
+        json.dumps(
+            {
+                "event": signal.name if signal else "worker",
+                "configured": cfg.concurrency,
+                "allowed": workers(cfg),
+            }
+        )
     )
 
 
@@ -65,10 +72,10 @@ def dispatch():
     while True:
         try:
             # Cap stale broker copies during a worker outage. PostgreSQL retains every request.
-            if broker.llen(cfg.queue) < 100:
-                reconcile(factory, digitize.delay, cfg.active)
-            else:
-                reconcile(factory, digitize.delay, 0)
+            active = cfg.active if broker.llen(cfg.queue) < 100 else 0
+            reconcile(
+                factory, digitize.delay, active, cfg.service_active, cfg.large_active
+            )
             broker.setex("dispatcher:" + cfg.queue, 15, "up")
         except Exception:
             logging.error('{"error":"DISPATCH_UNAVAILABLE"}')

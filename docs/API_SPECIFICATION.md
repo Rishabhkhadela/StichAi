@@ -22,7 +22,7 @@ Open /docs for Swagger UI or /openapi.json for the machine schema. The public /h
 
 Creates return 201. Job, cancel, retry and export acceptance return 202. Reads, rename and archive return 200. Require Idempotency-Key for jobs and exports. Reuse the original key after an uncertain network response. Use distinct keys for intentional reruns. Poll toward SUCCEEDED, FAILED or CANCELLED. A successful inspection may have no stitches or machine file. Review the regions and machine decision before offering downloads.
 
-Error codes distinguish AUTHENTICATION_REQUIRED or INVALID_TOKEN (401), ACCESS_DENIED (403), unavailable resources (404), IDEMPOTENCY_CONFLICT, INVALID_TRANSITION, ARTIFACT_INTEGRITY or RESULTS_UNAVAILABLE (409), byte and dimension caps (413), INVALID_IMAGE or INVALID_CONFIGURATION (422), RATE_LIMITED or QUEUE_FULL (429), and dependency failures (503). The error body contains code and retryable. Async failures are reported on the job and its events.
+Error codes distinguish AUTHENTICATION_REQUIRED or INVALID_TOKEN (401), ACCESS_DENIED (403), unavailable resources (404), IDEMPOTENCY_CONFLICT, INVALID_TRANSITION, ARTIFACT_INTEGRITY or RESULTS_UNAVAILABLE (409), byte and dimension caps (413), INVALID_IMAGE or INVALID_CONFIGURATION (422), RATE_LIMITED or QUEUE_FULL (429), SERVICE_BUSY (503, with Retry-After) when the whole service has too many waiting jobs, and dependency failures (503). The error body contains code and retryable. Async failures are reported on the job and its events.
 
 ## Example session
 

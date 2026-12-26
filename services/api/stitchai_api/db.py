@@ -14,6 +14,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     create_engine,
+    false,
 )
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
@@ -118,6 +119,10 @@ class DigitizingJob(Base):
     number = col(Integer, default=0)
     error = Column(String)
     due = date(index=True, default=now)
+    # Counted against the few large jobs that may run at the same time.
+    large = col(Boolean, default=False, server_default=false())
+    # Handed to the workers. It holds a place until it starts, or until `due`.
+    sent = col(Boolean, default=False, server_default=false())
     updated = date(default=now, onupdate=now, nullable=False)
     __table_args__ = (
         CheckConstraint("progress between 0 and 100"),
@@ -133,6 +138,8 @@ class JobAttempt(Base):
     number = col(Integer)
     ended = date()
     error = Column(String)
+    # From the queue to the start. The run itself is `ended` minus `created`.
+    queued_ms = Column(Integer, nullable=True)
     __table_args__ = (UniqueConstraint("job_id", "number"),)
 
 

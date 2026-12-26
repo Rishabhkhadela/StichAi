@@ -50,6 +50,11 @@ class Settings(BaseSettings):
     timeout: PositiveInt = 180
     active: PositiveInt = 2
     queued: PositiveInt = 12
+    # The two above hold for one person, these for everyone together. Without
+    # `service_active`, the number of workers is the only bound.
+    service_active: PositiveInt | None = None
+    service_queued: int = Field(100, ge=1, le=500)
+    large_active: PositiveInt = 1
     origins: list[str] = []
     log_level: Literal["INFO", "WARNING", "ERROR"] = "INFO"
     download_expiry: PositiveInt = 60
@@ -57,6 +62,9 @@ class Settings(BaseSettings):
     reads_per_minute: PositiveInt = 600
     ingress_per_minute: PositiveInt = 2400
     worker_memory_kib: int = Field(786432, ge=131072, le=8388608)
+    # Memory for all jobs of one worker container. Without it, the limit of the
+    # container or the memory of the computer decides.
+    memory_budget_mib: PositiveInt | None = None
     upload_slots: int = Field(2, ge=1, le=16)
     # Controller test files are for qualified operators. A deployment turns them on.
     experimental: bool = False

@@ -21,7 +21,7 @@ All 14 tables have UUID primary keys and timezone-aware creation timestamps. For
 
 Binary data remains in the object store. Membership, matching project/source and version immutability are enforced in the application. Direct privileged SQL can bypass those application rules. Keep the database off public schemas and restrict credentials. No PostgreSQL row-level security has been tested. See AUTHORIZATION_POLICY.md and DATA_RETENTION_POLICY.md.
 
-Revision 002 adds indexes for workspace history and job dispatch. Revision 003 adds `versions.parent_id` and `versions.change` (where a version comes from) and one table:
+Revision 004 adds `jobs.large`, `jobs.sent` and `attempts.queued_ms` for scheduling. Revision 002 adds indexes for workspace history and job dispatch. Revision 003 adds `versions.parent_id` and `versions.change` (where a version comes from) and one table:
 
 | Table | Ownership and constraints |
 |---|---|

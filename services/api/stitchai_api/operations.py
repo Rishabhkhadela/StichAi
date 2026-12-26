@@ -80,6 +80,19 @@ def summary(s):
                     a.ended.is_not(None)
                 )
             )
+            waited = db.execute(
+                select(func.avg(a.queued_ms), func.max(a.queued_ms))
+            ).one()
+            queued = select(d.JobEvent.job_id, func.max(d.JobEvent.created).label("at"))
+            queued = queued.where(d.JobEvent.state == "QUEUED")
+            since = queued.group_by(d.JobEvent.job_id).subquery()
+            oldest = db.scalar(
+                select(func.min(since.c.at))
+                .join(j, j.id == since.c.job_id)
+                .where(j.state == "QUEUED")
+            )
+            running = j.state.in_(("RUNNING", "CANCEL_REQUESTED"))
+            large = db.scalar(select(func.count()).where(j.large, running))
             reason = d.ValidationSummary.report["reason"].as_string()
             reasons = {}
             for msg, n in db.execute(
@@ -108,6 +121,13 @@ def summary(s):
                 if terminal
                 else None,
                 retry_fraction=retry / total if total else None,
+                active_large=large,
+                # Waiting and running are two figures. The time limit is about running.
+                mean_queued_s=float(waited[0]) / 1000
+                if waited[1] is not None
+                else None,
+                longest_queued_s=waited[1] / 1000 if waited[1] is not None else None,
+                oldest_waiting_s=(d.now() - oldest).total_seconds() if oldest else None,
                 mean_ended_attempt_s=float(seconds) if seconds is not None else None,
                 export_rejections=reasons,
                 worker_max_rss_kib=client.get("rss:" + s.queue),

@@ -385,7 +385,7 @@ def test_migration_matches_models(w):
 
     with w.db() as db:
         ctx = MigrationContext.configure(db.connection())
-        assert ctx.get_current_revision() == "003"
+        assert ctx.get_current_revision() == "004"
         assert not compare_metadata(ctx, d.Base.metadata)
 
 

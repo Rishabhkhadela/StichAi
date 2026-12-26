@@ -9,6 +9,7 @@ from billiard.exceptions import SoftTimeLimitExceeded
 from sqlalchemy import func, select
 
 from . import db as d
+from .capacity import Waiting, choose
 from .config import ENGINE, Design, Problem
 from .pipeline import canonical, process
 
@@ -21,6 +22,8 @@ LEGAL = {
 }
 ACTIVE = ("RUNNING", "CANCEL_REQUESTED")
 RETRY = ("STORAGE_UNAVAILABLE", "WORKER_INTERRUPTED", "PROCESSING_TIMEOUT")
+# Names the lock under which places are given away. Any fixed number does.
+PLACES = 20041
 STAGES = (
     "validating_source",
     "preprocessing",
@@ -72,13 +75,14 @@ class Progress:
         return self.last
 
 
-def event(db, j, state, stage, progress, error=None):
+def event(db, j, state, stage, progress, error=None, elapsed=None):
     if j.state != state and state not in LEGAL.get(j.state, ()):
         raise Problem("INVALID_TRANSITION", 409)
     if state != "QUEUED" and progress < j.progress:
         raise Problem("INVALID_PROGRESS", 409)
     stamp = d.now()
-    elapsed = max(0, int((stamp - j.updated).total_seconds() * 1000))
+    if elapsed is None:
+        elapsed = max(0, int((stamp - j.updated).total_seconds() * 1000))
     j.state, j.stage, j.progress, j.updated, j.error = (
         state,
         stage,
@@ -114,6 +118,7 @@ def event(db, j, state, stage, progress, error=None):
 
 def enqueue(db, j, delay=0):
     j.due = d.now() + timedelta(seconds=delay)
+    j.sent = False
     j.quality = "PENDING"
     if j.machine != "NOT_REQUESTED":
         j.machine = "PENDING"
@@ -131,7 +136,12 @@ def fail(db, j, a, code):
             j.quality = "INVALID"
         if code == "UNSUPPORTED_GEOMETRY":
             j.quality = "UNSUPPORTED"
-        if code in RETRY and j.number < 2:
+        # The same work needs the same time and memory again. A second try helps only
+        # when the job shared the computer, so from now on it counts as a large one.
+        again = j.number < 2 and not (code == "PROCESSING_TIMEOUT" and j.large)
+        if code in ("PROCESSING_TIMEOUT", "WORKER_INTERRUPTED"):
+            j.large = True
+        if code in RETRY and again:
             enqueue(db, j, 2**j.number)
     if j.state != "QUEUED" and j.machine == "PENDING":
         j.machine = "REJECTED"
@@ -151,8 +161,44 @@ def count(db, w, states):
     )
 
 
+def person(workspace):
+    """Who a workspace belongs to: its first owner, else the workspace itself."""
+    m = d.WorkspaceMember
+    owner = (
+        select(m.user_id)
+        .where(m.workspace_id == workspace, m.role == "owner")
+        .order_by(m.created, m.id)
+        .limit(1)
+        .correlate(d.DigitizingJob)
+        .scalar_subquery()
+    )
+    return func.coalesce(owner, workspace)
+
+
+def admit(db, cfg, w):
+    """Refuse a job when a queue is full. The caller holds the lock of the workspace."""
+    J = d.DigitizingJob
+    waiting = select(func.count()).select_from(J).where(J.state == "QUEUED")
+    # More workspaces do not give one person more places.
+    whose = db.scalar(select(person(w)))
+    if db.scalar(waiting.where(person(J.workspace_id) == whose)) >= cfg.queued:
+        raise Problem("QUEUE_FULL", 429)
+    if db.scalar(waiting) >= cfg.service_queued:
+        raise Problem("SERVICE_BUSY", 503)
+
+
+def waited_ms(db, j):
+    since = db.scalar(
+        select(func.max(d.JobEvent.created)).where(
+            d.JobEvent.job_id == j.id, d.JobEvent.state == "QUEUED"
+        )
+    )
+    return max(0, round(1000 * (d.now() - since).total_seconds())) if since else None
+
+
 def run(factory, cfg, store, id, expected_number=None):
     with factory.begin() as db:
+        db.execute(select(func.pg_advisory_xact_lock(PLACES)))
         job = db.get(d.DigitizingJob, id)
         if not job:
             return
@@ -163,13 +209,21 @@ def run(factory, cfg, store, id, expected_number=None):
             return
         if j.state != "QUEUED" or count(db, j.workspace_id, ACTIVE) >= cfg.active:
             return
+        J = d.DigitizingJob
+        # A late copy in the broker must not start one more large job than allowed.
+        others = select(func.count()).where(
+            J.large, J.state.in_(ACTIVE), J.due > d.now()
+        )
+        if j.large and db.scalar(others) >= cfg.large_active:
+            return
         v = db.get(d.DesignVersion, j.version_id)
         src = db.get(d.SourceUpload, v.source_id)
         j.number += 1
-        a = d.JobAttempt(job_id=id, number=j.number)
+        waited = waited_ms(db, j)
+        a = d.JobAttempt(job_id=id, number=j.number, queued_ms=waited)
         db.add(a)
         db.flush()
-        event(db, j, "RUNNING", "starting", 1)
+        event(db, j, "RUNNING", "starting", 1, elapsed=waited)
         j.due = d.now() + timedelta(seconds=cfg.timeout + 30)
     attempt = a.id
     started = perf_counter()
@@ -228,6 +282,8 @@ def run(factory, cfg, store, id, expected_number=None):
             )
         report["publication_ms"] = round(1000 * (perf_counter() - publish), 3)
         report["duration_ms"] = round(1000 * (perf_counter() - started), 3)
+        # Waiting never counts against the time limit.
+        report["queued_ms"] = waited
         with factory.begin() as db:
             job = check(db)
             job.quality, job.machine = report["quality"], report["machine"]
@@ -248,6 +304,8 @@ def run(factory, cfg, store, id, expected_number=None):
             code = "PROCESSING_TIMEOUT"
         elif isinstance(exc, (OSError, httpx.HTTPError)):
             code = "STORAGE_UNAVAILABLE"
+        elif isinstance(exc, MemoryError):
+            code = "RESOURCE_LIMIT_EXCEEDED"
         elif isinstance(exc, ValueError):
             code = (
                 "RESOURCE_LIMIT_EXCEEDED" if "limit" in str(exc) else "INVALID_GEOMETRY"
@@ -265,36 +323,48 @@ def run(factory, cfg, store, id, expected_number=None):
                 logging.warning('{"error":"ORPHAN_PENDING"}')
 
 
-def reconcile(factory, send, active=2):
+def reconcile(factory, send, active=2, service=None, large=None):
     """Reclaim expired attempts and lease pending dispatches for eventual redelivery."""
     J = d.DigitizingJob
     with factory.begin() as db:
-        pending = []
-        reserved = []
+        db.execute(select(func.pg_advisory_xact_lock(PLACES)))
         for j in db.scalars(
             select(J)
-            .where(J.state.in_(ACTIVE + ("QUEUED",)), J.due <= d.now())
+            .where(J.state.in_(ACTIVE), J.due <= d.now())
             .order_by(J.due)
             .limit(50)
             .with_for_update(skip_locked=True)
         ):
-            if j.state != "QUEUED":
-                attempt = db.scalar(
-                    select(d.JobAttempt).where(
-                        d.JobAttempt.job_id == j.id, d.JobAttempt.number == j.number
-                    )
+            attempt = db.scalar(
+                select(d.JobAttempt).where(
+                    d.JobAttempt.job_id == j.id, d.JobAttempt.number == j.number
                 )
-                fail(db, j, attempt, "WORKER_INTERRUPTED")
-            elif (
-                count(db, j.workspace_id, ACTIVE)
-                + sum(w == j.workspace_id for w in reserved)
-                < active
-            ):
-                reserved.append(j.workspace_id)
-                j.due = d.now() + timedelta(seconds=10)
-                pending.append((str(j.id), j.number))
-            else:
-                j.due = d.now() + timedelta(seconds=1)
+            )
+            fail(db, j, attempt, "WORKER_INTERRUPTED")
+        busy, waiting = [], []
+        for id, state, sent, due, big, who in db.execute(
+            select(J.id, J.state, J.sent, J.due, J.large, person(J.workspace_id))
+            .where(J.state.in_(ACTIVE + ("QUEUED",)))
+            .order_by(J.created, J.id)
+        ):
+            if state != "QUEUED" or (sent and due > d.now()):
+                busy.append((who, big))
+            elif due <= d.now():
+                waiting.append(Waiting(id, who, big))
+        chosen = [j.id for j in choose(waiting, busy, active, service, large)]
+        # One that was cancelled meanwhile, or that someone holds, waits for next time.
+        rows = {
+            j.id: j
+            for j in db.scalars(
+                select(J)
+                .where(J.id.in_(chosen), J.state == "QUEUED")
+                .with_for_update(skip_locked=True)
+            )
+        }
+        pending = []
+        for j in (rows[id] for id in chosen if id in rows):
+            j.sent, j.due = True, d.now() + timedelta(seconds=10)
+            pending.append((str(j.id), j.number))
     for id, number in pending:
         try:
             send(id, number)

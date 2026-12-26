@@ -1,15 +1,20 @@
 """What is artwork and what is cloth: the engine beside optional AI models.
 
-    foreground_study.py propose PICTURES MODELS OUT       AI masks (needs onnxruntime)
+    foreground_study.py propose PICTURES MODELS OUT [birefnet] [sam2]
+                                                          AI masks (needs onnxruntime)
+    foreground_study.py convert PICTURES FOLDER           conversions at 100 mm
     foreground_study.py engine PICTURES GRAPHS NAME OUT   masks of finished conversions
     foreground_study.py points PICTURES OUT NAME...       points to label, as sheets
     foreground_study.py score OUT LABELS.json... --names a,b
     foreground_study.py areas PICTURES OUT MODEL ENGINE FOLDER
                                  where a model and the engine disagree, for Studio
+    foreground_study.py same OUT OTHER NAME               do two runs give equal masks
+    foreground_study.py pack FOLDER RESULT.zip            archive with checksums
 
 PICTURES is a manifest with `id`, `file` and `crop` for every case. The AI models are
 no part of the product. They run on this computer, and no picture leaves it. A mask is a
-PNG of the cropped picture, at most `SIDE` pixels wide or high: white is artwork.
+PNG of the cropped picture, at most `SIDE` pixels wide or high: white is artwork. What
+the model itself gave, before size and threshold, is kept beside it under `original`.
 
 The labels come from people or from readers who see only the picture with numbered
 points, never a mask or a result. Half of the points lie anywhere, the others where the
@@ -19,9 +24,17 @@ The files of `areas` can be loaded in both Studios under "Load proposed areas". 
 checks them there. Nothing in the engine reads a mask.
 """
 
+import hashlib
 import json
+import os
+import platform
+import statistics
+import subprocess
 import sys
+import threading
 import time
+import zipfile
+from importlib import metadata
 from pathlib import Path
 
 import numpy as np
@@ -96,13 +109,91 @@ def segments(encoder, decoder, im, grid=20, sure=0.8, most=0.4):
     return found
 
 
-def propose(manifest, models, out):
+def digest(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def peak_memory_mb():
+    """The most memory this program ever used."""
+    if sys.platform == "win32":
+        import psutil
+
+        return psutil.Process().memory_info().peak_pagefile // 2**20
+    import resource
+
+    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024
+
+
+class Card:
+    """Memory of the first graphics card, in MB, read ten times a second."""
+
+    def __init__(self):
+        self.first = self.peak = None
+        ask = "--query-gpu=memory.used --format=csv,noheader,nounits -i 0 -lms 100"
+        try:
+            self.program = subprocess.Popen(
+                ["nvidia-smi", *ask.split()], stdout=subprocess.PIPE, text=True
+            )
+        except OSError:
+            self.program = None
+            return
+        self.reader = threading.Thread(target=self.read, daemon=True)
+        self.reader.start()
+
+    def read(self):
+        for line in self.program.stdout:
+            if line.strip().isdigit():
+                now = int(line)
+                self.first = now if self.first is None else self.first
+                self.peak = max(now, self.peak or 0)
+
+    def close(self):
+        if self.program:
+            self.program.kill()
+            self.program.wait()
+            self.reader.join(5)
+
+
+def surroundings(models, names):
+    """Everything that a repeated run needs to be the same."""
+    versions = {}
+    for name in ("onnxruntime-gpu", "onnxruntime", "numpy", "pillow", "shapely"):
+        try:
+            versions[name] = metadata.version(name)
+        except metadata.PackageNotFoundError:
+            versions[name] = None
+    ask = "--query-gpu=name,driver_version,memory.total --format=csv,noheader"
+    try:
+        cards = subprocess.run(
+            ["nvidia-smi", *ask.split()], capture_output=True, text=True, timeout=30
+        ).stdout.split("\n")
+    except (OSError, subprocess.TimeoutExpired):
+        cards = []
+    files = [p for n in names for p in sorted(Path(models, n).rglob("*.onnx*"))]
+    return dict(
+        date=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        python=platform.python_version(),
+        system=platform.platform(),
+        processors=os.cpu_count(),
+        cards=[c.strip() for c in cards if c.strip()],
+        versions=versions,
+        models={p.relative_to(models).as_posix(): digest(p) for p in files},
+        script_sha256=digest(__file__),
+    )
+
+
+def propose(manifest, models, out, names=("birefnet", "sam2")):
     """AI masks of every picture that has none yet. One model is loaded at a time."""
     import gc
 
     import onnxruntime
-    import psutil
 
+    unknown = set(names) - {"birefnet", "sam2"}
+    if unknown:
+        raise SystemExit(f"unknown models: {sorted(unknown)}")
+    if hasattr(onnxruntime, "preload_dlls"):
+        # Finds the libraries of the graphics card in the installed packages.
+        onnxruntime.preload_dlls()
     options = onnxruntime.SessionOptions()
     options.intra_op_num_threads = 2
     # The reserve of the runtime grows to several gigabytes. This is a little slower.
@@ -114,9 +205,14 @@ def propose(manifest, models, out):
     devices = [n for n in ("CUDA", "CPU") if n + "ExecutionProvider" in here]
     devices = [n + "ExecutionProvider" for n in devices]
 
+    used = set()
+
     def load(name):
         at = str(Path(models, name))
-        return onnxruntime.InferenceSession(at, options, providers=devices)
+        session = onnxruntime.InferenceSession(at, options, providers=devices)
+        # Without fitting libraries the runtime silently takes the processor.
+        used.add(session.get_providers()[0])
+        return session
 
     def promptable():
         parts = "vision_encoder", "prompt_encoder_mask_decoder"
@@ -128,29 +224,116 @@ def propose(manifest, models, out):
         return lambda im: silhouette(cut, im)
 
     at = Path(out, "ai_runtime.json")
+    at.parent.mkdir(parents=True, exist_ok=True)
     facts = json.loads(at.read_text("utf-8")) if at.exists() else {}
+    facts.setdefault("runs", []).append(surroundings(models, names))
     for name, prepare in (("birefnet", remover), ("sam2", promptable)):
+        if name not in names:
+            continue
         mine = facts.setdefault(name, dict(pictures={}))
         todo = [
             c for c in cases(manifest) if not Path(out, name, c["id"] + ".png").exists()
         ]
         if not todo:
             continue
+        card = Card()
         start = time.perf_counter()
+        used.clear()
         work = prepare()
         mine["load_seconds"] = round(time.perf_counter() - start, 1)
+        mine["providers"] = sorted(used)
+        times = []
         for case in todo:
             im, start = picture(case), time.perf_counter()
-            share = save(work(im), im, Path(out, name, case["id"] + ".png"))
-            took = round(time.perf_counter() - start, 1)
-            row = dict(seconds=took, artwork_share=round(share, 4))
+            seen = work(im)
+            times.append(time.perf_counter() - start)
+            original = Path(out, name, "original", case["id"] + ".png")
+            original.parent.mkdir(parents=True, exist_ok=True)
+            tones = np.clip(np.asarray(seen) * 255, 0, 255).round().astype(np.uint8)
+            Image.fromarray(tones).save(original)
+            mask = Path(out, name, case["id"] + ".png")
+            share = save(seen, im, mask)
+            row = dict(
+                seconds=round(time.perf_counter() - start, 2),
+                model_seconds=round(times[-1], 3),
+                artwork_share=round(share, 4),
+                mask_sha256=digest(mask),
+                original_sha256=digest(original),
+            )
             mine["pictures"][case["id"]] = row
-            memory = psutil.Process().memory_info()
-            mine["peak_memory_mb"] = memory.peak_pagefile // 2**20
+            mine["peak_memory_mb"] = peak_memory_mb()
+            mine["card_memory_mb"] = dict(before=card.first, peak=card.peak)
+            # The first picture also pays for the preparation of the card.
+            mine["first_model_seconds"] = round(times[0], 3)
+            if times[1:]:
+                mine["later_model_seconds"] = round(statistics.median(times[1:]), 3)
             print(case["id"], name, row, mine["peak_memory_mb"], "MB", flush=True)
             at.write_text(json.dumps(facts, indent=1), "utf-8")
+        card.close()
         del work
         gc.collect()
+
+
+def convert(manifest, folder):
+    """The object graph of every picture at 100 mm, for a place without conversions."""
+    from concurrent.futures import ProcessPoolExecutor
+
+    todo = [c for c in cases(manifest) if not Path(folder, c["id"] + ".json").exists()]
+    Path(folder).mkdir(parents=True, exist_ok=True)
+    with ProcessPoolExecutor(max(1, min(3, (os.cpu_count() or 2) - 1))) as pool:
+        for line in pool.map(_convert, todo, [folder] * len(todo)):
+            print(line, flush=True)
+
+
+def _convert(case, folder):
+    from stitchai_engine import object_conversion
+    from stitchai_engine.interpret import InterpretConfig
+
+    start = time.perf_counter()
+    cfg = InterpretConfig(width_mm=100, crop=tuple(case["crop"]))
+    try:
+        raw = Path(case["file"]).read_bytes()
+        done = object_conversion.convert(raw, cfg, name=case["id"])
+    except Exception as error:
+        # One refused picture must not cost the results of the others.
+        return f"{case['id']} no result: {error}"
+    text = json.dumps(done.graph.to_dict())
+    Path(folder, case["id"] + ".json").write_text(text, "utf-8")
+    return f"{case['id']} {done.quality} {time.perf_counter() - start:.0f} s"
+
+
+def same(out, other, name):
+    """Compare the masks that two runs have in common, point by point."""
+    rows = {}
+    for at in sorted(Path(other, name).glob("*.png")):
+        a, b = read(out, name, at.stem), read(other, name, at.stem)
+        if a is not None and a.shape == b.shape:
+            rows[at.stem] = dict(
+                equal_files=digest(Path(out, name, at.name)) == digest(at),
+                different_share=float((a != b).mean()),
+            )
+    if not rows:
+        raise SystemExit("the two runs have no picture in common")
+    Path(out, f"repeat_{name}.json").write_text(json.dumps(rows, indent=1), "utf-8")
+    print(json.dumps(rows, indent=1))
+
+
+def pack(folder, result):
+    """One archive with a checksum for every file. Equal files give an equal archive."""
+    folder, result = Path(folder), Path(result)
+    skip = folder / "SHA256SUMS.txt", result
+    files = sorted(p for p in folder.rglob("*") if p.is_file() and p not in skip)
+    if not files:
+        raise SystemExit("nothing to pack")
+    sums = "".join(f"{digest(p)}  {p.relative_to(folder).as_posix()}\n" for p in files)
+    (folder / "SHA256SUMS.txt").write_text(sums, "utf-8", newline="\n")
+    with zipfile.ZipFile(result, "w", zipfile.ZIP_DEFLATED) as z:
+        for p in [*files, folder / "SHA256SUMS.txt"]:
+            # A fixed date, because the archive would differ from run to run otherwise.
+            info = zipfile.ZipInfo(p.relative_to(folder).as_posix())
+            info.compress_type = zipfile.ZIP_DEFLATED
+            z.writestr(info, p.read_bytes())
+    print(len(files), "files", digest(result), result)
 
 
 def engine(manifest, graphs, name, out):
@@ -396,8 +579,14 @@ def areas(manifest, out, model, name, folder):
 
 
 def main(args):
-    if len(args) == 4 and args[0] == "propose":
-        propose(*args[1:])
+    if len(args) >= 4 and args[0] == "propose":
+        propose(*args[1:4], args[4:] or ("birefnet", "sam2"))
+    elif len(args) == 3 and args[0] == "convert":
+        convert(*args[1:])
+    elif len(args) == 4 and args[0] == "same":
+        same(*args[1:])
+    elif len(args) == 3 and args[0] == "pack":
+        pack(*args[1:])
     elif len(args) == 5 and args[0] == "engine":
         engine(*args[1:])
     elif len(args) >= 5 and args[0] == "points":

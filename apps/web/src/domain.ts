@@ -165,6 +165,10 @@ export function explain(code: string) {
         NETWORK: "Could not reach StitchAI. Check the connection and retry.",
         QUEUE_UNAVAILABLE:
           "The queue is unavailable. Retry when it reconnects.",
+        QUEUE_FULL:
+          "You have as many waiting jobs as allowed. Wait until one has started, or cancel one.",
+        SERVICE_BUSY:
+          "Too many jobs are waiting in the whole service. Nothing was lost. Please try again in a minute.",
         JOB_ALREADY_ACTIVE: "Cancel active jobs before archiving.",
         ACCESS_DENIED: "Your workspace role does not allow this action.",
         INVALID_CONFIGURATION: "Review the fields and their limits.",

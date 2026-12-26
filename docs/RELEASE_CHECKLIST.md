@@ -4,7 +4,7 @@
 - Verify local tests, browser evidence, pixel parity, protected holes, strict DST rejection and historical hashes. Require green remote CI, actual image builds and container restart tests.
 - Confirm private HTTPS access, two hosted identities, JWT rotation and recovery, private storage isolation, operational metrics and alerts.
 - Stop new submissions and drain active work before snapshotting. Save a verified matching database and object backup. Never migrate retained data using the disposable downgrade drill.
-- Apply reviewed migrations once. Revision 002 adds indexes only. Estimate lock duration against actual staging volume. Start matching workers, dispatcher, API and Studio. Verify readiness and an authenticated end-to-end conversion.
+- Apply reviewed migrations once. Revision 002 adds indexes only, 003 adds design revisions and approvals, and 004 adds three scheduling columns with defaults. Estimate lock duration against actual staging volume. Start matching workers, dispatcher, API and Studio. Verify readiness and an authenticated end-to-end conversion.
 - Use a release-specific queue. Match versioned engine, input schemas, worker and dispatcher. Preserve immutable source records. Older engine jobs require a compatible worker. Do not rewrite their version marker.
 
 ## Rollback

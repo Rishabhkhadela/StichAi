@@ -22,8 +22,9 @@ from stitchai_schemas import HealthResponse
 from . import db as d
 from . import editing
 from .auth import SupabaseAuth, subject
+from .capacity import is_large
 from .config import ENGINE, Design, Problem, Settings
-from .jobs import ACTIVE, RETRY, count, enqueue, event, locked
+from .jobs import ACTIVE, RETRY, admit, enqueue, event, locked
 from .operations import Window, record
 from .pipeline import canonical, digest, validate
 from .storage import storage
@@ -272,7 +273,7 @@ def error(code, status):
         {"code": code, "retryable": status in (429, 503)}, status_code=status
     )
     response.headers["X-Error-Code"] = code
-    if status == 429:
+    if status == 429 or code == "SERVICE_BUSY":
         response.headers["Retry-After"] = "60"
     if status == 401:
         response.headers["WWW-Authenticate"] = "Bearer"
@@ -664,11 +665,12 @@ def create_app(cfg=None):
             if old.digest != stamp:
                 raise Problem("IDEMPOTENCY_CONFLICT", 409)
             return db.get(d.DigitizingJob, old.job_id)
-        if count(db, w, ("QUEUED",)) >= s.queued:
-            raise Problem("QUEUE_FULL", 429)
+        admit(db, s, w)
+        src = db.get(d.SourceUpload, v.source_id)
         j = d.DigitizingJob(
             workspace_id=w,
             version_id=v.id,
+            large=is_large(v.config, src.size, src.width, src.height),
             machine="PENDING" if body.export else "NOT_REQUESTED",
         )
         db.add(j)
@@ -719,8 +721,7 @@ def create_app(cfg=None):
         j = a.job(jid, True)
         if j.state != "FAILED" or j.error not in RETRY or j.number >= 3:
             raise Problem("RETRY_NOT_ALLOWED", 409)
-        if count(a.db, j.workspace_id, ("QUEUED",)) >= s.queued:
-            raise Problem("QUEUE_FULL", 429)
+        admit(a.db, s, j.workspace_id)
         enqueue(a.db, j)
         return a.save(j, j.workspace_id, "retry")
 
@@ -801,7 +802,7 @@ def create_app(cfg=None):
         """Save a version to compare: small changes at this size, or a larger size."""
         j, v, p, graph, review = finished(a, jid, body.expected)
         old = Design(**v.config)
-        change = dict(kind=body.mode)
+        change: dict = dict(kind=body.mode)
         if body.mode == "optimized":
             titles, groups = editing.optimized(review, graph)
             config = editing.revised(old, graph, groups)
