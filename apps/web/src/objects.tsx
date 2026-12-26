@@ -574,7 +574,9 @@ export function Objects({
     approved = !!useApproval(j).data?.approved,
     [shown, show] = useState(false),
     image = files.find((f) => f.name === "normalized.png")?.id,
-    picture = useImage(shown && image ? `artifacts/${image}/download` : undefined);
+    picture = useImage(
+      shown && image ? `artifacts/${image}/download` : undefined,
+    );
   const spool = (c: string) =>
     "T" + (review.threads.findIndex((t) => t.color === c) + 1);
   const names = (text: string) => text.replace(/\bink-\d+\b/g, spool);
@@ -622,7 +624,10 @@ export function Objects({
       </details>
       {places && review.picture && (
         <details onToggle={(e) => show(e.currentTarget.open)}>
-          <summary>Artwork or cloth · {places.length} places</summary>
+          <summary>
+            Artwork or cloth · {places.length}{" "}
+            {places.length === 1 ? "place" : "places"}
+          </summary>
           <Places
             rows={places}
             canvas={review.picture}

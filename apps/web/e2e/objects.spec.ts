@@ -17,6 +17,23 @@ async function finished(p: Page, before = "") {
   await expect(button(p, "Objects")).toBeVisible();
   return p.url();
 }
+async function signIn(p: Page, name: string) {
+  await p.goto("/login");
+  await p.getByLabel("Email address").fill(name + "@test.invalid");
+  await p.getByLabel("Password").fill(process.env.STUDIO_BROWSER_TEST!);
+  await button(p, "Sign in").click();
+  await p.getByLabel("Workspace name").fill("Studio of " + name);
+  await button(p, "Create workspace").click();
+  await expect(p.locator("h1")).toHaveText("Dashboard");
+}
+async function upload(p: Page, name: string, width: string) {
+  await button(p, "New design").click();
+  await p.getByLabel("Project name").fill(name);
+  await p.getByLabel("Upload artwork").setInputFiles(root + `/${name}.png`);
+  await expect(p.locator(".drop img")).toBeVisible();
+  await button(p, "Continue").click();
+  await p.getByLabel("Design width").fill(width);
+}
 test("Objects, decisions and versions in the hosted editor", async ({
   page: p,
 }) => {
@@ -25,20 +42,8 @@ test("Objects, decisions and versions in the hosted editor", async ({
   p.on("response", (r) => {
     if (r.status() >= 500) failures.push(r.status() + " " + r.url());
   });
-  await p.goto("/login");
-  await p.getByLabel("Email address").fill("objects@test.invalid");
-  await p.getByLabel("Password").fill(process.env.STUDIO_BROWSER_TEST!);
-  await button(p, "Sign in").click();
-  await p.getByLabel("Workspace name").fill("Object studio");
-  await button(p, "Create workspace").click();
-  await expect(p.locator("h1")).toHaveText("Dashboard");
-
-  await button(p, "New design").click();
-  await p.getByLabel("Project name").fill("Layers");
-  await p.getByLabel("Upload artwork").setInputFiles(root + "/layers.png");
-  await expect(p.locator(".drop img")).toBeVisible();
-  await button(p, "Continue").click();
-  await p.getByLabel("Design width").fill("60");
+  await signIn(p, "objects");
+  await upload(p, "layers", "60");
   await expect(p.getByLabel("Read artwork as")).toHaveValue("auto");
   await p.getByLabel("Read artwork as").selectOption("objects");
   await shot(p, "objects-settings");
@@ -88,14 +93,18 @@ test("Objects, decisions and versions in the hosted editor", async ({
   // 3. All small changes together, then the owner's approval.
   await open(p, /^Versions to compare/);
   await shot(p, "objects-compare");
-  await button(p, "Prepare the optimized version").click();
+  await open(p, "Three ways to sew it");
+  await button(p, "Prepare Professional Embroidery").click();
   await finished(p, second);
   await button(p, "Objects").click();
   await open(p, /^Versions to compare/);
   await expect(p.locator("table th button")).toHaveCount(3);
-  await expect(p.locator("table")).toContainText("Other color, edges included");
-  await expect(p.locator("table")).not.toContainText("…");
-  await expect(p.locator("table")).not.toContainText("undefined");
+  const versions = p
+    .locator("table")
+    .filter({ hasText: "Outside the drawing" });
+  await expect(versions).toContainText("Other color, edges included");
+  await expect(versions).not.toContainText("…");
+  await expect(versions).not.toContainText("undefined");
   await shot(p, "objects-three-versions");
   await button(p, "Approve this artwork").click();
   await expect(p.getByText(/^Approved on/)).toBeVisible();
@@ -115,6 +124,66 @@ test("Objects, decisions and versions in the hosted editor", async ({
   // 5. Usable on a phone without sideways scrolling.
   await p.setViewportSize({ width: 390, height: 844 });
   await shot(p, "objects-phone");
+  expect(
+    await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+  ).toBe(true);
+  expect(failures).toEqual([]);
+});
+
+test("Disputed places, sizes and the production version", async ({
+  page: p,
+}) => {
+  const failures: string[] = [];
+  p.on("pageerror", (e) => failures.push(e.message));
+  await signIn(p, "places");
+  await upload(p, "pale", "80");
+  await p.getByLabel("Read artwork as").selectOption("objects");
+  await button(p, "Continue").click();
+  await button(p, "Continue").click();
+  await button(p, "Generate stitches").click();
+
+  // 1. Pale paint waits for a person. Nothing is chosen beforehand.
+  const first = await finished(p);
+  await button(p, "Objects").click();
+  await open(p, /^Artwork or cloth/);
+  const map = p.getByRole("img", { name: "Artwork with the disputed places" });
+  await expect(map.locator("polygon").first()).toBeVisible();
+  const decide = p.getByRole("button", { name: /^Make a version with \d/ });
+  await expect(decide).toBeDisabled();
+  await expect(p.locator('fieldset input[type="radio"]:checked')).toHaveCount(
+    0,
+  );
+  await map.scrollIntoViewIfNeeded();
+  await shot(p, "places-open");
+  for (const box of await p.getByLabel("Artwork: it has to be sewn").all())
+    await box.check();
+  await decide.click();
+
+  // 2. The decided version is sewn and compared again.
+  await finished(p, first);
+  await button(p, "Objects").click();
+  await expect(p.getByText(/^Changed in this version/)).toBeVisible();
+  await open(p, "Which size shows how much");
+  await expect(p.getByText("(this version)")).toBeVisible();
+  await expect(p.locator("table").first()).not.toContainText("undefined");
+  await open(p, "Three ways to sew it");
+  await shot(p, "places-decided");
+  const audit = await new AxeBuilder({ page: p })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  expect(
+    audit.violations.map((v) => [v.id, v.nodes.map((n) => n.target)]),
+  ).toEqual([]);
+
+  // 3. The first version still has its open question.
+  await p.goto(first);
+  await finished(p);
+  await button(p, "Objects").click();
+  await open(p, /^Artwork or cloth/);
+  await expect(p.locator('fieldset input[type="radio"]:checked')).toHaveCount(
+    0,
+  );
+  await p.setViewportSize({ width: 390, height: 844 });
   expect(
     await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
   ).toBe(true);

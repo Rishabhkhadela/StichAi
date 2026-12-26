@@ -12,6 +12,7 @@ from benchmark_phase11 import artwork
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from pale_artwork import pale
 from PIL import Image, ImageDraw
 from stitchai_api.config import Settings
 from stitchai_api.main import create_app
@@ -27,7 +28,7 @@ pub = json.loads(jwt.algorithms.ECAlgorithm.to_jwk(private.public_key()))
 api.state.auth.keys.fetch_data = lambda: {
     "keys": [{**pub, "kid": "studio", "alg": "ES256", "use": "sig"}]
 }
-users = {x + "@test.invalid": str(uuid4()) for x in ["studio", "guest", "expired", "objects"]}
+users = {x + "@test.invalid": str(uuid4()) for x in ["studio", "guest", "expired", "objects", "places"]}
 if os.getenv("STUDIO_RECOVERY_SUBJECT"):
     from uuid import UUID
 
@@ -101,6 +102,7 @@ pen.ellipse([150 * k, 92 * k, 190 * k, 132 * k], fill=(190, 25, 49))
 for x in (188, 228):
     pen.rectangle([x * k, 20 * k, (x + 2) * k, 22 * k], fill=(190, 25, 49))
 im.resize((240, 140), Image.Resampling.LANCZOS).save(tmp / "layers.png")
+(tmp / "pale.png").write_bytes(pale())
 uvicorn.run(
     CORSMiddleware(
         api,

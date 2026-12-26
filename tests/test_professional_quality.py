@@ -562,3 +562,18 @@ def test_a_merge_never_uses_a_thread_twice():
     assert [p["threads"] for p in used] == [["wine", "red"]]
     assert {o.id: o.color for o in after.objects}["small"] == "red"
     assert {o.id: o.color for o in after.objects}["red"] == "red"
+
+
+def test_the_converted_size_always_has_a_row_of_its_own():
+    image = Image.new("RGB", (300, 200), "white")
+    ImageDraw.Draw(image).rectangle((20, 20, 280, 180), fill=(24, 40, 110))
+    out = io.BytesIO()
+    image.save(out, "PNG")
+    from stitchai_engine.interpret import InterpretConfig, interpret
+
+    for width, rows in ((64, 7), (75, 6)):
+        graph = interpret(out.getvalue(), InterpretConfig(width_mm=width))
+        found = size_advice.advise(out.getvalue(), graph, digitize(graph)[0])["sizes"]
+        widths = [r["width_mm"] for r in found]
+        assert widths == sorted(widths) and len(widths) == rows
+        assert [r["width_mm"] for r in found if not r["estimated"]] == [width]

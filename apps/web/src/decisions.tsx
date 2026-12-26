@@ -184,7 +184,12 @@ export function SizeTable({ d }: { d: Sizes }) {
           : "No size of this field shows enough of the details."}{" "}
         {d.why}.
       </p>
-      <div className="compare">
+      <div
+        className="compare"
+        tabIndex={0}
+        role="region"
+        aria-label="What each width could show"
+      >
         <table>
           <thead>
             <tr>
@@ -205,7 +210,7 @@ export function SizeTable({ d }: { d: Sizes }) {
                 </th>
                 <td>{(100 * s.details_share).toFixed(1)}%</td>
                 <td>
-                  {s.openings_open} of {s.openings}
+                  {s.openings ? `${s.openings_open} of ${s.openings}` : "none"}
                 </td>
                 <td>{s.stitches.toLocaleString("en")}</td>
                 <td>{s.color_changes} changes</td>
@@ -276,9 +281,9 @@ export function Ways({
   return (
     <div className="stack">
       <p>
-        <b>Maximum Fidelity</b>{" "}
-        {changed ? "" : "This is the version you see. "}It sews what the picture
-        shows. What thread cannot show stays listed with the reason.
+        <b>Maximum Fidelity</b> {changed ? "" : "This is the version you see. "}
+        It sews what the picture shows. What thread cannot show stays listed
+        with the reason.
       </p>
       <p>
         <b>Professional Embroidery</b> Small marks grow to one stitch, narrow

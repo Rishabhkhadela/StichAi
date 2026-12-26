@@ -122,6 +122,9 @@ def advise(raw, graph, document, *, sizes=SIZES, hoop=None, seen=None, rows=None
     """
     if hoop is not None and (len(hoop) != 2 or min(hoop) <= 0):
         raise GraphError("a hoop has a width and a height")
+    if all(abs(size / graph.width_mm - 1) > 0.02 for size in sizes):
+        # The converted size is the only measured one, so it always has a row.
+        sizes = sorted((*sizes, round(graph.width_mm, 1)))
     v = seen or scene(raw, graph, document)
     if rows is None:
         rows = mark_meaning.classify(raw, graph, document, v)
