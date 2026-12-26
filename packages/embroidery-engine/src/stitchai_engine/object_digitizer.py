@@ -457,6 +457,32 @@ def plan_object(o, *, near=None, fabric=None):
     return _planned(o, near, fabric)
 
 
+def holds(o, plan):
+    """Whether the technique of an older plan still sews this changed object completely.
+
+    One quick try. It answers for a proposal, the real plan is made later.
+    """
+    used = [t for t in plan["object"]["attempts"] if t.get("full")]
+    if not used or o.intent.guide:
+        return False
+    way = next(
+        (t for t in used if t["technique"] == plan["object"]["technique"]), used[-1]
+    )
+    technique, pitch = way["technique"], way["spacing_mm"]
+    try:
+        got = _attempt(o, technique, None, pitch, way["turned_deg"])
+        if technique in LINES:
+            full = got[5]["missing_length_mm"] < 0.5
+        else:
+            if 0.6 <= got[5]["area_ratio"] < TARGET + 0.004:
+                got, _ = _repaired(o, got, pitch)
+            full = got[5]["area_ratio"] >= TARGET
+        # Refuses what no machine could sew.
+        return full and not _checked(o, *got[:5])[2]
+    except ValueError:
+        return False
+
+
 def _guided(o, near, fabric):
     """Rows along the chosen line. If they cannot be sewn, straight rows wait for review."""
     why, good = [], None

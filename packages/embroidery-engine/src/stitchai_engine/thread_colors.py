@@ -13,7 +13,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from . import linework
-from .source_audit import _lab, scene
+from .source_audit import _lab, _lab_picture, scene
 
 # Smallest distance of the two groups in CIE Lab, and its part in hue alone.
 APART, HUE = 6.5, 4.0
@@ -30,7 +30,7 @@ EMPTY = 0.4
 
 def measured(graph, v):
     """{object id: (thread, area in mm², typical Lab color in the picture)}."""
-    lab = _lab(v.rgb.astype(np.float32))
+    lab = _lab_picture(v.rgb)
     h, w = lab.shape[:2]
     out = {}
     for o in graph.active:

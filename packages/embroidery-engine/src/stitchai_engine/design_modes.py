@@ -31,10 +31,11 @@ from . import (
     thread_colors,
 )
 from .interpret import InterpretConfig, interpret
-from .object_conversion import differences, hold_for_review
-from .object_digitizer import color_blocks, digitize, plan_object, region_id
+from .object_conversion import THREAD_COLOR, differences, hold_for_review
+from .object_digitizer import color_blocks, digitize, holds, plan_object, region_id
 from .object_graph import MOST_EDITS, GraphError, apply_edits
-from .source_audit import _lab, scene
+from .sequencing import SequencingConfig
+from .source_audit import COLOR_LIMIT, _lab, _typical, scene, solid_tones
 
 MODES = ("fidelity", "optimized", "enlarged")
 TITLES = dict(
@@ -64,6 +65,20 @@ FIELDS = (
 EDGE = 3.0
 # Two threads closer than this in CIE76 are hard to tell apart when sewn.
 CLOSE_THREADS = 22.0
+# A merge is offered only when the comparison with the picture will accept it for sure:
+# this much below its limit for one thread, and this share of the area far off at most.
+SPARE = 3.0
+FAR_OFF = 0.01
+# So many openings are offered at once, the largest first. Each one is tried beforehand.
+MOST_OPENINGS = 40
+# Where the quick try fails, so many objects get a complete new plan instead.
+FULL_TRIES = 8
+# A design with more shapes than this takes long enough. It gets a third of both.
+MANY_SHAPES = 1000
+# A drawn spot of this many square millimeters inside an opening counts as a mark.
+ISLAND = 0.05
+# So many shapes can be sewn in one design.
+MOST_SHAPES = SequencingConfig().max_paths
 
 
 @dataclass
@@ -117,16 +132,28 @@ def _marks(graph, meaning=None):
     uncertain meaning is offered like a drawn one, so that a person sees it.
     """
     groups = dict(grow=([], []), specks=([], []), noise=([], []))
-    kinds = {}
-    for o in graph.active:
-        if o.kind != "mark":
-            continue
-        shape = linework.visible(o)
+    kinds, waiting = {}, 0
+    marks = [(o, linework.visible(o)) for o in graph.active if o.kind == "mark"]
+    room = MOST_SHAPES - (len(graph.active) - len(marks))
+    if room < len(marks):
+        # Not all can become a shape. What is surely drawn and larger comes first.
+        rows = meaning or {}
+        marks.sort(
+            key=lambda m: (
+                not rows.get(m[0].id, dict(meant=True))["meant"],
+                -m[1].area,
+                m[0].id,
+            )
+        )
+    for o, shape in marks:
         scale = linework.mark_scale(shape)
         _, _, long, short = linework.bar(shape)
         row = (meaning or {}).get(o.id)
         drawn = row is None or row["meant"] or row["meaning"] == "uncertain"
         key = "specks" if scale > LARGEST_GROWTH else "grow" if drawn else "noise"
+        if key == "grow" and len(groups["grow"][0]) >= room:
+            waiting += 1
+            continue
         edits, notes = groups[key]
         place = len(edits)
         edits.append(dict(op="grow_mark" if key == "grow" else "exclude", object=o.id))
@@ -159,7 +186,14 @@ def _marks(graph, meaning=None):
                 title=f"Enlarge {len(edits)} very small marks to one stitch",
                 reason=(
                     "They are smaller than one stitch. The largest change is "
-                    f"{most:.1f} times. Without this they stay out." + seen_as("grow")
+                    f"{most:.1f} times. Without this they stay out."
+                    + (
+                        f" {waiting} more stay out, because one design holds"
+                        f" {MOST_SHAPES:,} shapes."
+                        if waiting
+                        else ""
+                    )
+                    + seen_as("grow")
                 ),
                 visible_change=(
                     "each mark becomes a short line, up to "
@@ -241,16 +275,27 @@ def _directions(graph, plans=None):
     )
 
 
-def _openings(graph, limits, seen, floor=0.35):
-    """Openings that can stay open when the stitches around them step back a little."""
+def _openings(graph, limits, seen, plans=None, floor=0.35):
+    """Openings that can stay open when the stitches around them step back a little.
+
+    With the plans of the present version, an opening is offered only when every object
+    around it can still be sewn completely.
+    """
     edits, notes = [], []
     objects = {o.id: o for o in graph.active}
-    for row in limits["features"]:
-        if row["feature"] != "opening" or not row["objects"]:
-            continue
+    rows = [
+        r
+        for r in limits["features"]
+        if r["feature"] == "opening" and r["objects"] and r["local_width_mm"] >= floor
+    ]
+    rows.sort(key=lambda r: (-r["size_mm"][0] * r["size_mm"][1], r["at_mm"]))
+    most = MOST_OPENINGS // (3 if len(objects) > MANY_SHAPES else 1)
+    looked = 0
+    for row in rows:
+        if len(notes) == most:
+            break
+        looked += 1
         width = row["local_width_mm"]
-        if width < floor:
-            continue
         outline = _outline(seen, row["at_mm"])
         if outline is None:
             continue
@@ -279,23 +324,76 @@ def _openings(graph, limits, seen, floor=0.35):
                     edits=list(range(place, len(edits))),
                 )
             )
-    if not edits:
+    found = dict(edits=edits, details=notes)
+    if plans:
+        found = _sewable(graph, found, plans)
+    notes = found["details"]
+    if not notes:
         return None
+    more = len(rows) - looked
     return dict(
+        found,
         key="widen_openings",
         title=f"Keep {len(notes)} narrow openings visible",
         reason=(
             "Thread would close them. The stitches beside each one step back by up to "
             f"{max(n['to_mm'] - n['from_mm'] for n in notes) / 2:.2f} mm."
+            + (f" {more} smaller ones are only listed." if more else "")
         ),
         visible_change="these openings look slightly wider than drawn",
-        edits=edits,
-        details=notes,
+    )
+
+
+def _sewable(graph, proposal, plans):
+    """The openings whose objects can all be sewn completely afterwards.
+
+    Where an object cannot, the smaller half of its openings goes first.
+    """
+    good = {k for k, p in plans.items() if p["status"] == "supported"}
+    tried, full = {}, FULL_TRIES // (3 if len(graph.active) > MANY_SHAPES else 1)
+    while proposal["edits"]:
+        trial, kept = _trial(graph, proposal)
+        whole = set(kept)
+        lost = {
+            n
+            for n, d in enumerate(proposal["details"])
+            if not whole.issuperset(d["edits"])
+        }
+        at = {}
+        for n, d in enumerate(proposal["details"]):
+            for k in d["edits"]:
+                at.setdefault(proposal["edits"][k]["object"], []).append(n)
+        for o in () if lost else trial.active:
+            if o.id not in at or o.id not in good:
+                continue
+            if tried.get(o.id, (None,))[0] != o:
+                fits = holds(o, plans[o.id])
+                if not fits and full:
+                    full -= 1
+                    fits = _complete(plan_object(o, fabric=graph.metrics.get("fabric")))
+                tried[o.id] = o, fits
+            if not tried[o.id][1]:
+                lost.update(at[o.id][len(at[o.id]) // 2 :])
+        if not lost:
+            break
+        gone = {k for n in lost for k in proposal["details"][n]["edits"]}
+        proposal = _part(
+            proposal, [k for k in range(len(proposal["edits"])) if k not in gone]
+        )
+    return proposal
+
+
+def _complete(plan):
+    return bool(plan["layers"]) and all(
+        i["code"] == "source_difference" for i in plan["issues"]
     )
 
 
 def _outline(seen, at):
-    """Outline in millimeters of the bare spot of the picture around a point."""
+    """Outline in millimeters of the bare spot of the picture around a point.
+
+    None where something drawn lies inside it. That would lose its thread.
+    """
     bare = ~seen.ink & ~seen.outside
     px, py = seen.pixel(*at)
     x, y = int(px), int(py)
@@ -313,16 +411,45 @@ def _outline(seen, at):
     found = imaging.field_polygons(field_, 0.0, minimum_area=1.0)
     if not found:
         return None
-    ring = max(found, key=lambda g: g.area).exterior.coords
+    spot = max(found, key=lambda g: g.area)
+    if sum(Polygon(ring).area for ring in spot.interiors) * seen.unit**2 > ISLAND:
+        return None
+    ring = spot.exterior.coords
     return Polygon([seen.place(u + x0, v + y0) for u, v in ring]).buffer(0)
 
 
-def _threads(graph):
+def _joined(solid, colors, keep, drop):
+    """What the comparison will say when `keep` also sews the parts of `drop`.
+
+    Returns (distance of the usual color from the spool, share of the area far off).
+    """
+    (a, mine), (b, other) = solid[keep], solid[drop]
+    if not b:
+        return 0.0, 0.0
+    spool = np.array(colors[keep], dtype=np.float32)
+    parts = []
+    for area, seen in ((a, mine), (b, other)):
+        n = round(4000 * area / (a + b))
+        if n and len(seen):
+            parts.append(seen[np.linspace(0, len(seen) - 1, n).astype(int)])
+    error = _typical(np.concatenate(parts), spool)[1]
+    far = np.linalg.norm(_lab(other) - _lab(spool[None]), axis=1) > COLOR_LIMIT
+    whole = sum(area for area, _ in solid.values())
+    return error, float(far.mean()) * b / whole
+
+
+def _threads(graph, seen=None):
     """Pairs of threads that look nearly alike, the closest first.
 
     Merging saves one spool. A pair is offered only when every object can change its
-    thread, because the rest would keep the spool on the machine.
+    thread, because the rest would keep the spool on the machine. With the picture, the
+    thread of the larger solid area stays, and a pair that the comparison would refuse
+    is not offered.
     """
+    known = getattr(seen, "merges", None)
+    if known and known[0] is graph:
+        return copy.deepcopy(known[1])
+    solid = solid_tones(seen) if getattr(seen, "rgb", None) is not None else None
     names = sorted({o.color for o in graph.active if o.kind != "mark"})
     lab = {n: _lab(np.array([graph.colors[n]], dtype=np.float32))[0] for n in names}
     out = []
@@ -338,11 +465,23 @@ def _threads(graph):
                 for n in (a, b)
             }
             keep, drop = (a, b) if sizes[a] >= sizes[b] else (b, a)
+            facts = {}
+            if solid:
+                if solid[drop][0] > solid[keep][0]:
+                    keep, drop = drop, keep
+                error, far = _joined(solid, graph.colors, keep, drop)
+                if error > THREAD_COLOR - SPARE or far > FAR_OFF:
+                    continue
+                facts = dict(
+                    solid_mm2=[round(solid[n][0], 1) for n in (drop, keep)],
+                    far_off=round(far, 4),
+                )
             moved = [o.id for o in graph.active if o.color == drop]
             out.append(
                 dict(
                     key=f"merge_{drop}_into_{keep}",
                     threads=[drop, keep],
+                    **facts,
                     difference=round(gap, 1),
                     title=f"Use thread {keep} for {drop} as well",
                     reason=(
@@ -360,7 +499,11 @@ def _threads(graph):
                 )
             )
     out.sort(key=lambda p: (p["difference"], p["key"]))
-    return [p for p in out if _applied(graph, p)[0]["edits"]]
+    out = [p for p in out if _trial(graph, p)[1]]
+    if solid:
+        # Both lists of offers name the merges.
+        seen.merges = graph, copy.deepcopy(out)
+    return out
 
 
 def _tones(graph, seen):
@@ -410,10 +553,10 @@ def proposals(graph, limits, seen, document=None, rows=None):
     plans = {p["object"]["id"]: p for p in (document or {}).get("plans", ())}
     found = [
         *_marks(graph, meanings(graph, seen, rows)),
-        _openings(graph, limits, seen),
+        _openings(graph, limits, seen, plans),
         _directions(graph, plans),
         *(_tones(graph, seen) if getattr(seen, "rgb", None) is not None else ()),
-        *_threads(graph),
+        *_threads(graph, seen),
     ]
     return [p for p in found if p]
 
@@ -452,7 +595,7 @@ def economies(graph, seen, rows=None):
         for p in _marks(graph, meanings(graph, seen, rows))
         if p["key"] in ("leave_out_noise", "leave_out_specks")
     ]
-    return found + left + _threads(graph)
+    return found + left + _threads(graph, seen)
 
 
 # --- candidates ----------------------------------------------------------------
@@ -562,15 +705,24 @@ def production(raw, better, *, progress=lambda *_: None):
 
 def economized(graph, offered):
     """(changes that work together, the graph with them) from what `economies` found."""
-    used, gone = [], set()
+    used, gone, taken, far = [], set(), {}, 0.0
     for p in offered:
         # A merge can use up a thread that another merge was meant to keep or to drop.
-        if gone & set(p.get("threads", ())):
+        # A thread that already took over another one stays as well. Otherwise small
+        # differences would add up to a color that nobody was asked about.
+        drop, keep = p.get("threads") or (None, None)
+        if gone & {drop, keep} - {None} or drop in taken:
+            continue
+        part, main = p.get("solid_mm2", (0, 0))
+        more, off = taken.get(keep, 0) + part, far + p.get("far_off", 0)
+        if keep in taken and more > main / 2 or off > FAR_OFF:
             continue
         kept, graph = _applied(graph, p)
         if kept["edits"]:
             used.append(kept)
-            gone.update(p.get("threads", ())[:1])
+            if drop is not None:
+                gone.add(drop)
+                taken[keep], far = more, off
     return used, graph
 
 
@@ -579,8 +731,8 @@ def usable(graph, proposal):
     return _applied(graph, proposal)[0]
 
 
-def _applied(graph, proposal):
-    """The usable part of a proposal, and the graph with it.
+def _trial(graph, proposal):
+    """(a graph with every edit that fits, their places). For looking only.
 
     Edits that fit are applied together. Where one does not fit, halves are tried, so
     that every other edit still gets in. The result is the same as one after another.
@@ -597,7 +749,8 @@ def _applied(graph, proposal):
                 return done, places
         except GraphError:
             pass
-        if len(places) == 1:
+        if len(places) == 1 or "threads" in proposal:
+            # Half a merge changes colors and saves no spool. It is not even tried.
             return graph, []
         middle = len(places) // 2
         graph, first = split(graph, places[:middle])
@@ -609,8 +762,13 @@ def _applied(graph, proposal):
         trial, good = split(trial, list(range(at, min(len(edits), at + MOST_EDITS))))
         kept += good
     if "threads" in proposal and len(kept) < len(edits):
-        # Half a merge changes colors and saves no spool.
-        return _part(proposal, []), graph
+        return graph, []
+    return trial, kept
+
+
+def _applied(graph, proposal):
+    """The usable part of a proposal, and the graph with it."""
+    edits, kept = proposal["edits"], _trial(graph, proposal)[1]
     # Trials leave no trace in the history: one revision for each full set of edits.
     for at in range(0, len(kept), MOST_EDITS):
         graph = apply_edits(graph, [edits[n] for n in kept[at : at + MOST_EDITS]])

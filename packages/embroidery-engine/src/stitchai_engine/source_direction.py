@@ -10,7 +10,7 @@ what the reading decided.
 
 import colorsys
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -217,10 +217,18 @@ def picture(seen, side=900):
     A color stands for a direction, as the four strokes below show. Gray means that the
     picture shows no clear direction there.
     """
-    left, right, wheel = maps(seen)
-    gap = np.ones((left.shape[0], max(4, left.shape[1] // 50), 3))
-    both = np.concatenate([left, gap, right], axis=1)
-    im = Image.fromarray((both * 255).astype(np.uint8))
+    h, w = seen.inside.shape
+    both = np.empty((h, 2 * w + max(4, w // 50), 3), dtype=np.uint8)
+    # A few rows at a time. The whole picture in fractions would need most of a worker.
+    for y in range(0, h, imaging.BAND):
+        rows = slice(y, y + imaging.BAND)
+        parts = {
+            k: getattr(seen, k)[rows] for k in ("angle", "sure", "turned", "inside")
+        }
+        left, right, wheel = maps(replace(seen, **parts))
+        gap = np.ones((len(left), both.shape[1] - 2 * w, 3))
+        both[rows] = np.concatenate([left, gap, right], axis=1) * 255
+    im = Image.fromarray(both)
     im.thumbnail((2 * side, side), Image.Resampling.BOX)
     out = Image.new("RGB", (im.width, im.height + 44), "white")
     out.paste(im, (0, 0))

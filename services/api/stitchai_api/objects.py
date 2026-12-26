@@ -1,6 +1,8 @@
 """Object interpretation behind the same report, files and gates as the region path."""
 
 import json
+import math
+from dataclasses import replace
 from time import perf_counter
 
 from PIL import Image, ImageDraw
@@ -54,13 +56,22 @@ def _picture(graph, size):
                 w = max(1, round(max(s.widths) / mm))
                 pen.line([px(p) for p in s.points], fill=rgb, width=w)
             continue
-        layer = Image.new("L", size)
-        brush = ImageDraw.Draw(layer)
         g = o.polygon
-        brush.polygon([px(p) for p in g.exterior.coords], fill=255)
+        outer = [px(p) for p in g.exterior.coords]
+        # Only the part of the picture that this object touches.
+        x0 = max(0, math.floor(min(p[0] for p in outer)) - 1)
+        y0 = max(0, math.floor(min(p[1] for p in outer)) - 1)
+        x1 = min(size[0], math.ceil(max(p[0] for p in outer)) + 2)
+        y1 = min(size[1], math.ceil(max(p[1] for p in outer)) + 2)
+        if x1 <= x0 or y1 <= y0:
+            continue
+        layer = Image.new("L", (x1 - x0, y1 - y0))
+        brush = ImageDraw.Draw(layer)
+        brush.polygon([(x - x0, y - y0) for x, y in outer], fill=255)
         for ring in g.interiors:
-            brush.polygon([px(p) for p in ring.coords], fill=0)
-        im.paste(Image.new("RGBA", size, rgb), (0, 0), layer)
+            hole = [px(p) for p in ring.coords]
+            brush.polygon([(x - x0, y - y0) for x, y in hole], fill=0)
+        im.paste(rgb, (x0, y0, x1, y1), layer)
     return im
 
 
@@ -236,7 +247,11 @@ def process_objects(data, c, s, stage, export, *, why="chosen by user"):
     except ValueError as error:
         raise Problem("RESOURCE_LIMIT_EXCEEDED", 413) from error
     limit(len(native) <= s.artifact_bytes)
-    published = verify(parse(native))
+    # What is published is read back, checked and used from here on. Two copies of a
+    # large design would need more memory than a worker has, so the first one goes.
+    doc = result = replace(result, document=None)
+    doc = verify(parse(native))
+    result = replace(result, document=doc)
     files["design.stai"] = native
     files["object_graph.json"] = canonical(graph.to_dict())
     files["source_audit.json"] = canonical(result.audit)
@@ -284,7 +299,7 @@ def process_objects(data, c, s, stage, export, *, why="chosen by user"):
         dict(status=status.lower(), reason=reason)
     )
     tick("rendering", files["export_validation.json"])
-    scene = load_scene(stai=published, limit=s.events)
+    scene = load_scene(stai=doc, limit=s.events)
     steps = json.loads(files.get("quantization.json", b"[]"))
     previous = [0.0, 0.0]
     for event, step in zip(scene["events"], steps, strict=True) if steps else ():

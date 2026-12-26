@@ -31,6 +31,8 @@ from .object_order import Stop, arrange
 STEP = 12.1
 # Tries on one thread while many thread orders are compared.
 QUICK = 40
+# So many of the best trials are measured completely, once one is known to be better.
+MEASURED = 8
 
 
 def limits(profile):
@@ -203,7 +205,8 @@ class _Search:
         """The trial with the fewest long moves, or None if none has fewer than now.
 
         A quick look at every trial gives the order in which they are measured. The first
-        one without a long move ends the search.
+        one without a long move ends the search. So does a better one among the first
+        `MEASURED`, because a customer waits for the answer.
         """
         ranked = []
         for n, trial in enumerate(ways(blocks, long_, order)):
@@ -215,7 +218,9 @@ class _Search:
             ranked.append((self.value(trial, self.travel(trial, quick=True)), n, trial))
         ranked.sort(key=lambda v: v[:2])
         found = []
-        for value, n, trial in ranked:
+        for place, (_, n, trial) in enumerate(ranked):
+            if found and place >= MEASURED:
+                break
             got = self.travel(trial)
             if got[2]["opens_far"]:
                 # The way to the first stitch would read like a cut.

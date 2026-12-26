@@ -36,6 +36,7 @@ from stitchai_engine.object_graph import (
     apply_edits,
     polygon_record,
 )
+from stitchai_engine.source_audit import scene
 
 J5 = "brother-pr1050x-j5"
 
@@ -592,6 +593,106 @@ def test_a_merge_never_uses_a_thread_twice():
     assert [p["threads"] for p in used] == [["wine", "red"]]
     assert {o.id: o.color for o in after.objects}["small"] == "red"
     assert {o.id: o.color for o in after.objects}["red"] == "red"
+
+
+def test_a_thread_that_took_over_another_one_is_not_given_away():
+    graph = patch()
+    graph = replace(graph, colors=dict(graph.colors, wine=[190, 40, 40]))
+    graph = replace(
+        graph, objects=(*graph.objects, fill("small", box(12, 0, 16, 4), "wine"))
+    )
+
+    def merge(drop, keep, name, solid=(1, 100), far=0.0):
+        return dict(
+            title=f"Sew {drop} in {keep}",
+            threads=[drop, keep],
+            solid_mm2=list(solid),
+            far_off=far,
+            details=[dict(object=name, edits=[0])],
+            edits=[dict(op="set_color", object=name, color=keep)],
+        )
+
+    first = merge("wine", "red", "small")
+    used, _ = design_modes.economized(graph, [first, merge("red", "blue", "red")])
+    assert [p["threads"] for p in used] == [["wine", "red"]]
+    # Too much of the picture would be far from its thread.
+    far = merge("wine", "red", "small", far=0.02)
+    assert design_modes.economized(graph, [far])[0] == []
+
+
+def looked_at(colors, width=200):
+    """A picture with one block for each color, its graph, stitches and comparison."""
+    image = Image.new("RGB", (width, 60 * len(colors) + 20), "white")
+    pen = ImageDraw.Draw(image)
+    for n, (box_, rgb) in enumerate(colors):
+        x0, x1 = box_
+        pen.rectangle((x0, 20 + 60 * n, x1, 60 + 60 * n), fill=rgb)
+    out = io.BytesIO()
+    image.save(out, "PNG")
+    from stitchai_engine.interpret import InterpretConfig, interpret
+
+    graph = interpret(out.getvalue(), InterpretConfig(width_mm=80))
+    document, _ = digitize(graph)
+    return graph, document, scene(out.getvalue(), graph, document)
+
+
+def test_a_merge_keeps_the_thread_with_the_larger_solid_area():
+    green, gray = (136, 135, 94), (151, 148, 139)
+    graph, _, seen = looked_at([((20, 180), green), ((80, 110), gray)])
+    offers = design_modes._threads(graph, seen)
+    assert len(offers) == 1
+    drop, keep = offers[0]["threads"]
+    assert graph.colors[keep] == list(green) and offers[0]["solid_mm2"][1] > 100
+    # The other way round, a large green area would be sewn in gray.
+    solid = design_modes.solid_tones(seen)
+    limit = design_modes.THREAD_COLOR - design_modes.SPARE
+    assert design_modes._joined(solid, graph.colors, keep, drop)[0] < limit
+    assert design_modes._joined(solid, graph.colors, drop, keep)[0] > limit
+
+
+def test_no_more_marks_are_enlarged_than_the_design_can_hold(monkeypatch):
+    objects = [fill(f"o{n}", box(9 * n, 0, 9 * n + 8, 8), "red") for n in range(3)]
+    for n in range(4):
+        wide = 0.36 + 0.02 * n
+        dot = fill(f"dot{n}", box(9 * n, 20, 9 * n + wide, 20 + wide), "red")
+        objects.append(replace(dot, kind="mark"))
+    graph = design(objects, dict(red=[200, 0, 0]))
+    offered = design_modes._marks(graph)
+    grown = [p for p in offered if p["key"] == "grow_marks"]
+    count = len(grown[0]["edits"])
+    assert count == 4
+    monkeypatch.setattr(design_modes, "MOST_SHAPES", 5)
+    grown = next(p for p in design_modes._marks(graph) if p["key"] == "grow_marks")
+    # The larger ones come first, and the text says that others wait.
+    assert [e["object"] for e in grown["edits"]] == ["dot3", "dot2"]
+    assert "2 more stay out" in grown["reason"]
+
+
+def test_only_openings_that_can_be_sewn_are_offered():
+    graph = patch()
+    document, _ = digitize(graph)
+    plans = {p["object"]["id"]: p for p in document["plans"]}
+    red = graph.get("red").polygon
+    x, y = red.representative_point().coords[0]
+
+    def opening(wide, high):
+        ring = box(x - wide, y - high, x + wide, y + high).exterior.coords[:-1]
+        edit = dict(op="widen_opening", object="red", outline=[list(p) for p in ring])
+        return edit
+
+    small, slit = opening(0.6, 0.6), opening(0.05, 40)
+    found = design_modes._sewable(
+        graph,
+        dict(
+            edits=[small, slit],
+            details=[dict(at_mm=[x, y], edits=[0]), dict(at_mm=[x, y], edits=[1])],
+        ),
+        plans,
+    )
+    assert slit not in found["edits"]
+    after = apply_edits(graph, found["edits"]) if found["edits"] else graph
+    done, _ = digitize(after)
+    assert done["status"] == "supported"
 
 
 def test_the_converted_size_always_has_a_row_of_its_own():

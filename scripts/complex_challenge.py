@@ -467,22 +467,33 @@ def views(raw, cfg, graph, doc, v, files, out):
         save(layer, out / f"overlay_{name}")
 
 
-def optimize(raw, done):
-    """The optimized candidate of a finished conversion."""
-    measures, found = fidelity.measure(raw, done.graph, done.document)
-    limits = size_limits.analyse(raw, done.graph, done.document, found)
-    base = design_modes.Candidate(
-        "fidelity",
-        done.graph,
-        done.document,
-        done.travel,
-        measures,
-        found,
-        limits,
-        differences(found),
-        [],
+def as_studio(raw, done, mode, hoop):
+    """The changed version that the Studio makes of a finished conversion.
+
+    The same offers go through the same functions as there, and nothing is taken back
+    afterwards. Returns (offers, titles of those used, graph, document).
+    """
+    from stitchai_api import editing
+
+    graph, doc = done.graph, done.document
+    seen = scene(raw, graph, doc)
+    limits = size_limits.analyse(raw, graph, doc, done.audit, seen=seen)
+    rows = mark_meaning.classify(None, graph, doc, seen, dots=True)
+    offered = design_modes.proposals(graph, limits, seen, doc, rows)
+    review = design_modes.review(
+        graph, doc, done.audit, limits, offered, seen=seen, hoop=hoop, rows=rows
     )
-    return design_modes.optimized(raw, base)
+    review = json.loads(canonical(review))
+    offers = [p for p in review["proposals"] if not p.get("separate")]
+    offers += review["economies"] if mode == "production" else []
+    try:
+        titles, groups = getattr(editing, mode)(review, graph)
+    except editing.Problem:
+        # There is nothing to change.
+        return offers, [], graph, doc
+    for edits in editing.steps(groups):
+        graph = apply_edits(graph, edits)
+    return offers, titles, *again(graph, [])
 
 
 def again_without_marks(graph, doc):
@@ -506,7 +517,7 @@ def again(graph, edits):
 
     object_digitizer.plan_object = reuse
     try:
-        changed = apply_edits(graph, edits)
+        changed = apply_edits(graph, edits) if edits else graph
         return changed, object_digitizer.digitize(changed)[0]
     finally:
         object_digitizer.plan_object = real
@@ -518,9 +529,10 @@ def if_confirmed(raw, graph, doc, hoop, out):
     Nothing is confirmed here. The files lie in a folder of their own and wait for that
     decision.
     """
-    changed, other = apply_edits(graph, [dict(op="confirm_ground")]), doc
-    if any(o.kind == "mark" for o in changed.active):
-        changed, other = again_without_marks(changed, doc)
+    edits = [dict(op="confirm_ground")]
+    if any(o.kind == "mark" for o in graph.active):
+        edits.append(dict(op="accept_omissions"))
+    changed, other = again(graph, edits)
     problems = differences(audit(raw, changed, other))
     plans = [p for p in other["plans"] if p["object"]["kind"] != "mark"]
     if problems or not all(p["layers"] and _complete(p) for p in plans):
@@ -762,22 +774,21 @@ def one(
     graph, doc, quality = done.graph, done.document, done.quality
     if mode in ("optimized", "production"):
         progress("optimizing")
-        better = optimize(raw, done)
-        offers = better.proposals
-        if mode == "production":
-            better = design_modes.production(raw, better)
-            offers = [p for p in offers if not p.get("separate")] + better.proposals
-        graph, doc = better.graph, better.document
-        clean = doc["status"] == "supported" and not better.differences
-        asked = decisions(graph, better.audit)
+        hoop = field(graph.width_mm, graph.height_mm)
+        offers, used, graph, doc = as_studio(raw, done, mode, hoop)
+        found = audit(raw, graph, doc)
+        problems = differences(found)
+        clean = doc["status"] == "supported" and not problems
+        asked = decisions(graph, found)
         quality = "SUPPORTED" if clean and not asked else "REVIEW"
+        done = replace(done, reasons=problems)
         row["changes"] = [
             dict(
                 title=p["title"],
                 reason=p["reason"],
                 visible_change=p["visible_change"],
                 details=len(p["details"]),
-                applied=p["title"] in better.waiting,
+                applied=p["title"] in used,
             )
             for p in offers
         ]
@@ -815,7 +826,11 @@ def one(
     sewable = [p for p in doc["plans"] if p["object"]["kind"] != "mark"]
     full = [p for p in sewable if p["layers"] and _complete(p)]
     row.update(
-        technical="complete" if seconds <= LIMIT_S else "over the time limit",
+        # A changed version is a second job in the product. Here both run in a row, so
+        # that this time says nothing about the limit of one job.
+        technical="complete"
+        if seconds <= LIMIT_S or mode in ("optimized", "production")
+        else "over the time limit",
         seconds=round(seconds, 1),
         cpu_seconds=round(used, 1),
         peak_memory_mb=memory(),

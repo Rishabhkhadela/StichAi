@@ -149,7 +149,11 @@ def read_inputs(plans, cfg, constraints):
             "TOP_STITCH"
         ]:
             raise PlanError("invalid layer roles")
-        original, comp = (shape(plan[k]) for k in ("original", "compensated"))
+        original = shape(plan["original"])
+        # Without compensation both are one shape. It cannot fill its own holes, has
+        # the same topology and nothing beyond the bound.
+        same = plan["original"] == plan["compensated"]
+        comp = original if same else shape(plan["compensated"])
         if any(
             g.geom_type not in ("Polygon", "MultiPolygon")
             or not g.is_valid
@@ -161,7 +165,7 @@ def read_inputs(plans, cfg, constraints):
             original.geoms if original.geom_type == "MultiPolygon" else [original]
         )
         holes = unary_union([Polygon(h) for p in polygons for h in p.interiors])
-        if comp.intersection(holes).area > 1e-8:
+        if not same and comp.intersection(holes).area > 1e-8:
             raise PlanError("protected hole filled")
         geoms[region] = comp
         profile = plan["profile"]
@@ -176,9 +180,11 @@ def read_inputs(plans, cfg, constraints):
         def topology(g):
             return sorted(len(poly.interiors) for poly in getattr(g, "geoms", [g]))
 
-        if topology(comp) != topology(original):
+        if not same and topology(comp) != topology(original):
             raise PlanError("changed component or hole topology")
-        residual = comp.difference(original.buffer(bound, quad_segs=64))
+        residual = (
+            Polygon() if same else comp.difference(original.buffer(bound, quad_segs=64))
+        )
         for patch in getattr(residual, "geoms", [residual]):
             if patch.is_empty:
                 continue

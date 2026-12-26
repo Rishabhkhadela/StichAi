@@ -480,6 +480,38 @@ def _typical(pixels, thread):
     return [int(round(float(v))) for v in tone], round(float(error), 1)
 
 
+# So many pixels of one thread are enough to know its usual color.
+SAMPLE = 20000
+
+
+def solid_tones(v):
+    """{thread: (solid mm², some of its pixels in the picture)}.
+
+    Solid is what `_compare` takes to judge a thread: away from edges and other threads.
+    A merge of two threads can so be judged before anything is sewn again.
+    """
+    if getattr(v, "solid", None) is not None:
+        return v.solid
+    ink, k = v.ink if v.drawn is None else v.drawn, v.k
+    core = (imaging.distance(ink, limit=2 * k + 1) > 2 * k) & v.sewn
+    calm = _median3(v.rgb)
+    v.solid = {}
+    for i, name in enumerate(v.names):
+        ys, xs = np.nonzero(core & (v.owner == i + 1))
+        if len(ys) * v.unit**2 < 1:
+            v.solid[name] = 0.0, np.empty((0, 3), dtype=np.float32)
+            continue
+        others = imaging.dilate(v.sewn & (v.owner != i + 1), EDGE_PX * k)[ys, xs]
+        if (~others).sum() * v.unit**2 >= 1:
+            ys, xs = ys[~others], xs[~others]
+        area = len(ys) * v.unit**2
+        step = max(1, len(ys) // SAMPLE)
+        ys, xs = ys[::step] // k, xs[::step] // k
+        seen = calm[np.minimum(ys, v.im.height - 1), np.minimum(xs, v.im.width - 1)]
+        v.solid[name] = float(area), seen.astype(np.float32)
+    return v.solid
+
+
 class Scene:
     """The picture and the sewn thread on one raster. Read by every comparison."""
 

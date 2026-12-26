@@ -16,7 +16,7 @@ import numpy as np
 from . import imaging, linework, mark_meaning
 from .design_modes import fitting
 from .object_graph import GraphError
-from .source_audit import _lab, _median3, scene
+from .source_audit import BAND, _lab, _median3, scene
 
 SIZES = (50, 75, 100, 125, 150, 200)
 # The smallest size worth sewing, and the size that is advised.
@@ -60,8 +60,15 @@ def _openings(v, largest):
         np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]])
     )
     s = labels.ravel()
-    paper = _lab(np.broadcast_to(v.paper, v.rgb.shape))
-    cloth = np.linalg.norm(_lab(_median3(v.rgb)) - paper, axis=2) < CLOTH
+    cloth = np.empty(v.rgb.shape[:2], dtype=bool)
+    calm, paper = _median3(v.rgb), np.broadcast_to(v.paper, v.rgb.shape)
+    for y in range(0, len(calm), BAND):
+        # A large picture in Lab would need more memory than all else together.
+        part = slice(y, y + BAND)
+        cloth[part] = (
+            np.linalg.norm(_lab(calm[part]) - _lab(paper[part]), axis=2) < CLOTH
+        )
+    del calm, paper
     cloth = np.kron(cloth, np.ones((v.k, v.k), dtype=bool))
     like = np.bincount(s, weights=cloth.ravel(), minlength=len(counts))
     covered = np.bincount(s, weights=v.sewn.ravel(), minlength=len(counts))
