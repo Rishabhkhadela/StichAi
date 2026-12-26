@@ -5,8 +5,9 @@ import json
 import zipfile
 from uuid import UUID, uuid4
 
+import numpy as np
 import pytest
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 from sqlalchemy import select
 from stitchai_api import db as d
 from stitchai_api import editing
@@ -346,3 +347,124 @@ def test_a_changed_design_needs_approval_before_the_machine_file(w):
     edit = dict(edit, spacing_mm=0.5)
     child = w.post(two.path + "/objects", edits=[edit], expected=two.native)
     Finished(w, child["id"]).read("design.dst", expected=409)
+
+
+def pale():
+    """A shaded bar and leaf, and a petal that is hardly brighter than its cloth."""
+    im = Image.new("RGB", (480, 280), (220, 208, 176))
+    pen = ImageDraw.Draw(im)
+    pen.rectangle([40, 30, 440, 80], fill=(30, 45, 105))
+    pen.ellipse([60, 130, 210, 250], fill=(190, 25, 49))
+    pen.ellipse([270, 130, 420, 250], fill=(238, 234, 214))
+    rgb = np.asarray(im, dtype=np.float32).copy()
+    y, x = np.mgrid[0:280, 0:480]
+    leaf = ((x - 135) / 75) ** 2 + ((y - 190) / 60) ** 2 < 1
+    bar = (y >= 30) & (y <= 80) & (x >= 40) & (x <= 440)
+    rgb[leaf] += (0.7 * (x - 135)[leaf])[:, None] * np.array([1, 0.8, 0.6])
+    rgb[bar] += (0.25 * (x - 240)[bar])[:, None] * np.array([0.6, 0.8, 1])
+    im = Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8))
+    soft = np.asarray(im.filter(ImageFilter.GaussianBlur(0.7)), dtype=np.float32)
+    grain = np.random.default_rng(5).normal(0, 3.0, (280, 480, 1))
+    out = io.BytesIO()
+    Image.fromarray(np.clip(soft + grain, 0, 255).astype(np.uint8)).save(out, "PNG")
+    return out.getvalue()
+
+
+def test_a_person_decides_every_disputed_place(w):
+    w.version(pale(), **OBJECTS)
+    one = Finished(w, w.v)
+    review = one.json("review.json")
+    # The page needs these to draw the places over the picture.
+    assert review["picture"]["size_px"] == [480, 280]
+    rows = {p["id"]: p for p in review["places"]}
+    assert rows and all(p["decision"] is None for p in rows.values())
+    key = max(rows, key=lambda k: rows[k]["area_mm2"])
+    assert rows[key]["kind"] == "faint" and rows[key]["outline"]
+    path = one.path + "/places"
+    for body, code in (
+        (dict(answers={}, expected=one.native), 422),
+        (dict(answers={key: "both"}, expected=one.native), 422),
+        (dict(answers={"../x": "cloth"}, expected=one.native), 422),
+        (dict(answers={"place-99": "cloth"}, expected=one.native), 404),
+        (dict(answers={key: "cloth"}, expected="0" * 64), 409),
+    ):
+        w.call(path, "POST", json=body, expected=code)
+    # Outlines and objects come from the published file, not from the browser.
+    after = {}
+    for answer in ("artwork", "cloth"):
+        child = w.post(path, answers={key: answer}, expected=one.native)
+        assert child["change"]["answers"] == {key: answer}
+        edit = child["config"]["object_revisions"][0]["edits"][0]
+        assert edit["op"] == "decide_region" and edit["decision"] == answer
+        assert edit["outline"] == rows[key]["outline"]
+        assert edit["objects"] == (rows[key]["objects"] if answer == "cloth" else [])
+        done = Finished(w, child["id"])
+        assert w.get(done.path + "/approval")["required"] is True
+        after[answer] = ObjectGraph.from_dict(done.json("object_graph.json"))
+        # Nothing is left to decide. A left-out petal is no part of the design any more.
+        left = [p for p in done.json("review.json")["places"] if p["area_mm2"] > 50]
+        assert {p["decision"] for p in left} <= {answer}
+        assert bool(left) == (answer == "artwork")
+    assert len(after["cloth"].active) < len(after["artwork"].active)
+    assert one.json("review.json") == review
+
+
+def test_review_names_sizes_marks_and_ways(w):
+    one = Finished(w, hoop_width=100, hoop_height=100)
+    review = one.json("review.json")
+    sizes = {r["width_mm"]: r for r in review["sizes"]["sizes"]}
+    assert set(sizes) == {50, 75, 100, 125, 150, 200}
+    assert sizes[100]["fits_selected_hoop"] and not sizes[125]["fits_selected_hoop"]
+    assert (review["sizes"]["advised_width_mm"] or 0) <= 100
+    assert sum(v["marks"] for v in review["marks"].values()) >= 2
+    path = one.path + "/candidates"
+    made = w.post(path, mode="production", expected=one.native)
+    assert made["change"]["kind"] == "production" and made["change"]["title"]
+    # Everything it changes was offered, and it is not complete without a yes.
+    done = Finished(w, made["id"])
+    assert w.get(done.path + "/approval")["required"] is True
+    assert done.json("review.json")["changes"]
+
+
+def test_more_thread_stops_are_searched_and_only_offered(w):
+    """Two far parts of one thread: a jump count of five can't carry the move."""
+    im = Image.new("RGB", (900, 200), "white")
+    pen = ImageDraw.Draw(im)
+    pen.rectangle([20, 60, 120, 140], fill=(190, 25, 49))
+    pen.rectangle([400, 60, 500, 140], fill=(30, 45, 105))
+    pen.rectangle([780, 60, 880, 140], fill=(190, 25, 49))
+    out = io.BytesIO()
+    im.save(out, "PNG")
+    w.version(out.getvalue(), **{**OBJECTS, "width_mm": 140, "hoop_width": 200})
+    one = Finished(w, w.v)
+    assert one.job["quality"] == "SUPPORTED"
+
+    def row(job):
+        rows = w.get(job.path + "/results")["machines"]
+        return next(m for m in rows if m["profile"] == "brother-pr1050x-j5")
+
+    assert row(one)["status"] == "NOT_POSSIBLE" and row(one)["more_visits"]
+    path = one.path + "/candidates"
+    w.call(
+        path,
+        "POST",
+        json=dict(mode="visits", profile="melco-j4", expected=one.native),
+        expected=422,
+    )
+    look = w.post(path, mode="visits", expected=one.native)
+    assert look["config"]["visits"] == "brother-pr1050x-j5"
+    two = Finished(w, look["id"])
+    # The search itself changes no stitch.
+    assert two.native == one.native
+    offer = [
+        p for p in two.json("review.json")["proposals"] if p["key"] == "extra_visits"
+    ]
+    assert len(offer) == 1 and offer[0]["separate"]
+    assert offer[0]["details"][0]["added_stops"] >= 1
+    yes = w.post(
+        two.path + "/proposals/extra_visits", accepted=True, expected=two.native
+    )
+    assert "visits" not in yes["config"]
+    three = Finished(w, yes["id"])
+    assert three.job["quality"] == "SUPPORTED"
+    assert row(three)["status"] == "TEST_ONLY"

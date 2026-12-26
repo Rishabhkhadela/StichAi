@@ -5,7 +5,13 @@ from time import perf_counter
 
 from PIL import Image, ImageDraw
 from shapely.geometry import shape
-from stitchai_engine import design_modes, size_limits, source_direction
+from stitchai_engine import (
+    design_modes,
+    machine_visits,
+    mark_meaning,
+    size_limits,
+    source_direction,
+)
 from stitchai_engine.controller import CARRY, PROFILES, WARNING
 from stitchai_engine.decomposition import cuts
 from stitchai_engine.grid_planning import capability
@@ -102,6 +108,8 @@ def _rows(result):
 
 
 FIELD_OF = dict(brother="Brother PR1050X", melco="Melco SUMMIT")
+# Profiles for which a sewing order with more thread stops can be searched.
+MORE_VISITS = ("brother-pr1050x-j5", "brother-pr1050x-j8")
 
 
 def compatibility(graph, doc, status, reason):
@@ -120,11 +128,19 @@ def compatibility(graph, doc, status, reason):
     ]
     for key, (count, settings) in PROFILES.items():
         field = fits[FIELD_OF[key.split("-")[0]]]
-        problem = None
+        problem, more = None, False
         if doc["status"] != "supported" or doc["excluded"]:
             problem = "The design is not complete."
         elif not field["fits"]:
             problem = "The design is larger than the sewing field."
+        elif far := machine_visits.long_moves(doc, key):
+            more = key in MORE_VISITS
+            problem = (
+                f"{len(far)} {'movement is' if len(far) == 1 else 'movements are'} "
+                f"longer than {CARRY[key]:.1f} mm, which a jump count of {count} can "
+                "carry behind a cut."
+                + (" More stops of the same thread may solve it." if more else "")
+            )
         elif doc["constraints"].get("color_order") and not reachable(
             graph.active, CARRY[key]
         ):
@@ -138,6 +154,7 @@ def compatibility(graph, doc, status, reason):
                 level="experimental",
                 status="NOT_POSSIBLE" if problem else "TEST_ONLY",
                 reason=problem,
+                more_visits=more,
                 machine=field["machine"],
                 field_mm=field["field_mm"],
                 turned_90_degrees=field["turned_90_degrees"],
@@ -189,6 +206,8 @@ def process_objects(data, c, s, stage, export, *, why="chosen by user"):
         around=getattr(c, "surroundings_rgb", None),
         areas=tuple(a.model_dump() for a in getattr(c, "areas", ()) or ()),
     )
+    wanted = getattr(c, "visits", None)
+    first = {} if wanted else None
     try:
         result = convert(
             data,
@@ -196,6 +215,7 @@ def process_objects(data, c, s, stage, export, *, why="chosen by user"):
             name="logo",
             revisions=getattr(c, "object_revisions", ()),
             progress=progress,
+            first=first,
         )
     except GraphError as error:
         raise Problem("STALE_REGION_SELECTION") from error
@@ -223,10 +243,27 @@ def process_objects(data, c, s, stage, export, *, why="chosen by user"):
     tick("checking_details", files["source_audit.json"])
     seen = source_scene(data, graph, doc)
     limits = size_limits.analyse(data, graph, doc, result.audit, seen=seen)
-    offered = design_modes.proposals(graph, limits, seen)
-    files["review.json"] = canonical(
-        design_modes.review(graph, doc, result.audit, limits, offered)
+    rows = mark_meaning.classify(None, graph, doc, seen, dots=True)
+    offered = design_modes.proposals(graph, limits, seen, doc, rows)
+    looked = None
+    if wanted:
+        more = machine_visits.offer(
+            graph, doc, profiles=(wanted,), first=first, progress=progress
+        )
+        looked = dict(profile=wanted, found=more is not None)
+        offered += [more] if more else []
+    review = design_modes.review(
+        graph,
+        doc,
+        result.audit,
+        limits,
+        offered,
+        seen=seen,
+        hoop=(c.hoop_width, c.hoop_height),
+        rows=rows,
     )
+    files["review.json"] = canonical(dict(review, visits=looked))
+    first = rows = review = None
     ways = source_direction.look(doc, seen)
     direction = source_direction.compare(doc, seen, ways)
     files["direction.png"] = png(source_direction.picture(ways))

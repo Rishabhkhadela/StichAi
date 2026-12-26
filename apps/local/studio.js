@@ -208,18 +208,18 @@ async function saveEdit(payload) {
     lock(false);
   }
 }
-// One accepted proposal becomes a version of its own.
-async function propose(item, expected) {
+// Decisions and prepared versions. Each one is a new version of this artwork.
+async function derive(kind, body, expected) {
   if (busy) return;
   if (dirty) return say("Save or discard your draft first.");
   lock(true);
   const key = current.id;
   try {
     const row = await (
-      await api("/" + key + "/proposals/" + encodeURIComponent(item.key), {
+      await api("/" + key + "/" + kind, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ accepted: true, expected }),
+        body: JSON.stringify({ ...body, expected }),
       })
     ).json();
     redo.set(key, row.id);
@@ -264,7 +264,7 @@ async function compare(rows, seq) {
         report,
         picture,
         current: row.id === current?.id,
-        label: modeOf(saved),
+        label: modeOf(saved, JSON.parse(row.config).change?.kind),
       };
     }),
   );
@@ -643,8 +643,34 @@ async function openJob(j, select = true, internal = false) {
     review,
     threads: Object.keys(data.threads),
     approval,
+    machines: r.machines || [],
+    kind: JSON.parse(j.config).change?.kind,
     actions: {
-      propose: (item) => propose(item, data.native),
+      propose: (item) =>
+        derive(
+          "proposals/" + encodeURIComponent(item.key),
+          { accepted: true },
+          data.native,
+        ),
+      candidate: (body) => derive("candidates", body, data.native),
+      decide: (answers) => derive("places", { answers }, data.native),
+      place: (p) => {
+        const xs = p.outline.map((q) => q[0]),
+          ys = p.outline.map((q) => q[1]);
+        editor.mark([
+          {
+            at: p.at_mm,
+            size: Math.max(
+              Math.max(...xs) - Math.min(...xs),
+              Math.max(...ys) - Math.min(...ys),
+            ),
+            tone: "#1c5fd1",
+            active: true,
+          },
+        ]);
+        editor.center(p.at_mm);
+        el("map").scrollIntoView({ block: "nearest" });
+      },
       enlarge,
       overlay: (on) => mark(on ? located : []),
       show: (item) => {

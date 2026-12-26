@@ -372,6 +372,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs/{jid}/places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide
+         * @description Save what is pale artwork and what is bare cloth, place by place.
+         */
+        post: operations["decide_api_v1_jobs__jid__places_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/jobs/{jid}/candidates": {
         parameters: {
             query?: never;
@@ -529,11 +549,17 @@ export interface components {
              * Mode
              * @enum {string}
              */
-            mode: "optimized" | "enlarged";
+            mode: "optimized" | "production" | "enlarged" | "visits";
             /** Expected */
             expected: string;
             /** Width Mm */
             width_mm?: number | null;
+            /**
+             * Profile
+             * @default brother-pr1050x-j5
+             * @enum {string}
+             */
+            profile: "brother-pr1050x-j5" | "brother-pr1050x-j8";
         };
         /** Design */
         Design: {
@@ -690,6 +716,8 @@ export interface components {
             object_revisions: {
                 [key: string]: unknown;
             }[];
+            /** Visits */
+            visits?: ("brother-pr1050x-j5" | "brother-pr1050x-j8") | null;
         };
         /** Error */
         Error: {
@@ -850,6 +878,18 @@ export interface components {
             edits: {
                 [key: string]: unknown;
             }[];
+            /** Expected */
+            expected: string;
+        };
+        /**
+         * PlacesIn
+         * @description Decisions about disputed places. Only the named places are decided.
+         */
+        PlacesIn: {
+            /** Answers */
+            answers: {
+                [key: string]: "artwork" | "cloth";
+            };
             /** Expected */
             expected: string;
         };
@@ -3320,6 +3360,104 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ProposalIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Version"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    decide_api_v1_jobs__jid__places_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                jid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlacesIn"];
             };
         };
         responses: {

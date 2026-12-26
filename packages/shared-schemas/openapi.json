@@ -3030,6 +3030,132 @@
         }
       }
     },
+    "/api/v1/jobs/{jid}/places": {
+      "post": {
+        "summary": "Decide",
+        "description": "Save what is pale artwork and what is bare cloth, place by place.",
+        "operationId": "decide_api_v1_jobs__jid__places_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "jid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Jid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlacesIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Version"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
     "/api/v1/jobs/{jid}/candidates": {
       "post": {
         "summary": "Candidate",
@@ -3797,7 +3923,9 @@
             "type": "string",
             "enum": [
               "optimized",
-              "enlarged"
+              "production",
+              "enlarged",
+              "visits"
             ],
             "title": "Mode"
           },
@@ -3818,6 +3946,15 @@
               }
             ],
             "title": "Width Mm"
+          },
+          "profile": {
+            "type": "string",
+            "enum": [
+              "brother-pr1050x-j5",
+              "brother-pr1050x-j8"
+            ],
+            "title": "Profile",
+            "default": "brother-pr1050x-j5"
           }
         },
         "additionalProperties": false,
@@ -4151,6 +4288,21 @@
             "maxItems": 200,
             "title": "Object Revisions",
             "default": []
+          },
+          "visits": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "brother-pr1050x-j5",
+                  "brother-pr1050x-j8"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visits"
           }
         },
         "additionalProperties": false,
@@ -4483,6 +4635,38 @@
         ],
         "title": "ObjectEdits",
         "description": "Edits of named objects, for exactly the stitches in `expected`."
+      },
+      "PlacesIn": {
+        "properties": {
+          "answers": {
+            "patternProperties": {
+              "^(place-[0-9]{1,3}|small-places)$": {
+                "type": "string",
+                "enum": [
+                  "artwork",
+                  "cloth"
+                ]
+              }
+            },
+            "type": "object",
+            "maxProperties": 100,
+            "minProperties": 1,
+            "title": "Answers"
+          },
+          "expected": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "answers",
+          "expected"
+        ],
+        "title": "PlacesIn",
+        "description": "Decisions about disputed places. Only the named places are decided."
       },
       "Project": {
         "properties": {

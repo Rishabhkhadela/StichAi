@@ -6,9 +6,9 @@ was made for, so it cannot be applied to another reading of the artwork.
 
 import json
 
-from stitchai_engine.design_modes import usable
+from stitchai_engine.design_modes import economized, usable
 from stitchai_engine.object_conversion import revise
-from stitchai_engine.object_graph import GraphError, ObjectGraph
+from stitchai_engine.object_graph import MOST_EDITS, GraphError, ObjectGraph
 
 from .config import Design, Problem
 
@@ -34,10 +34,17 @@ def same_reading(a, b):
     return all(getattr(a, k) == getattr(b, k) for k in READING)
 
 
+def steps(groups):
+    """The groups of edits, none longer than one revision can hold."""
+    return [
+        g[at : at + MOST_EDITS] for g in groups for at in range(0, len(g), MOST_EDITS)
+    ]
+
+
 def revised(config, graph, groups):
     """Settings of the changed version. Every group of edits is its own revision."""
     revisions = list(config.object_revisions)
-    for edits in groups:
+    for edits in steps(groups):
         try:
             changed = revise(graph, edits)
         except (GraphError, TypeError, KeyError, ValueError) as error:
@@ -51,6 +58,8 @@ def revised(config, graph, groups):
             **config.model_dump(),
             "interpretation": "objects",
             "object_revisions": revisions,
+            # The search belongs to one version. Its result is a revision like others.
+            "visits": None,
         }
     )
 
@@ -60,7 +69,8 @@ def accepted(review, key, places=None):
 
     The edits always come from the published file, never from the browser.
     """
-    found = next((p for p in review["proposals"] if p["key"] == key), None)
+    offered = [*review["proposals"], *review.get("economies", ())]
+    found = next((p for p in offered if p["key"] == key), None)
     if found is None:
         raise Problem("PROPOSAL_NOT_FOUND", 404)
     if places is None:
@@ -86,12 +96,61 @@ def optimized(review, graph):
             continue
         kept = usable(graph, p)
         if kept["edits"]:
-            graph = revise(graph, kept["edits"])
+            for edits in steps([kept["edits"]]):
+                graph = revise(graph, edits)
             groups.append(kept["edits"])
             titles.append(p["title"])
     if not groups:
         raise Problem("PROPOSAL_NOT_FOUND", 404)
     return titles, groups
+
+
+def production(review, graph):
+    """The small changes first, then what saves threads and cuts.
+
+    Returns (titles, groups of edits). Each of them is visible in the artwork.
+    """
+    try:
+        titles, groups = optimized(review, graph)
+    except Problem:
+        titles, groups = [], []
+    for edits in steps(groups):
+        graph = revise(graph, edits)
+    for p in economized(graph, review.get("economies", ()))[0]:
+        groups.append(p["edits"])
+        titles.append(p["title"])
+    if not groups:
+        raise Problem("PROPOSAL_NOT_FOUND", 404)
+    return titles, groups
+
+
+def decided(review, answers):
+    """(title, edits) of decisions about disputed places, named by their number.
+
+    Outlines and objects come from the published file. A place without an answer stays
+    open, so nothing is decided by not looking at it.
+    """
+    places = {p["id"]: p for p in review.get("places", ())}
+    if not answers or not set(answers) <= set(places):
+        raise Problem("PROPOSAL_NOT_FOUND", 404)
+    edits = [
+        dict(
+            op="decide_region",
+            outline=places[key]["outline"] or [],
+            decision=answers[key],
+            objects=places[key]["objects"] if answers[key] == "cloth" else [],
+        )
+        for key in sorted(answers)
+    ]
+    count = [sum(v == k for v in answers.values()) for k in ("artwork", "cloth")]
+    return f"Decided places: {count[0]} artwork, {count[1]} cloth", edits
+
+
+def searched(config, profile):
+    """The same version once more, with a search for an order this machine carries."""
+    return Design(
+        **{**config.model_dump(), "interpretation": "objects", "visits": profile}
+    )
 
 
 def enlarged(config, review, width=None):
@@ -111,5 +170,6 @@ def enlarged(config, review, width=None):
             "interpretation": "objects",
             "width_mm": width,
             "object_revisions": [],
+            "visits": None,
         }
     )

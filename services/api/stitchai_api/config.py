@@ -151,6 +151,7 @@ LATER: dict = dict(
     surroundings_rgb=None,
     areas=[],
     object_revisions=[],
+    visits=None,
 )
 Tone = Annotated[int, Field(ge=0, le=255)]
 Pixel = Annotated[float, Field(ge=-1, le=65536)]
@@ -204,6 +205,9 @@ class Design(BaseModel):
     # Outlines in pixels of the picture. They overrule the reading.
     areas: list[Area] = Field(default=[], max_length=64)
     object_revisions: list[dict] = Field(default=[], max_length=200)
+    # Search a thread order with more stops that this machine setting can carry. The
+    # result is only offered. The owner decides about the added stops.
+    visits: Literal["brother-pr1050x-j5", "brother-pr1050x-j8"] | None = None
 
     @model_serializer(mode="wrap")
     def compact(self, handler):

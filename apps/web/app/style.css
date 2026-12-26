@@ -1239,3 +1239,31 @@ pre {
   stroke: #111;
   vector-effect: non-scaling-stroke;
 }
+.places {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.places polygon {
+  vector-effect: non-scaling-stroke;
+  stroke-width: 2;
+  stroke: #1c5fd1;
+  fill: #1c5fd122;
+  cursor: pointer;
+}
+.places polygon.on {
+  stroke: #c2410c;
+  stroke-width: 4;
+  fill: #c2410c33;
+}
+fieldset.panel {
+  padding: 12px;
+}
+label input[type="radio"] {
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  display: inline-block;
+  margin: 0 6px 0 0;
+  vertical-align: middle;
+}

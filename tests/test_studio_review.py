@@ -168,3 +168,42 @@ console.log(JSON.stringify([
     assert table["Details not sewn as drawn"] == 5
     assert table["Without thread"] == "0.58%"
     assert table["Cuts"] == 13
+
+
+def test_studio_makes_versions_from_places_and_modes(tmp_path):
+    """The same rules as the hosted service: only published facts, only new versions."""
+    from test_hosted_objects import pale
+
+    store = Store(tmp_path)
+    with client(store) as c:
+        job = submit(c, pale(), width_mm=60, interpretation="objects")
+        assert finish(store, job["id"])["status"] == "done"
+        base = f"/api/jobs/{job['id']}/"
+        record = c.get(base + "editing.json").json()
+        review = c.get(base + "review.json").json()
+        place = max(review["places"], key=lambda p: p["area_mm2"])
+        good = dict(answers={place["id"]: "cloth"}, expected=record["native"])
+        path = base + "places"
+        assert c.post(path, json=dict(good, answers={})).status_code == 422
+        assert c.post(path, json=dict(good, answers={"no": "cloth"})).status_code == 404
+        assert c.post(path, json=dict(good, expected="0" * 64)).status_code == 409
+        child = c.post(path, json=good).json()
+        assert finish(store, child["id"])["status"] == "done"
+        after = c.get(f"/api/jobs/{child['id']}/review.json").json()
+        assert [v["op"] for v in after["changes"]] == ["decide_region"]
+        # The petal is left out, so nothing large is disputed any more.
+        assert not [p for p in after["places"] if p["area_mm2"] > 50]
+
+        want = dict(mode="visits", expected=record["native"])
+        look = c.post(base + "candidates", json=want).json()
+        assert json.loads(look["config"])["visits"] == "brother-pr1050x-j5"
+        assert finish(store, look["id"])["status"] == "done"
+        same = c.get(f"/api/jobs/{look['id']}/editing.json").json()
+        assert same["native"] == record["native"]
+        for bad in (dict(want, mode="enlarged"), dict(want, profile="melco-j4")):
+            assert c.post(base + "candidates", json=bad).status_code == 422
+        # A version without offered changes has no other way to be sewn.
+        keys = {p["key"] for p in review["proposals"] if not p.get("separate")}
+        got = c.post(base + "candidates", json=dict(want, mode="optimized"))
+        assert got.status_code == (200 if keys else 404)
+        assert c.get(base + "review.json").json() == review

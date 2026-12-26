@@ -88,9 +88,21 @@ class ProposalIn(Input):
 class CandidateIn(Input):
     """A version to compare. It never replaces the one it comes from."""
 
-    mode: Literal["optimized", "enlarged"]
+    mode: Literal["optimized", "production", "enlarged", "visits"]
     expected: Stamp
     width_mm: float | None = Field(None, ge=1, le=400)
+    # The machine setting whose longest movement counts, for the mode "visits".
+    profile: Literal["brother-pr1050x-j5", "brother-pr1050x-j8"] = "brother-pr1050x-j5"
+
+
+class PlacesIn(Input):
+    """Decisions about disputed places. Only the named places are decided."""
+
+    answers: dict[
+        Annotated[str, Field(pattern="^(place-[0-9]{1,3}|small-places)$")],
+        Literal["artwork", "cloth"],
+    ] = Field(min_length=1, max_length=100)
+    expected: Stamp
 
 
 class ApprovalIn(Input):
@@ -797,14 +809,27 @@ def create_app(cfg=None):
         change = dict(kind="proposal", title=title, proposal=key, places=body.places)
         return derived(a, j, v, p, config, change)
 
+    @api.post("/jobs/{jid}/places", status_code=201)
+    def decide(jid: UUID, body: PlacesIn, a: A) -> Version:
+        """Save what is pale artwork and what is bare cloth, place by place."""
+        j, v, p, graph, review = finished(a, jid, body.expected)
+        title, edits = editing.decided(review, body.answers)
+        config = editing.revised(Design(**v.config), graph, [edits])
+        change = dict(kind="places", title=title, answers=body.answers)
+        return derived(a, j, v, p, config, change)
+
     @api.post("/jobs/{jid}/candidates", status_code=201)
     def candidate(jid: UUID, body: CandidateIn, a: A) -> Version:
         """Save a version to compare: small changes at this size, or a larger size."""
         j, v, p, graph, review = finished(a, jid, body.expected)
         old = Design(**v.config)
         change: dict = dict(kind=body.mode)
-        if body.mode == "optimized":
-            titles, groups = editing.optimized(review, graph)
+        if body.mode == "visits":
+            config = editing.searched(old, body.profile)
+            change["title"] = f"Search for a sewing order for {body.profile}"
+        elif body.mode in ("optimized", "production"):
+            make = getattr(editing, body.mode)
+            titles, groups = make(review, graph)
             config = editing.revised(old, graph, groups)
             change["title"] = "; ".join(titles)
         else:

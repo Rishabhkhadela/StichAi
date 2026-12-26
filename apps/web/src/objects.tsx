@@ -12,7 +12,17 @@ import {
   date,
   pretty,
 } from "./domain";
-import { read, request, download } from "./api";
+import { read, request, download, useImage } from "./api";
+import {
+  MarkKinds,
+  Places,
+  SizeTable,
+  Ways,
+  type Canvas,
+  type Disputed,
+  type Marks,
+  type Sizes,
+} from "./decisions";
 import { useGenerate } from "./workspace";
 
 type RGB = [number, number, number];
@@ -51,6 +61,13 @@ export type Review = {
   };
   limits: { features: Detail[]; limits: string };
   proposals: Proposal[];
+  // Versions made before these facts existed do not have them.
+  picture?: Canvas;
+  places?: Disputed[];
+  economies?: Proposal[];
+  marks?: Marks;
+  sizes?: Sizes;
+  visits?: null | { profile: string; found: boolean };
   threads: {
     color: string;
     rgb: RGB;
@@ -83,6 +100,7 @@ type Machine = {
   status: string;
   reason: string | null;
   note: string;
+  more_visits?: boolean;
   machine?: string;
   turned_90_degrees?: boolean;
   settings?: string;
@@ -373,12 +391,14 @@ export function MachineRows({
   file,
   get,
   busy,
+  search,
 }: {
   rows: Machine[];
   test?: ObjectReport["controller"];
   file?: FileRow;
   get: (f: FileRow) => void;
   busy: boolean;
+  search?: (profile: string) => void;
 }) {
   const [yes, agree] = useState(false);
   return (
@@ -393,6 +413,11 @@ export function MachineRows({
             {m.settings ? "Needs: " + m.settings + ". " : ""}
             {m.note}
           </small>
+          {m.more_visits && search && (
+            <button disabled={busy} onClick={() => search(m.profile)}>
+              Look for an order with more thread stops
+            </button>
+          )}
         </p>
       ))}
       {test && (
@@ -479,14 +504,18 @@ function Compare({ v, versions }: { v: Version; versions: Version[] }) {
     </div>
   );
 }
-function Decision({ j, required }: { j: Job; required: boolean }) {
-  const { w } = useSpace(),
-    a = useAction(),
-    path = "jobs/" + j.id + "/approval";
-  const q = useQuery({
+function useApproval(j: Job) {
+  const path = "jobs/" + j.id + "/approval";
+  return useQuery({
     queryKey: [path],
     queryFn: ({ signal }) => read<S["Approval"]>(path, signal),
   });
+}
+function Decision({ j, required }: { j: Job; required: boolean }) {
+  const { w } = useSpace(),
+    a = useAction(),
+    path = "jobs/" + j.id + "/approval",
+    q = useApproval(j);
   const now = q.data;
   if (!now) return null;
   const decide = () =>
@@ -541,7 +570,11 @@ export function Objects({
   const { w } = useSpace(),
     a = useGenerate();
   const native = files.find((f) => f.name === "design.stai")?.sha256,
-    locked = a.busy || w.role === "viewer" || !native;
+    locked = a.busy || w.role === "viewer" || !native,
+    approved = !!useApproval(j).data?.approved,
+    [shown, show] = useState(false),
+    image = files.find((f) => f.name === "normalized.png")?.id,
+    picture = useImage(shown && image ? `artifacts/${image}/download` : undefined);
   const spool = (c: string) =>
     "T" + (review.threads.findIndex((t) => t.color === c) + 1);
   const names = (text: string) => text.replace(/\bink-\d+\b/g, spool);
@@ -556,7 +589,16 @@ export function Objects({
     });
   const layers = (r.regions as Layer[]).filter((o) => o.object),
     questions = r.interpretation?.decisions || [],
-    small = review.proposals.some((p) => !p.separate),
+    small = review.proposals.filter((p) => !p.separate).length,
+    economies = review.economies || [],
+    known = new Set(review.proposals.map((p) => p.key)),
+    offered = [
+      ...review.proposals,
+      ...economies
+        .filter((p) => !known.has(p.key))
+        .map((p) => ({ ...p, separate: true })),
+    ],
+    places = review.places,
     larger = review.larger;
   return (
     <div className="stack">
@@ -578,6 +620,35 @@ export function Objects({
           save={(edits) => make("objects", { edits })}
         />
       </details>
+      {places && review.picture && (
+        <details onToggle={(e) => show(e.currentTarget.open)}>
+          <summary>Artwork or cloth · {places.length} places</summary>
+          <Places
+            rows={places}
+            canvas={review.picture}
+            picture={picture}
+            busy={locked}
+            save={(answers) => make("places", { answers })}
+          />
+        </details>
+      )}
+      <details>
+        <summary>Three ways to sew it</summary>
+        <Ways
+          changed={!!review.changes.length}
+          approved={approved}
+          small={small}
+          savings={economies.length}
+          busy={locked}
+          make={(mode) => make("candidates", { mode })}
+        />
+      </details>
+      {review.sizes && (
+        <details>
+          <summary>Which size shows how much</summary>
+          <SizeTable d={review.sizes} />
+        </details>
+      )}
       {r.interpretation?.direction && (
         <Directions
           d={r.interpretation.direction}
@@ -585,10 +656,16 @@ export function Objects({
           save={(edits) => make("objects", { edits })}
         />
       )}
-      <details open={!!review.proposals.length}>
-        <summary>Offered changes · {review.proposals.length}</summary>
-        {!review.proposals.length && <p>Nothing to decide at this size.</p>}
-        {review.proposals.map((p) => (
+      <details open={!!offered.length}>
+        <summary>Offered changes · {offered.length}</summary>
+        {!offered.length && <p>Nothing to decide at this size.</p>}
+        {review.visits && !review.visits.found && (
+          <p>
+            No order with more thread stops was found that{" "}
+            {review.visits.profile} can carry.
+          </p>
+        )}
+        {offered.map((p) => (
           <Offer
             key={p.key}
             p={p}
@@ -603,15 +680,6 @@ export function Objects({
       <details>
         <summary>Versions to compare</summary>
         <p>{fits(review.fits)}.</p>
-        <button
-          disabled={locked || !small}
-          onClick={() => make("candidates", { mode: "optimized" })}
-        >
-          Prepare the optimized version
-        </button>
-        <small>
-          Same size with all small changes above. You still approve it.
-        </small>
         {larger ? (
           <>
             <button
@@ -637,6 +705,7 @@ export function Objects({
           Details not sewn as drawn · {review.limits.features.length}
         </summary>
         {!review.limits.features.length && <p>Every visible detail is sewn.</p>}
+        {review.marks && <MarkKinds marks={review.marks} />}
         {Object.entries(causes).map(([cause, title]) => {
           const mine = review.limits.features.filter((f) => f.cause === cause);
           return mine.length ? (
@@ -714,6 +783,11 @@ export function Objects({
           file={files.find((f) => f.name.startsWith("experimental-"))}
           busy={a.busy}
           get={(f) => a.run(() => download(f, j, true))}
+          search={
+            locked || review.visits
+              ? undefined
+              : (profile) => make("candidates", { mode: "visits", profile })
+          }
         />
       </details>
     </div>

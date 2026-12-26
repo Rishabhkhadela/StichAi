@@ -18,6 +18,13 @@ import {
   type Layer,
   type ObjectReport,
 } from "../src/objects";
+import {
+  MarkKinds,
+  Places,
+  SizeTable,
+  Ways,
+  type Disputed,
+} from "../src/decisions";
 import { download } from "../src/api";
 import { Tone } from "../src/workspace";
 afterEach(cleanup);
@@ -134,7 +141,141 @@ describe("Object edits", () => {
     expect(set).toHaveBeenLastCalledWith(null);
   });
 });
+describe("Disputed places", () => {
+  const spot = (id: string, more: Partial<Disputed> = {}): Disputed => ({
+    id,
+    kind: "faint",
+    at_mm: [1, 1],
+    area_mm2: 4.2,
+    outline: [
+      [0, 0],
+      [2, 0],
+      [2, 2],
+    ],
+    rgb: [240, 230, 220],
+    cloth_rgb: [255, 255, 255],
+    contrast: 30,
+    read_as: "artwork",
+    why: "This part differs from the cloth by only 30 of 255.",
+    decision: null,
+    objects: ["fill-001"],
+    ...more,
+  });
+  const canvas = {
+    size_px: [100, 50] as [number, number],
+    center_px: [50, 25] as [number, number],
+    mm_per_pixel: 0.1,
+  };
+  it("chooses nothing by itself and sends only what a person answered", () => {
+    const save = vi.fn();
+    render(
+      <Places
+        rows={[
+          spot("place-01"),
+          spot("place-02"),
+          spot("small-places", { outline: [], at_mm: null, places: 7 }),
+        ]}
+        canvas={canvas}
+        busy={false}
+        save={save}
+      />,
+    );
+    const radios = screen.getAllByRole("radio") as HTMLInputElement[];
+    expect(radios.length).toBe(6);
+    expect(radios.some((r) => r.checked)).toBe(false);
+    expect(button(/Make a version/).disabled).toBe(true);
+    expect(screen.getByText(/7 smaller places/)).toBeTruthy();
+    fireEvent.click(radios[3]);
+    fireEvent.click(button(/Make a version with 1 decision/));
+    expect(save).toHaveBeenLastCalledWith({ "place-02": "cloth" });
+    // Y points up in the design and down in the picture.
+    const first = document.querySelector("polygon")!;
+    expect(first.getAttribute("points")).toBe("50,25 70,25 70,5");
+  });
+  it("says so when there is nothing to decide", () => {
+    render(<Places rows={[]} canvas={canvas} busy={false} save={vi.fn()} />);
+    expect(screen.getByText(/agree everywhere/)).toBeTruthy();
+  });
+});
+describe("Ways and sizes", () => {
+  it("names the version and what still needs an approval", () => {
+    const make = vi.fn();
+    const props = { small: 1, savings: 2, busy: false, make };
+    const view = render(<Ways changed={false} approved={false} {...props} />);
+    expect(screen.getByText(/This is the version you see/)).toBeTruthy();
+    fireEvent.click(button(/Prepare Production Optimized/));
+    expect(make).toHaveBeenLastCalledWith("production");
+    view.rerender(<Ways changed approved={false} {...props} small={0} />);
+    expect(screen.getByText(/complete only after an approval/)).toBeTruthy();
+    expect(button(/Prepare Professional Embroidery/).disabled).toBe(true);
+  });
+  it("marks sizes beyond the chosen hoop and calls estimates estimates", () => {
+    const row = {
+      width_mm: 100,
+      height_mm: 80,
+      estimated: false,
+      details_share: 0.955,
+      details_not_sewn: 3,
+      openings: 10,
+      openings_open: 8,
+      fits_selected_hoop: true,
+      machines: ["Brother PR1050X"],
+      stitches: 12000,
+      color_changes: 4,
+      cuts: 90,
+      coarse_picture: false,
+    };
+    const large = { width_mm: 200, estimated: true, fits_selected_hoop: false };
+    render(
+      <SizeTable
+        d={{
+          sizes: [row, { ...row, ...large }],
+          minimum_width_mm: 90,
+          advised_width_mm: 100,
+          why: "98.9% of the details and openings can be shown",
+          notes: ["The other sizes are estimates"],
+        }}
+      />,
+    );
+    expect(screen.getByText(/From 90 mm wide/)).toBeTruthy();
+    expect(screen.getByText("100 mm (this version)")).toBeTruthy();
+    expect(screen.getByText("Larger than your hoop")).toBeTruthy();
+    expect(screen.getByText(/are estimates/)).toBeTruthy();
+  });
+  it("lists only the kinds of marks that occur", () => {
+    const none = { marks: 0, feasible: 0 };
+    render(
+      <MarkKinds
+        marks={{ decoration: { marks: 5, feasible: 4 }, noise: none }}
+      />,
+    );
+    expect(screen.getByText(/Meaningful decoration · 5/)).toBeTruthy();
+    expect(screen.queryByText(/Noise/)).toBeNull();
+  });
+});
 describe("Machines", () => {
+  it("offers the search for more stops only where it can help", () => {
+    const search = vi.fn();
+    const one = {
+      level: "experimental",
+      status: "NOT_POSSIBLE",
+      reason: "1 movement is longer than 36.3 mm.",
+      note: "",
+    };
+    render(
+      <MachineRows
+        rows={[
+          { ...one, profile: "brother-pr1050x-j5", more_visits: true },
+          { ...one, profile: "melco-j4", more_visits: false },
+        ]}
+        busy={false}
+        get={vi.fn()}
+        search={search}
+      />,
+    );
+    fireEvent.click(button(/more thread stops/));
+    expect(search).toHaveBeenLastCalledWith("brother-pr1050x-j5");
+  });
   const rows = [
     {
       profile: "generic-dst-1",

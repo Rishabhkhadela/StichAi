@@ -24,6 +24,7 @@ from pydantic import (
     model_validator,
 )
 from starlette.concurrency import run_in_threadpool
+from stitchai_api import editing
 from stitchai_api.config import ENGINE, Design, Problem, Settings
 from stitchai_api.pipeline import digest, png, process, validate
 from stitchai_engine.object_conversion import revise
@@ -129,6 +130,25 @@ class Proposal(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     accepted: Literal[True]
+    expected: str = Field(pattern="^[a-f0-9]{64}$")
+
+
+class Candidate(BaseModel):
+    """A version to compare. It never replaces the one it comes from."""
+
+    model_config = ConfigDict(extra="forbid")
+    mode: Literal["optimized", "production", "visits"]
+    profile: Literal["brother-pr1050x-j5", "brother-pr1050x-j8"] = "brother-pr1050x-j5"
+    expected: str = Field(pattern="^[a-f0-9]{64}$")
+
+
+class Places(BaseModel):
+    """What the owner says about disputed places. The others stay open."""
+
+    model_config = ConfigDict(extra="forbid")
+    answers: dict[str, Literal["artwork", "cloth"]] = Field(
+        min_length=1, max_length=100
+    )
     expected: str = Field(pattern="^[a-f0-9]{64}$")
 
 
@@ -615,16 +635,52 @@ class Store:
     def propose(self, key, name, request):
         """Save one accepted proposal as a new version of its own."""
         with self.lock:
-            offered = json.loads(self.read(key, "review.json"))["proposals"]
-            found = next((p for p in offered if p["key"] == name), None)
-            if found is None:
-                raise HTTPException(404, "This version has no such proposal")
-            # The edits come from the published file, never from the browser.
-            edit = ObjectEdit.model_construct(
-                edits=found["edits"], expected=request.expected
-            )
+            review = json.loads(self.read(key, "review.json"))
+            try:
+                # The edits come from the published file, never from the browser.
+                title, edits = editing.accepted(review, name)
+            except Problem as error:
+                raise HTTPException(404, "This version has no such proposal") from error
+            edit = ObjectEdit.model_construct(edits=edits, expected=request.expected)
+            return self.edit_objects(key, edit, note=dict(proposal=name, title=title))
+
+    def decide(self, key, request):
+        """Save decisions about disputed places as a new version."""
+        with self.lock:
+            review = json.loads(self.read(key, "review.json"))
+            try:
+                title, edits = editing.decided(review, request.answers)
+            except Problem as error:
+                raise HTTPException(404, "This version has no such place") from error
+            edit = ObjectEdit.model_construct(edits=edits, expected=request.expected)
             return self.edit_objects(
-                key, edit, note=dict(proposal=name, title=found["title"])
+                key, edit, note=dict(title=title, places=request.answers)
+            )
+
+    def candidate(self, key, request):
+        """Save a version to compare, made from the changes that this one offers."""
+        with self.lock:
+            if request.mode == "visits":
+                note = dict(title=f"Search for a sewing order for {request.profile}")
+                return self.edit_objects(
+                    key,
+                    ObjectEdit.model_construct(edits=[], expected=request.expected),
+                    note=note,
+                    visits=request.profile,
+                )
+            review = json.loads(self.read(key, "review.json"))
+            graph = ObjectGraph.from_dict(
+                json.loads(self.read(key, "object_graph.json"))
+            )
+            try:
+                titles, groups = getattr(editing, request.mode)(review, graph)
+            except Problem as error:
+                raise HTTPException(404, "This version offers no change") from error
+            return self.edit_objects(
+                key,
+                ObjectEdit.model_construct(edits=groups[0], expected=request.expected),
+                note=dict(kind=request.mode, title="; ".join(titles)),
+                more=groups[1:],
             )
 
     def approval(self, key, request=None):
@@ -653,8 +709,11 @@ class Store:
                 covers="The artwork as these stitches show it. It is no machine test.",
             )
 
-    def edit_objects(self, key, edit, note=None):
-        """Save object edits as a new version. The parent version never changes."""
+    def edit_objects(self, key, edit, note=None, more=(), visits=None):
+        """Save object edits as a new version. The parent version never changes.
+
+        `more` holds further groups of edits, each a revision of its own.
+        """
         with self.lock:
             row = self.get(key)
             if row["engine"] != ENGINE or row["status"] != "done":
@@ -676,24 +735,31 @@ class Store:
             graph = ObjectGraph.from_dict(
                 json.loads(self.read(key, "object_graph.json"))
             )
+            revisions = list(config.object_revisions)
+            groups = editing.steps([edit.edits, *more])
             try:
-                revise(graph, edit.edits)
+                for edits in groups:
+                    revisions.append(dict(parent_sha256=graph.sha256, edits=edits))
+                    graph = revise(graph, edits)
             except GraphError as error:
                 raise HTTPException(422, str(error)) from error
+            if len(revisions) > 200:
+                raise HTTPException(413, "This design has too many versions")
             keep = set(LocalDesign.model_fields) - {
                 "object_revisions",
                 "interpretation",
+                "visits",
             }
             settings = ObjectRevision(
                 **config.model_dump(include=keep),
                 interpretation="objects",
-                object_revisions=[
-                    *config.object_revisions,
-                    dict(parent_sha256=graph.sha256, edits=edit.edits),
-                ],
+                object_revisions=revisions,
+                visits=visits,
                 parent=key,
                 change=dict(
-                    edits=edit.edits, parent_native=edit.expected, **(note or {})
+                    edits=[e for g in groups for e in g],
+                    parent_native=edit.expected,
+                    **(note or {}),
                 ),
             )
             return self.enqueue(
@@ -1035,6 +1101,14 @@ def create_local(store, token, port, shutdown=lambda: None):
     @app.post("/api/jobs/{key}/proposals/{name}")
     def propose(key: UUID, name: str, request: Proposal):
         return store.propose(key.hex, name, request)
+
+    @app.post("/api/jobs/{key}/places")
+    def decide(key: UUID, request: Places):
+        return store.decide(key.hex, request)
+
+    @app.post("/api/jobs/{key}/candidates")
+    def candidate(key: UUID, request: Candidate):
+        return store.candidate(key.hex, request)
 
     @app.get("/api/jobs/{key}/approval")
     def approval(key: UUID):
