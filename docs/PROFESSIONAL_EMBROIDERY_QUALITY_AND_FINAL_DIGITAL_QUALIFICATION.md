@@ -6,6 +6,8 @@ The Maximum Fidelity results come from the engine of commit `1dacace`. The two c
 
 **Runs that did not count.** r09 as drawn was cut off by the runner after 900 s, while it searched for more stops with an old, slow search. Its conversion had already succeeded. It was repeated, and the first try is kept in `evidence/complex/professional_extra`. All 60 changed versions were made twice. The first round used faulty offers: patchwork was cut off at 900 s and both versions of coral failed. Only the second round, with the corrected Studio functions, is reported here.
 
+The page of the evidence colored one picture wrongly, r02 as drawn: it used the thread order of another version. The machine file was right. This is fixed.
+
 **These are development results.** All 30 pictures were known during the work. They say nothing about new artwork. The one independent result stays in [RESERVED_ARTWORK_RESULTS.md](RESERVED_ARTWORK_RESULTS.md).
 
 ## The result in short
@@ -35,6 +37,7 @@ The Maximum Fidelity results come from the engine of commit `1dacace`. The two c
 * **22 of 30 give machine files without any answer.** The target was more than 22. It is missed: the same number as before. 7 more need a person who confirms what is pale artwork: tulip, cipher, elephant, pencil, spray, r01, r04. That is never done automatically, so it is counted apart.
 * **The three designs without files moved.** Pencil and r01 now give files after a confirmation. Silver gives none until a person has answered 6 places and approved small changes.
 * **Some large jobs are still too slow.** The service stops a job after 180 s. On this computer that would stop patchwork (as drawn 197 s, Professional 205 s, Production 211 s) and r07 (Production 190 s, search for more stops 220 s). Before, I had measured only the conversion. The complete job also checks details, reads the design back and draws the previews.
+* **Good numbers are not yet a good picture.** r02 passes every measure, but its star is mostly brown. See "What the eye sees and the numbers do not".
 * **The median time rose from 55 s to 59.7 s**, just below the target. Pictures with thin or pale parts are read a second time in finer detail.
 * **All files are experimental.** Strict DST stays blocked for all 30, because every design needs cuts. J5, J8 and the Melco setting still need a test on the real machine.
 * 74 files of this run were read back by two independent readers: 74 with equal results, 0 with a violation.
@@ -75,6 +78,21 @@ The Maximum Fidelity results come from the engine of commit `1dacace`. The two c
 | r10 | 510 | 57 | 6 | 24,388 | 497 | 0.3 % | 0.5 % | 0.0 % | 0.1 % | 19/20 | 19/20 | J5 J8 Melco | J5 J8 Melco | – |
 
 "No thread" is the share of the drawn area without thread. The fixed measure is `source-pixels-5`, the second one `source-semantic-1`. Neither changed. "With more stops" names a setting that works when one thread is sewn in several visits.
+
+## What the eye sees and the numbers do not
+
+I looked at all 30 machine files beside their originals. Most look like them. These differ visibly, although the measures pass them:
+
+| Design | What is different |
+|---|---|
+| r02 | **The star is mostly one brown.** Its fine green, white and dark parts are lost, and so are the green leaves of the small sprigs. "Wrong color" still says 0.0 % |
+| towel | The blue leaves are sewn in nearly black. A thread of their own is offered |
+| peacock | The teal bands are sewn in dark thread. A thread of their own is offered |
+| spray | The palest petals are only outlined. A person has to answer whether they are artwork |
+| r10 | The colored center is mostly beige, and the relief of the gold ornaments is gone |
+| cipher, r08, coral | Fine hatching and shading become solid areas or disappear |
+
+**So "at most 2 % in a wrong color" is weaker than it sounds.** It compares with a smoothed picture. Where fine colors lie closer together than thread, it accepts their mixture. The engine should call such a design doubtful, as r02. It does not do so yet. The definition of the measure was not changed for this report.
 
 ## The three designs without files
 
@@ -430,7 +448,8 @@ So there are two candidates. The approved original and all its files are unchang
 5. **Time of large jobs.** patchwork (as drawn 197 s, Professional 205 s, Production 211 s) and r07 (Production 190 s, search for more stops 220 s) pass 180 s on this computer. With more jobs at once, other large designs pass it as well. The first thing to do is to read a picture only once for all of its versions.
 6. **Sizes that are refused.** The size table should say when a larger design would pass 2,000 shapes.
 7. **One warning in GitHub's package check** (Pillow, no fixed version yet) and unreviewed checksums in the secret scan keep GitHub red. Both wait for the owner.
-8. **No tool yet for drawing a missed line** in the Studio. The engine accepts such an edit, as used for reference B.
+8. **Lost fine colors**, as in r02, are not reported to the customer.
+9. **No tool yet for drawing a missed line** in the Studio. The engine accepts such an edit, as used for reference B.
 
 ## Where everything is
 

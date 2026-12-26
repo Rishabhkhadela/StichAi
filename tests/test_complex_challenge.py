@@ -219,3 +219,16 @@ def test_an_edited_object_never_gets_its_older_plan(monkeypatch):
     monkeypatch.setattr(challenge.object_digitizer, "plan_object", count)
     challenge.again_without_marks(graph, None)
     assert sewn == [0]
+
+
+def test_a_machine_file_is_drawn_with_the_threads_of_its_own_design(tmp_path):
+    import complex_report
+
+    path = tmp_path / "marks_left_out" / "experimental" / "one" / "design.dst"
+    path.parent.mkdir(parents=True)
+    top = tmp_path / "design.stai"
+    top.write_text("{}")
+    assert complex_report.own_document(path, tmp_path) == top
+    own = tmp_path / "marks_left_out" / "design.stai"
+    own.write_text("{}")
+    assert complex_report.own_document(path, tmp_path) == own

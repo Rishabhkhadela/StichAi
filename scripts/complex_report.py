@@ -153,6 +153,17 @@ def cloth_color(case, graph):
     return "#" + "".join(f"{round(float(c)):02x}" for c in tone)
 
 
+def own_document(path, top):
+    """The native design that a machine file was made from.
+
+    A version without the tiny marks can have another thread order than the first one.
+    """
+    home = path.parent
+    while home != top and not (home / "design.stai").is_file():
+        home = home.parent
+    return home / "design.stai"
+
+
 def on_cloth(case, folder):
     """Draw the machine file of one run on cloth of the color that it needs."""
     source = folder / "object_graph.json"
@@ -163,7 +174,7 @@ def on_cloth(case, folder):
     (folder / "cloth.json").write_text(json.dumps(dict(color=color)), encoding="utf-8")
     for home in (folder, folder / "marks_left_out"):
         for path in sorted(home.glob("**/*.dst")):
-            doc = stai.parse((home / "design.stai").read_bytes())
+            doc = stai.parse(own_document(path, folder).read_bytes())
             frame = Frame(graph, None)
             sheet, pen = frame.sheet(color)
             frame.legs(pen, sewn_from_file(path.read_bytes(), doc))
