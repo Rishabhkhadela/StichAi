@@ -1,9 +1,9 @@
 """Real-world artwork challenge: many pictures, several sizes, everything measured.
 
     complex_challenge.py run OUT [--sizes 50,100,150,200] [--ids a,b] [--jobs 3]
-                                 [--optimized 100]
+                                 [--optimized 100] [--production 100]
     complex_challenge.py one CASE WIDTH_MM OUT [--mode optimized] [--smallest MM2]
-                                 [--ground R,G,B] [--around R,G,B]
+                                 [--ground R,G,B] [--around R,G,B] [--answers FILE]
     complex_challenge.py reserved RECORD.json PERMISSION.json MANIFEST.json OUT
 
 `run` accepts only the open development set. `reserved` is the one run of a set that
@@ -14,11 +14,14 @@ this commit. Its sizes and modes are fixed here, and the folder has to be new.
 A design whose only open question is a mark below one stitch is also exported with
 these marks left out. Such files lie in `marks_left_out` and need the owner's approval.
 Files that wait for a person to confirm the reading of pale parts lie in `if_confirmed`.
+Where a machine setting cannot carry a movement, a sewing order with more stops of the
+same thread is searched. Its files lie in `more_stops` and are an offer as well.
 Nothing here is evidence of a physical sew-out.
 
 `--ground` names the color of the picture that is bare cloth, and `--around` the color of
 the wall or table beside a photographed cloth. Such a run is reported apart, because a
-person decided something that the engine did not see.
+person decided something that the engine did not see. `--answers` does the same with a
+JSON file such as {"place-01": "cloth", "place-02": "artwork"} for the disputed places.
 """
 
 import argparse
@@ -39,15 +42,20 @@ from pathlib import Path
 import numpy as np
 import object_evaluate
 import object_protocol
+import opening_review
 import psutil
 from object_benchmark import export, sha, travel, write
 from PIL import Image, ImageDraw
 from stitchai_engine import (
     design_modes,
+    disputed,
     fidelity,
     imaging,
+    machine_visits,
+    mark_meaning,
     object_digitizer,
     object_order,
+    size_advice,
     size_limits,
     source_direction,
     stai,
@@ -222,7 +230,7 @@ def decoded_facts(data, hoop):
     )
 
 
-def decorative_openings(v):
+def decorative_openings(v, listed=False):
     """Enclosed areas of at least 1 mm² that really show the ground color.
 
     The fixed measure in `source_audit` also counts worn or pale paint. This one asks
@@ -243,6 +251,23 @@ def decorative_openings(v):
     np.maximum.at(room, size, imaging.distance(bare, limit=40).ravel())
     good = (counts * v.unit**2 >= 1) & (like >= 0.6 * counts) & (room * v.unit >= 0.4)
     good[np.unique(rim)] = good[0] = False
+    if listed:
+        # The same spots one by one, for `opening_review`.
+        ys, xs = np.divmod(np.arange(labels.size), labels.shape[1])
+        x = np.bincount(size, weights=xs, minlength=len(counts)) / np.maximum(counts, 1)
+        y = np.bincount(size, weights=ys, minlength=len(counts)) / np.maximum(counts, 1)
+        rows = []
+        for k in np.flatnonzero(good).tolist():
+            at = v.place(x[k] + 0.5, y[k] + 0.5)
+            rows.append(
+                dict(
+                    at_mm=[round(float(q), 2) for q in at],
+                    area_mm2=round(float(counts[k]) * v.unit**2, 2),
+                    room_mm=round(2 * float(room[k]) * v.unit, 2),
+                    kept=bool(closed[k] <= 0.5 * counts[k]),
+                )
+            )
+        return rows
     return dict(
         found=int(good.sum()), kept=int((good & (closed <= 0.5 * counts)).sum())
     )
@@ -461,7 +486,12 @@ def optimize(raw, done):
 
 
 def again_without_marks(graph, doc):
-    """Digitize once more with tiny marks left out. Unchanged objects are reused."""
+    """Digitize once more with tiny marks left out."""
+    return again(graph, [dict(op="accept_omissions")])
+
+
+def again(graph, edits):
+    """The graph with these edits and its stitches. Unchanged objects are reused."""
     plans = {}
     for o, plan in PLANS:
         plans.setdefault(o.id, []).append((o, plan))
@@ -476,7 +506,7 @@ def again_without_marks(graph, doc):
 
     object_digitizer.plan_object = reuse
     try:
-        changed = apply_edits(graph, [dict(op="accept_omissions")])
+        changed = apply_edits(graph, edits)
         return changed, object_digitizer.digitize(changed)[0]
     finally:
         object_digitizer.plan_object = real
@@ -498,13 +528,101 @@ def if_confirmed(raw, graph, doc, hoop, out):
     folder = out / "if_confirmed"
     folder.mkdir()
     (folder / "design.stai").write_bytes(stored(other))
-    files = export(other, hoop, folder, folder)
+    files = exported(other, hoop, folder)
+    good = [k for k, f in files.items() if "blocked" not in f]
+    return dict(
+        eligible=good,
+        basis="waits for a person to confirm",
+        files=files,
+        more_stops=more_stops(raw, changed, other, hoop, files, folder),
+    )
+
+
+def exported(doc, hoop, folder):
+    """Every file that this document allows, each read back by the decoder."""
+    files = export(doc, hoop, folder, folder)
     for k, f in files.items():
         if "blocked" not in f:
             name = folder if k == "strict" else folder / "experimental" / k
             f.update(decoded_facts((name / "design.dst").read_bytes(), hoop))
-    good = [k for k, f in files.items() if "blocked" not in f]
-    return dict(eligible=good, basis="waits for a person to confirm", files=files)
+    return files
+
+
+# The settings whose longest movement a sewing order with more stops can respect.
+SHORTEST_REACH = ("brother-pr1050x-j5", "brother-pr1050x-j8")
+
+
+def more_stops(raw, graph, doc, hoop, files, out):
+    """The same stitches in an order with more thread stops, for a blocked setting."""
+    found = {}
+    first = {}
+    for o, plan in PLANS:
+        first.setdefault(o.id, []).append((o, plan))
+    first = {
+        o.id: copy.deepcopy(next((p for q, p in first.get(o.id, ()) if q == o), None))
+        for o in graph.active
+    }
+    for profile in SHORTEST_REACH:
+        if "blocked" not in files.get(profile, {}):
+            continue
+        far = machine_visits.long_moves(doc, profile)
+        if not far:
+            continue
+        start = time.perf_counter()
+        got = machine_visits.visits(graph, doc, profile, first=first)
+        row = dict(moves_too_long=len(far), longest_mm=max(m["mm"] for m in far))
+        if got:
+            edits, changed, other, facts = got
+            folder = out / "more_stops" / profile
+            folder.mkdir(parents=True)
+            (folder / "design.stai").write_bytes(stored(other))
+            write(folder / "edits.json", edits)
+            row.update(
+                facts,
+                differences=differences(audit(raw, changed, other)),
+                files=exported(other, hoop, folder),
+            )
+            row["eligible"] = [k for k, f in row["files"].items() if "blocked" not in f]
+        row["seconds"] = round(time.perf_counter() - start, 1)
+        found[profile] = row
+    return found
+
+
+def details(case, graph, doc, seen, hoop):
+    """Facts beside the fixed measures: what is small, disputed, and helped by size."""
+    rows = mark_meaning.classify(None, graph, doc, seen, dots=True)
+    marks = [r for r in rows if not r["sewn"]]
+    places = disputed.regions(seen, graph)
+    return dict(
+        openings_reviewed=opening_review.reviewed(
+            case, decorative_openings(seen, listed=True), graph.width_mm
+        ),
+        marks_meaning=mark_meaning.counts(marks),
+        disputed_places=dict(
+            count=sum(p.get("places", 1) for p in places),
+            area_mm2=round(sum(p["area_mm2"] for p in places), 1),
+            faint_mm2=round(
+                sum(p["area_mm2"] for p in places if p["kind"] == "faint"), 1
+            ),
+        ),
+        sizes=size_advice.advise(None, graph, doc, seen=seen, rows=rows, hoop=hoop),
+    )
+
+
+def answered(raw, graph, doc, answers):
+    """Edits for the places that a person decided. The others stay open."""
+    places = {p["id"]: p for p in disputed.regions(scene(raw, graph, doc), graph)}
+    if set(answers) - set(places):
+        raise ValueError("an answer names a place that does not exist")
+    return [
+        dict(
+            op="decide_region",
+            outline=places[k]["outline"],
+            decision=v,
+            objects=places[k]["objects"] if v == "cloth" else [],
+        )
+        for k, v in sorted(answers.items())
+    ]
 
 
 # First plan of every object, before the sequence changes where it is entered.
@@ -556,6 +674,7 @@ def one(
     manifest=MANIFEST,
     ground=None,
     around=None,
+    answers=None,
 ):
     if not opened(manifest, out.parent):
         raise SystemExit("this set is locked")
@@ -617,10 +736,31 @@ def one(
         (out / "error.txt").write_text(traceback.format_exc(), encoding="utf-8")
         write(out / "row.json", row)
         return row
+    if answers:
+        # Decided first, as a person would do. The other changes start from there.
+        progress("deciding places")
+        row["answers"] = answers
+        edits = answered(raw, done.graph, done.document, answers)
+        graph, doc = again(done.graph, edits)
+        found = audit(raw, graph, doc)
+        problems = differences(found)
+        ready = doc["status"] == "supported" and not problems
+        done = replace(
+            done,
+            graph=graph,
+            document=doc,
+            audit=found,
+            quality="SUPPORTED" if ready else "REVIEW",
+            reasons=problems,
+        )
     graph, doc, quality = done.graph, done.document, done.quality
-    if mode == "optimized":
+    if mode in ("optimized", "production"):
         progress("optimizing")
         better = optimize(raw, done)
+        offers = better.proposals
+        if mode == "production":
+            better = design_modes.production(raw, better)
+            offers = [p for p in offers if not p.get("separate")] + better.proposals
         graph, doc = better.graph, better.document
         clean = doc["status"] == "supported" and not better.differences
         asked = decisions(graph, better.audit)
@@ -631,9 +771,9 @@ def one(
                 reason=p["reason"],
                 visible_change=p["visible_change"],
                 details=len(p["details"]),
-                applied=not p.get("separate"),
+                applied=p["title"] in better.waiting,
             )
-            for p in better.proposals
+            for p in offers
         ]
     seconds, used = time.perf_counter() - start, time.process_time() - busy
     problem = native = None
@@ -692,6 +832,7 @@ def one(
         fidelity=measures,
         decorative_openings=decorative_openings(seen),
         color_shift=color_shift(seen, graph),
+        **details(key, graph, doc, seen, hoop),
         # Parts that hardly differ from the ground. The fixed measures do not see them.
         # Left out without anybody asking for it. A named color is a decision.
         photo_edge=around is None
@@ -712,14 +853,14 @@ def one(
         open_issues=[i for p in sewable for i in p["issues"]],
     )
     row["native"] = "complete" if len(full) == len(sewable) else "partial"
-    ready, folder = None, out
+    ready, folder, drawn = None, out, graph
     if quality == "SUPPORTED":
         ready, row["basis"] = doc, "as drawn"
         if row["pale_parts_share"] >= PALE:
             row["basis"] = "pale parts left as cloth, needs approval"
         if row["photo_edge"]:
             row["basis"] = "photo edge left out, needs approval"
-        if mode == "optimized":
+        if mode in ("optimized", "production"):
             # Proposed changes are not approved artwork.
             folder, row["basis"] = out / "proposal", "proposed changes, needs approval"
             folder.mkdir()
@@ -730,13 +871,16 @@ def one(
             folder = out / "marks_left_out"
             folder.mkdir()
             (folder / "design.stai").write_bytes(stored(other))
-            ready, row["basis"] = other, "small marks left out, needs approval"
+            ready, drawn = other, changed
+            row["basis"] = "small marks left out, needs approval"
             if row["pale_parts_share"] >= PALE:
                 row["basis"] = "small marks and pale parts left out, needs approval"
             if row["photo_edge"]:
                 row["basis"] = row["basis"].replace(" left", " and photo edge left")
         else:
             row["still_open"] = problems
+    if answers and ready:
+        row["basis"] = f"{len(answers)} places decided; {row['basis']}"
     if ready is None and hoop:
         row["if_confirmed"] = if_confirmed(raw, graph, doc, hoop, out)
     data = None
@@ -750,6 +894,7 @@ def one(
                 data = names[k].read_bytes()
                 f.update(decoded_facts(data, hoop))
         row["files"] = files
+        row["more_stops"] = more_stops(raw, drawn, ready, hoop, files, folder)
         good = [k for k, f in files.items() if "blocked" not in f]
         row["strict_dst"] = "exported" if "strict" in good else "blocked"
         row["experimental"] = [k for k in good if k != "strict"]
@@ -841,7 +986,7 @@ def _finished(folder):
     return row if "proposals_tried_mm2" in row else None
 
 
-def run(out, sizes, ids, jobs, optimized, manifest=MANIFEST):
+def run(out, sizes, ids, jobs, optimized, manifest=MANIFEST, production=()):
     """Every design at every size. A crowded picture is also run as a simplified one."""
     names = [c["id"] for c in cases(manifest) if not ids or c["id"] in ids]
     todo = [(key, w) for w in sizes for key in names]
@@ -870,6 +1015,9 @@ def run(out, sizes, ids, jobs, optimized, manifest=MANIFEST):
         elif width in optimized and rows[0]["technical"] != "failed":
             other = folder.with_name(folder.name + "-optimized")
             rows.append(attempt(key, width, other, "optimized", None, manifest))
+        if width in production and rows[0]["technical"] != "failed":
+            other = folder.with_name(folder.name + "-production")
+            rows.append(attempt(key, width, other, "production", None, manifest))
         return rows
 
     with ThreadPoolExecutor(jobs) as pool:
@@ -911,24 +1059,29 @@ def main():
     p.add_argument("rest", nargs="+")
     p.add_argument("--sizes", type=numbers, default=list(SIZES))
     p.add_argument("--optimized", type=numbers, default=[], help="sizes in millimeters")
+    p.add_argument(
+        "--production", type=numbers, default=[], help="sizes in millimeters"
+    )
     p.add_argument("--ids", default="")
     p.add_argument("--jobs", type=int, default=3)
     p.add_argument("--mode", default="fidelity")
     p.add_argument("--smallest", type=float)
     p.add_argument("--ground", type=tone, help="color of bare cloth as R,G,B")
     p.add_argument("--around", type=tone, help="color beside the cloth as R,G,B")
+    p.add_argument("--answers", type=Path, help="JSON file with decided places")
     p.add_argument("--manifest", default=str(MANIFEST))
     a = p.parse_args()
     if a.command == "one":
         key, width, out = a.rest
-        more = (a.mode, a.smallest, a.manifest, a.ground, a.around)
+        said = json.loads(a.answers.read_text(encoding="utf-8")) if a.answers else None
+        more = (a.mode, a.smallest, a.manifest, a.ground, a.around, said)
         print(line(one(key, float(width), Path(out), *more)))
     elif a.command == "reserved":
         record, permission, manifest, out = a.rest
         reserved(record, permission, manifest, Path(out))
     else:
         ids = set(filter(None, a.ids.split(",")))
-        run(Path(a.rest[0]), a.sizes, ids, a.jobs, a.optimized)
+        run(Path(a.rest[0]), a.sizes, ids, a.jobs, a.optimized, production=a.production)
 
 
 if __name__ == "__main__":
