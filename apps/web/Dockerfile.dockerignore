@@ -3,6 +3,7 @@
 !apps/web/
 !apps/simulator/
 !apps/local/
+!apps/local/areas.js
 !apps/local/editor.js
 !apps/local/workflow.js
 !apps/web/**

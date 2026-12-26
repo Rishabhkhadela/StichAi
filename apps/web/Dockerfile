@@ -3,7 +3,7 @@ WORKDIR /app/apps/web
 COPY apps/web/package*.json ./
 RUN npm ci
 COPY apps/simulator/playback.ts ../simulator/playback.ts
-COPY apps/local/editor.js apps/local/workflow.js ../local/
+COPY apps/local/areas.js apps/local/editor.js apps/local/workflow.js ../local/
 COPY apps/web/ .
 ARG NEXT_PUBLIC_SUPABASE_URL
 ARG NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
