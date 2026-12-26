@@ -21,6 +21,11 @@ LONG = 35.5
 FAR = 71.5
 # A cut takes about as long as this much extra travel, in millimeters.
 CUT = 25.0
+# Exchanges of two stretches that are tried on one crowded thread.
+SHAKES = 300
+# In a design with more objects than `FULLEST`, the last tries win one percent of the
+# travel and take as long as all others.
+FULLEST, LESS = 900, 80
 
 
 @dataclass
@@ -408,13 +413,24 @@ def _allowed(order, stops, place):
     return True
 
 
-def arrange(stops, blocks, *, start=None, rounds=6, kicks=12, memo=None, earlier=None):
+def arrange(
+    stops,
+    blocks,
+    *,
+    start=None,
+    rounds=6,
+    kicks=12,
+    memo=None,
+    earlier=None,
+    tries=None,
+):
     """Return (ordered keys, chosen entry points, report).
 
     `blocks` is the thread order. `after` names objects that must be sewn earlier.
     `memo` keeps what is known about each thread. Only calls with the same stops may
     share one. Another thread order then repeats no search that it has already done.
     `earlier` keeps the last order of every crowded thread. Later searches start there.
+    `tries` limits the work on a crowded thread, to compare many thread orders.
     """
     result, picks, chosen = [], [], []
     here = np.array([start if start is not None else (0.0, 0.0)])
@@ -423,12 +439,19 @@ def arrange(stops, blocks, *, start=None, rounds=6, kicks=12, memo=None, earlier
         group = [s for s in stops if s.color == color]
         if not group:
             continue
-        key = color, here.tobytes(), rounds, kicks, not result
+        key = color, here.tobytes(), rounds, kicks, not result, tries
         known = {} if memo is None else memo
         if key not in known:
             if len(group) > (SHARE if len(stops) > LARGE else CROWD):
                 known[key] = _crowded(
-                    group, color, here, known, earlier, not result, rounds
+                    group,
+                    color,
+                    here,
+                    known,
+                    earlier,
+                    not result,
+                    rounds,
+                    tries or (LESS if len(stops) > FULLEST else SHAKES),
                 )
             else:
                 table = known.get(color) or _Table(group)
@@ -465,7 +488,7 @@ def arrange(stops, blocks, *, start=None, rounds=6, kicks=12, memo=None, earlier
     )
 
 
-def _crowded(group, color, here, known, earlier, opening, rounds):
+def _crowded(group, color, here, known, earlier, opening, rounds, tries):
     """Order of one thread with many objects, from its last order if there is one."""
     from .crowded_order import Crowd
 
@@ -475,7 +498,7 @@ def _crowded(group, color, here, known, earlier, opening, rounds):
         at = {s.key: i for i, s in enumerate(group)}
         begin = [at[k] for k in earlier[color]]
     # A short trial of another thread order takes no fresh starts.
-    found = crowd.order(here, opening, begin, quick=rounds <= 3)
+    found = crowd.order(here, opening, begin, quick=rounds <= 3, tries=tries)
     if earlier is not None:
         earlier[color] = [group[i].key for i in found[0]]
     return found

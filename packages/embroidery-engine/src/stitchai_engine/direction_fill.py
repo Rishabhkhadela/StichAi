@@ -95,7 +95,21 @@ def _length(path):
     return math.fsum(map(math.dist, path, path[1:]))
 
 
-def digitize(polygon, cfg=None, *, near=None):
+class _Straight:
+    """Parallel rows. `curved_fill.Frame` offers the same for rows beside a guide."""
+
+    def __init__(self, polygon, cfg):
+        self.rows, self.along, self.across = _rows(polygon, cfg)
+
+    def spot(self, u, v):
+        p = u * self.along + v * self.across
+        return float(p[0]), float(p[1])
+
+    def position(self, p):
+        return np.array(p) @ self.along
+
+
+def digitize(polygon, cfg=None, *, near=None, frame=None):
     """Return (needles, kinds, report) for one polygon with any number of holes."""
     cfg = cfg or FillConfig()
     if polygon.geom_type != "Polygon" or not polygon.is_valid or polygon.is_empty:
@@ -103,7 +117,8 @@ def digitize(polygon, cfg=None, *, near=None):
     if polygon.area / cfg.pitch / cfg.length > cfg.max_stitches:
         raise ValueError("fill budget")
     prepare(polygon)
-    rows, along, across = _rows(polygon, cfg)
+    frame = frame or _Straight(polygon, cfg)
+    rows = frame.rows
     todo = [c for c in cells(rows) if any(s[1] - s[0] >= cfg.minimum for _, s in c)]
     if not todo:
         raise ValueError("area is narrower than one stitch")
@@ -113,8 +128,7 @@ def digitize(polygon, cfg=None, *, near=None):
     needles, kinds, gaps = [], [], []
 
     def spot(u, v):
-        p = u * along + v * across
-        return _snap((float(p[0]), float(p[1])), polygon)
+        return _snap(frame.spot(u, v), polygon)
 
     def put(p, kind):
         if not needles:
@@ -218,7 +232,7 @@ def digitize(polygon, cfg=None, *, near=None):
                     if attempt:
                         break
                     # The outline stepped away. Walk inside to the nearer row end.
-                    here = np.array(needles[-1]) @ along
+                    here = frame.position(needles[-1])
                     side = 0 if abs(here - lo) <= abs(here - hi) else 1
                     p = spot(lo + 0.1 if side == 0 else hi - 0.1, level)
                     if p:

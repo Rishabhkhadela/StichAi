@@ -417,6 +417,11 @@ def read(
         # Rims that had no fitting neighbor before may belong to a new thread.
         tones = _lab(_tones(flat, owner, range(len(centers)), centers))
         owner = _scattered(owner, tones, least, len(plain[1]))
+    returned = 0
+    if not pale:
+        bare = _cloth_between(flat, owner, centers, seen | marked, least)
+        returned = int(bare.sum())
+        owner = np.where(bare, 0, owner)
     if marked.any():
         owner, centers = _marked(flat, owner, centers, marked, least)
     used = [0] + [k for k in range(1, len(centers)) if (owner == k).any()]
@@ -451,6 +456,8 @@ def read(
         # Parts between drawn shapes that are paler still. They are named, not sewn.
         pale_inside=[dict(rgb=c, pixels=n) for c, n in inside],
         pale_inside_share=round(pale, 4),
+        # Pixels that a thread had taken although they show the cloth.
+        cloth_returned_px=returned,
         specks_joined=specks,
         specks_joined_px=pixels,
         # Mean distance between picture and thread color. Large means many shades.
@@ -1153,13 +1160,23 @@ def _blurred(rgb, owner, centers):
         if not mixes:
             continue
         deep = imaging.distance(mine, limit=6)[mine]
-        if (deep > 2.5).mean() > 0.15 or (deep > 1.4).mean() > 0.5:
-            continue
-        j = min(mixes)[1]
+        off, j = min(mixes)
         near = mine & imaging.dilate(owner == j, 2.5)
+        way = tone[j] - tone[0]
+        part = ((lab - tone[0]) @ way).astype(np.float32)
+        between = (
+            off < 8
+            and float((tone[k] - tone[0]) @ way) < 0.5 * float(way @ way)
+            and _only_light(tone[k], tone[0])
+            and _lined(mine, owner == j, part / float(way @ way))
+        )
+        if not between and ((deep > 2.5).mean() > 0.15 or (deep > 1.4).mean() > 0.5):
+            continue
         bare = mine & imaging.dilate(owner == 0, 1.5)
         # A pink stripe between red ones touches no cloth. It is a thread of its own.
-        if near.sum() < 0.5 * mine.sum() or bare.sum() < 0.2 * mine.sum():
+        if not between and (
+            near.sum() < 0.5 * mine.sum() or bare.sum() < 0.2 * mine.sum()
+        ):
             continue
         # A piece on its own, such as a stamp on the cloth, keeps the thread.
         labels, counts = imaging.components(mine, limit=400000)
@@ -1167,7 +1184,6 @@ def _blurred(rgb, owner, centers):
         lines = met > 0
         lines[0] = False
         lines = lines[labels]
-        part = ((lab - tone[0]) @ (tone[j] - tone[0])).astype(np.float32)
         ridge = part >= 0.8 * imaging.window_max(np.where(mine, part, 0), 1)
         out[lines & ridge] = j
         out[lines & ~ridge] = 0
@@ -1178,6 +1194,41 @@ def _blurred(rgb, owner, centers):
             if np.linalg.norm(left - tone[0]) < NEAR and _only_light(left, tone[0]):
                 out[rest] = 0
     return out
+
+
+def _lined(mine, lines, part):
+    """Whether an area is what lies between fine lines, and no paint of its own.
+
+    The cells of a drawn lattice are lit by the lines around them. Seen closely they
+    look like broad areas, but lines run all through them and none of them is far away.
+    `part` tells how far each pixel is on the way from the cloth to the lines.
+    """
+    crest = imaging.window_max(np.where(mine, part, 0).astype(np.float32), 3)[mine]
+    close = imaging.dilate(lines, 4.0)[mine]
+    return float((crest > 0.6).mean()) >= 0.8 and float(close.mean()) >= 0.6
+
+
+def _cloth_between(rgb, owner, centers, seen, least, margin=3.0):
+    """Cloth that a thread took because it lies between shapes of about its tone.
+
+    Navy cloth between dark red flowers is nearly as dark as the shade of their thread.
+    Smoothing and the colors of the neighbors then close the gap. An area belongs to the
+    cloth if nothing drawn is visible in it and its own color is that of the cloth. Rims
+    are blends and prove nothing, so only areas with a middle of their own go back.
+    """
+    taken = (owner > 0) & ~seen
+    if not taken.any() or not (owner == 0).any():
+        return np.zeros(owner.shape, dtype=bool)
+    lab = imaging.gaussian(_lab(rgb).astype(np.float32), 0.6)
+    tones = _lab(_tones(rgb, owner, range(len(centers)), centers))
+    own = np.linalg.norm(lab - tones[owner], axis=2)
+    cloth = np.linalg.norm(lab - tones[0], axis=2)
+    middle = imaging.opening(taken & (cloth + margin < own), 1.0)
+    part = imaging.dilate(middle, 1.0) & taken & (cloth < own)
+    labels, sizes = imaging.components(part, limit=400000)
+    large = sizes >= least
+    large[0] = False
+    return large[labels]
 
 
 def _pale_lines(rgb, owner, centers, faint, least, most):

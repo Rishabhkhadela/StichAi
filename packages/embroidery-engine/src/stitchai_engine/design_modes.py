@@ -1,14 +1,17 @@
-"""Three ways to sew one artwork, built and measured alike.
+"""Ways to sew one artwork, built and measured alike.
 
-``fidelity``  keeps everything the picture shows at the wanted size. What cannot be
-              sewn stays listed with the reason.
-``optimized`` keeps the size and proposes small visible changes. Every kind of change
-              is a revision of its own, so each can be accepted or refused.
-``enlarged``  reads the picture again for a larger size, so that every stitch length,
-              row distance and family is chosen anew.
+``fidelity``   Maximum Fidelity. Keeps everything the picture shows at the wanted size.
+               What cannot be sewn stays listed with the reason.
+``optimized``  Professional Embroidery. Keeps the size and proposes small visible
+               changes: drawn marks grow to one stitch, narrow openings stay open, rows
+               follow a bent shape. Every kind of change is a revision of its own.
+``production`` Production Optimized. Goes on from there with fewer threads and fewer
+               cuts: threads that look alike share a spool, and loose specks go.
+``enlarged``   reads the picture again for a larger size, so that every stitch length,
+               row distance and family is chosen anew.
 
 No mode replaces the approved artwork. A proposal is only a suggestion until the owner
-accepts it.
+accepts it, and a version with open proposals is never called complete.
 """
 
 import copy
@@ -18,7 +21,15 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 from shapely.geometry import Point, Polygon
 
-from . import fidelity, imaging, linework, size_limits
+from . import (
+    fidelity,
+    imaging,
+    linework,
+    mark_meaning,
+    size_limits,
+    stitch_direction,
+    thread_colors,
+)
 from .interpret import InterpretConfig, interpret
 from .object_conversion import differences, hold_for_review
 from .object_digitizer import color_blocks, digitize, plan_object, region_id
@@ -26,6 +37,12 @@ from .object_graph import MOST_EDITS, GraphError, apply_edits
 from .source_audit import _lab, scene
 
 MODES = ("fidelity", "optimized", "enlarged")
+TITLES = dict(
+    fidelity="Maximum Fidelity",
+    optimized="Professional Embroidery",
+    production="Production Optimized",
+    enlarged="Larger size",
+)
 
 # Largest sewing fields in millimeters, from the makers' own documents. Cloth and
 # clamps may need more room, so an operator still checks the real hoop.
@@ -60,6 +77,12 @@ class Candidate:
     limits: dict
     differences: list
     proposals: list = field(default_factory=list)
+    # Visible changes that nobody has accepted yet. Such a version is not complete.
+    waiting: list = field(default_factory=list)
+
+    @property
+    def complete(self):
+        return self.document["status"] == "supported" and not self.waiting
 
 
 def fitting(width_mm, height_mm):
@@ -84,56 +107,135 @@ def fitting(width_mm, height_mm):
 # --- proposals -----------------------------------------------------------------
 
 
-# A mark that would have to grow further is no longer the drawn mark.
-LARGEST_GROWTH = 3.0
+LARGEST_GROWTH = linework.GROWTH
 
 
-def _marks(graph, leave_out=False):
-    marks = [o for o in graph.active if o.kind == "mark"]
-    edits, notes = [], []
-    for o in marks:
+def _marks(graph, meaning=None):
+    """Offers for the marks below one stitch: grow the drawn ones, leave out the rest.
+
+    What looks like grain or a fault of the picture is never drawn larger. A mark of
+    uncertain meaning is offered like a drawn one, so that a person sees it.
+    """
+    groups = dict(grow=([], []), specks=([], []), noise=([], []))
+    kinds = {}
+    for o in graph.active:
+        if o.kind != "mark":
+            continue
         shape = linework.visible(o)
         scale = linework.mark_scale(shape)
         _, _, long, short = linework.bar(shape)
-        if (scale > LARGEST_GROWTH) != leave_out:
-            continue
+        row = (meaning or {}).get(o.id)
+        drawn = row is None or row["meant"] or row["meaning"] == "uncertain"
+        key = "specks" if scale > LARGEST_GROWTH else "grow" if drawn else "noise"
+        edits, notes = groups[key]
         place = len(edits)
-        edits.append(dict(op="exclude" if leave_out else "grow_mark", object=o.id))
+        edits.append(dict(op="grow_mark" if key == "grow" else "exclude", object=o.id))
+        note = dict(
+            object=o.id,
+            at_mm=[round(shape.centroid.x, 2), round(shape.centroid.y, 2)],
+            from_mm=[round(long, 2), round(short, 2)],
+            to_mm=[round(long * scale, 2), round(short * scale, 2)],
+            edits=[place],
+        )
+        if row:
+            note.update(meaning=row["meaning_text"], why=row["why"])
+            kinds.setdefault(key, []).append(row["meaning_text"])
+        notes.append(note)
+
+    def seen_as(key):
+        names = sorted(set(kinds.get(key, ())))
+        if not names:
+            return ""
+        parts = [f"{kinds[key].count(n)} {n}" for n in names]
+        return " Read as: " + ", ".join(parts) + "."
+
+    out = []
+    edits, notes = groups["grow"]
+    if edits:
+        most = max(n["to_mm"][0] / n["from_mm"][0] for n in notes)
+        out.append(
+            dict(
+                key="grow_marks",
+                title=f"Enlarge {len(edits)} very small marks to one stitch",
+                reason=(
+                    "They are smaller than one stitch. The largest change is "
+                    f"{most:.1f} times. Without this they stay out." + seen_as("grow")
+                ),
+                visible_change=(
+                    "each mark becomes a short line, up to "
+                    f"{most:.1f} times as long as drawn"
+                ),
+                edits=edits,
+                details=notes,
+            )
+        )
+    edits, notes = groups["specks"]
+    if edits:
+        out.append(
+            dict(
+                key="leave_out_specks",
+                separate=True,
+                title=f"Leave out {len(edits)} specks",
+                reason=(
+                    f"They would have to grow more than {LARGEST_GROWTH:g} times to "
+                    "hold one stitch. That would be a new detail, not the drawn one."
+                    + seen_as("specks")
+                ),
+                visible_change="these specks are not sewn",
+                edits=edits,
+                details=notes,
+            )
+        )
+    edits, notes = groups["noise"]
+    if edits:
+        out.append(
+            dict(
+                key="leave_out_noise",
+                separate=True,
+                title=f"Leave out {len(edits)} marks that look like grain or blur",
+                reason=(
+                    "They hardly stand out from the material, or the picture shows them"
+                    " with a few pixels between two colors." + seen_as("noise")
+                ),
+                visible_change="these marks are not sewn",
+                edits=edits,
+                details=notes,
+            )
+        )
+    return out
+
+
+def _directions(graph, plans=None):
+    """Bent fills whose rows can follow the shape. Measured on real stitches."""
+    edits, notes = [], []
+    for o in graph.active:
+        if o.intent.guide or o.kind == "mark":
+            continue
+        row = stitch_direction.compare(o, (plans or {}).get(o.id))
+        if row["better"] != "curved":
+            continue
+        spot = o.polygon.representative_point()
         notes.append(
             dict(
                 object=o.id,
-                at_mm=[round(shape.centroid.x, 2), round(shape.centroid.y, 2)],
-                from_mm=[round(long, 2), round(short, 2)],
-                to_mm=[round(long * scale, 2), round(short * scale, 2)],
-                edits=[place],
+                at_mm=[round(spot.x, 2), round(spot.y, 2)],
+                why=row["why"],
+                straight=row["straight"],
+                curved=row["curved"],
+                edits=[len(edits)],
             )
         )
+        edits.append(dict(op="set_guide", object=o.id, points=row["guide"]))
     if not edits:
         return None
-    if leave_out:
-        return dict(
-            key="leave_out_specks",
-            separate=True,
-            title=f"Leave out {len(edits)} specks",
-            reason=(
-                f"They would have to grow more than {LARGEST_GROWTH:g} times to hold one"
-                " stitch. That would be a new detail, not the drawn one."
-            ),
-            visible_change="these specks are not sewn",
-            edits=edits,
-            details=notes,
-        )
-    most = max(n["to_mm"][0] / n["from_mm"][0] for n in notes)
     return dict(
-        key="grow_marks",
-        title=f"Enlarge {len(edits)} very small marks to one stitch",
+        key="follow_shape",
+        title=f"Let the rows follow {len(edits)} bent shapes",
         reason=(
-            "They are smaller than one stitch. The largest change is "
-            f"{most:.1f} times. Without this they stay out."
+            "Straight rows cut across these shapes. Rows along the shape show its "
+            "course, with the same density and safe stitch lengths."
         ),
-        visible_change=(
-            f"each mark becomes a short line, up to {most:.1f} times as long as drawn"
-        ),
+        visible_change="the thread of these shapes runs in a curve",
         edits=edits,
         details=notes,
     )
@@ -216,14 +318,18 @@ def _outline(seen, at):
 
 
 def _threads(graph):
-    """Pairs of threads that look nearly alike. Merging saves one color change."""
+    """Pairs of threads that look nearly alike, the closest first.
+
+    Merging saves one spool. A pair is offered only when every object can change its
+    thread, because the rest would keep the spool on the machine.
+    """
     names = sorted({o.color for o in graph.active if o.kind != "mark"})
     lab = {n: _lab(np.array([graph.colors[n]], dtype=np.float32))[0] for n in names}
     out = []
     for i, a in enumerate(names):
         for b in names[i + 1 :]:
             gap = float(np.linalg.norm(lab[a] - lab[b]))
-            if gap > CLOSE_THREADS:
+            if gap > CLOSE_THREADS or "-visit-" in a + b:
                 continue
             sizes = {
                 n: sum(
@@ -236,6 +342,8 @@ def _threads(graph):
             out.append(
                 dict(
                     key=f"merge_{drop}_into_{keep}",
+                    threads=[drop, keep],
+                    difference=round(gap, 1),
                     title=f"Use thread {keep} for {drop} as well",
                     reason=(
                         f"Their difference is {gap:.0f} (CIE76). One spool and at "
@@ -251,18 +359,100 @@ def _threads(graph):
                     separate=True,
                 )
             )
+    out.sort(key=lambda p: (p["difference"], p["key"]))
+    return [p for p in out if _applied(graph, p)[0]["edits"]]
+
+
+def _tones(graph, seen):
+    """Threads that stand for two colors of the picture, each as its own offer."""
+    out = []
+    for row in thread_colors.separate(None, graph, seen=seen):
+        out.append(
+            dict(
+                key=f"separate_{row['color']}",
+                separate=True,
+                title=f"Give {len(row['objects'])} parts of {row['color']} their own thread",
+                reason=(
+                    "The picture shows two colors here, "
+                    f"{row['difference']:g} apart (CIE76), with nothing in between. "
+                    "It needs one more spool and at least one more color change."
+                ),
+                visible_change=(
+                    f"{row['area_mm2']:.0f} mm² change to rgb {row['rgb']}, the rest "
+                    f"of this thread to rgb {row['kept_rgb']}"
+                ),
+                edits=[
+                    dict(
+                        op="separate_thread",
+                        color=row["color"],
+                        objects=row["objects"],
+                        rgb=row["rgb"],
+                        kept_rgb=row["kept_rgb"],
+                    )
+                ],
+                details=[dict(objects=row["objects"], edits=[0])],
+            )
+        )
     return out
 
 
-def proposals(graph, limits, seen):
+def meanings(graph, seen, rows=None):
+    """{mark: what it most likely is}, or None without a picture."""
+    if getattr(seen, "rgb", None) is None:
+        return None
+    if rows is None:
+        rows = mark_meaning.classify(None, graph, seen=seen)
+    return {r["object"]: r for r in rows if not r["sewn"]}
+
+
+def proposals(graph, limits, seen, document=None, rows=None):
     """Reviewable changes at this size, each as its own list of edits."""
+    plans = {p["object"]["id"]: p for p in (document or {}).get("plans", ())}
     found = [
-        _marks(graph),
-        _marks(graph, leave_out=True),
+        *_marks(graph, meanings(graph, seen, rows)),
         _openings(graph, limits, seen),
+        _directions(graph, plans),
+        *(_tones(graph, seen) if getattr(seen, "rgb", None) is not None else ()),
         *_threads(graph),
     ]
     return [p for p in found if p]
+
+
+def economies(graph, seen, rows=None):
+    """What makes a design cheaper to sew. Every one is a visible decision."""
+    found = []
+    if rows is None:
+        rows = mark_meaning.classify(None, graph, seen=seen, dots=True)
+    loose = [r for r in rows if r["sewn"] and r["meaning"] in ("grain", "noise")]
+    if loose:
+        found.append(
+            dict(
+                key="leave_out_dots",
+                title=f"Leave out {len(loose)} loose dots",
+                reason=(
+                    "Each one costs a cut. They look like grain or blur, not like a "
+                    "drawn dot."
+                ),
+                visible_change="these dots are not sewn",
+                edits=[dict(op="exclude", object=r["object"]) for r in loose],
+                details=[
+                    dict(
+                        object=r["object"],
+                        at_mm=r["at_mm"],
+                        meaning=r["meaning_text"],
+                        why=r["why"],
+                        edits=[k],
+                    )
+                    for k, r in enumerate(loose)
+                ],
+            )
+        )
+    left = [
+        p
+        for p in _marks(graph, meanings(graph, seen, rows))
+        if p["key"] in ("leave_out_noise", "leave_out_specks")
+    ]
+    return found + left + _threads(graph)
 
 
 # --- candidates ----------------------------------------------------------------
@@ -276,7 +466,15 @@ def reviewed(raw, graph, revisions=(), *, mode="optimized", progress=lambda *_: 
 
 
 def candidate(
-    mode, raw, graph, *, offered=(), progress=lambda *_: None, known=None, explain=True
+    mode,
+    raw,
+    graph,
+    *,
+    offered=(),
+    progress=lambda *_: None,
+    known=None,
+    explain=True,
+    waiting=(),
 ):
     document, travel = digitize(graph, progress=progress, known=known)
     progress("comparing with source")
@@ -286,7 +484,16 @@ def candidate(
         document = hold_for_review(document, "source_difference", "; ".join(found))
     limits = size_limits.analyse(raw, graph, document, audit) if explain else {}
     return Candidate(
-        mode, graph, document, travel, measures, audit, limits, found, list(offered)
+        mode,
+        graph,
+        document,
+        travel,
+        measures,
+        audit,
+        limits,
+        found,
+        list(offered),
+        list(waiting),
     )
 
 
@@ -298,7 +505,7 @@ def optimized(raw, base, *, rounds=3, progress=lambda *_: None):
     """
     plans = {}
     seen = scene(raw, base.graph, base.document)
-    offered = proposals(base.graph, base.limits, seen)
+    offered = proposals(base.graph, base.limits, seen, base.document)
     active = [p for p in offered if not p.get("separate")]
     done = None
     for _ in range(rounds):
@@ -332,7 +539,39 @@ def optimized(raw, base, *, rounds=3, progress=lambda *_: None):
     done.proposals = [
         kept.get(p["key"], p) for p in offered if p["key"] in kept or p.get("separate")
     ]
+    done.waiting = [p["title"] for p in done.proposals if not p.get("separate")]
     return done
+
+
+def production(raw, better, *, progress=lambda *_: None):
+    """Fewer threads and cuts, starting from the professional version.
+
+    Everything it changes is visible, so every change waits for the owner. The version
+    keeps the changes that were waiting before as well.
+    """
+    seen = scene(raw, better.graph, better.document)
+    used, graph = economized(better.graph, economies(better.graph, seen))
+    if not used:
+        return replace(better, mode="production")
+    done = candidate(
+        "production", raw, graph, progress=progress, offered=used, explain=True
+    )
+    done.waiting = [*better.waiting, *(p["title"] for p in used)]
+    return done
+
+
+def economized(graph, offered):
+    """(changes that work together, the graph with them) from what `economies` found."""
+    used, gone = [], set()
+    for p in offered:
+        # A merge can use up a thread that another merge was meant to keep or to drop.
+        if gone & set(p.get("threads", ())):
+            continue
+        kept, graph = _applied(graph, p)
+        if kept["edits"]:
+            used.append(kept)
+            gone.update(p.get("threads", ())[:1])
+    return used, graph
 
 
 def usable(graph, proposal):
@@ -369,6 +608,9 @@ def _applied(graph, proposal):
     for at in range(0, len(edits), MOST_EDITS):
         trial, good = split(trial, list(range(at, min(len(edits), at + MOST_EDITS))))
         kept += good
+    if "threads" in proposal and len(kept) < len(edits):
+        # Half a merge changes colors and saves no spool.
+        return _part(proposal, []), graph
     # Trials leave no trace in the history: one revision for each full set of edits.
     for at in range(0, len(kept), MOST_EDITS):
         graph = apply_edits(graph, [edits[n] for n in kept[at : at + MOST_EDITS]])
@@ -394,7 +636,10 @@ def _beside(proposal, spots, reach=1.0):
         if rings:
             place, wide = Polygon(rings[0]), reach
         else:
-            place, wide = Point(d["at_mm"]), reach + np.max(d["to_mm"]) / 2
+            # A change without a place concerns a whole object, not this spot.
+            if d.get("at_mm") is None:
+                continue
+            place, wide = Point(d["at_mm"]), reach + np.max(d.get("to_mm", 0)) / 2
         if any(place.distance(Point(s)) < wide for s in spots):
             near.update(d["edits"])
     return _part(proposal, [n for n in range(len(edits)) if n not in near])
@@ -452,8 +697,10 @@ def build(raw, cfg=None, *, modes=MODES, wanted=None, name="Artwork", progress=N
     cfg = cfg or InterpretConfig()
     base = candidate("fidelity", raw, interpret(raw, cfg, name=name), progress=progress)
     out = dict(fidelity=base)
-    if "optimized" in modes:
+    if "optimized" in modes or "production" in modes:
         out["optimized"] = optimized(raw, base, progress=progress)
+    if "production" in modes:
+        out["production"] = production(raw, out["optimized"], progress=progress)
     if "enlarged" in modes:
         width = enlarged_width(base, wanted)
         if width and width > cfg.width_mm:
@@ -485,6 +732,9 @@ def summary(c, *, seconds=None, peak_mb=None, exports=None):
     marks = [r for r in c.limits["features"] if r["feature"] == "mark"]
     return dict(
         mode=c.mode,
+        title=TITLES.get(c.mode, c.mode),
+        complete=c.complete,
+        waits_for_approval=list(c.waiting),
         width_mm=round(c.graph.width_mm, 1),
         height_mm=round(c.graph.height_mm, 1),
         fits=fitting(c.graph.width_mm, c.graph.height_mm),
@@ -527,24 +777,57 @@ def summary(c, *, seconds=None, peak_mb=None, exports=None):
 
 CHANGES = {
     "grow_mark": "very small marks enlarged to one stitch",
+    "add_dot": "missed dots added",
+    "add_line": "missed lines added",
     "widen_opening": "edges moved back so that an opening stays visible",
     "accept_omissions": "decisions to leave very small marks out",
     "exclude": "objects left out",
     "set_technique": "stitch types chosen",
     "set_angle": "row directions chosen",
+    "set_guide": "fills whose rows follow the shape",
     "set_spacing": "row distances chosen",
     "set_color": "objects moved to another thread",
+    "split_thread": "threads sewn in one more visit",
+    "keep_order": "thread orders fixed",
+    "separate_thread": "threads divided by the color of the picture",
     "set_thread": "thread colors changed",
     "set_above": "layer decisions",
     "confirm_order": "layer orders confirmed",
     "confirm_ground": "decisions what is pale artwork and what is cloth",
+    "decide_region": "places decided as artwork or as cloth",
     "fabric": "fabric preparations",
 }
 
 
-def review(graph, document, found, limits, offered):
-    """What a person can check and decide before accepting this version."""
+def review(graph, document, found, limits, offered, seen=None, hoop=None, rows=None):
+    """What a person can check and decide before accepting this version.
+
+    With the compared picture it also names every disputed place, what the marks that
+    are not sewn most likely are, and what other sizes could show.
+    """
+    more = {}
+    if getattr(seen, "rgb", None) is not None:
+        from . import disputed, size_advice
+
+        if rows is None:
+            rows = mark_meaning.classify(None, graph, document, seen, dots=True)
+        x, y = graph.metrics["center_source_px"]
+        more = dict(
+            # Where a millimeter lies in the picture, to draw the places over it.
+            picture=dict(
+                size_px=list(graph.source["size_px"]),
+                center_px=[x, y],
+                mm_per_pixel=graph.metrics["mm_per_source_pixel"],
+            ),
+            places=disputed.regions(seen, graph),
+            economies=economies(graph, seen, rows),
+            marks=mark_meaning.counts([r for r in rows if not r["sewn"]]),
+            sizes=size_advice.advise(
+                None, graph, document, seen=seen, rows=rows, hoop=hoop
+            ),
+        )
     return dict(
+        more,
         size_mm=[round(graph.width_mm, 1), round(graph.height_mm, 1)],
         fits=fitting(graph.width_mm, graph.height_mm),
         larger=_larger(graph, limits),

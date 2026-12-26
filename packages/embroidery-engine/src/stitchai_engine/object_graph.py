@@ -14,7 +14,7 @@ from dataclasses import asdict, dataclass, field, fields, replace
 from shapely import affinity
 from shapely.geometry import LineString, Polygon, mapping, shape
 
-from . import linework
+from . import curved_fill, disputed, linework
 
 FORMAT = "STAI-OBJECTS"
 VERSION = "1.0.0"
@@ -122,12 +122,22 @@ class Intent:
     # Sew the run below the edge closer to it. A small shape then misses less thread
     # there. The files of older designs do not have this field, and it is left out.
     close_edge: bool = False
+    # Points of a line that the rows of a fill follow. Empty means straight rows. It is
+    # left out of the files in the same way.
+    guide: tuple[tuple[float, float], ...] = ()
 
     def __post_init__(self):
         if self.technique not in TECHNIQUES or set(self.alternatives) - set(TECHNIQUES):
             raise GraphError("unknown technique")
         if type(self.close_edge) is not bool:
             raise GraphError("close_edge must be true or false")
+        if self.guide:
+            if self.technique != "directional_fill":
+                raise GraphError("only a fill can follow a line")
+            try:
+                curved_fill.Guide(self.guide)
+            except ValueError as error:
+                raise GraphError(str(error)) from error
         if self.angle_deg is not None:
             _number(self.angle_deg, -360, 360)
         _number(self.spacing_mm, 0.3, 0.8)
@@ -304,6 +314,8 @@ class ObjectGraph:
         for o in body["objects"]:
             if not o["intent"]["close_edge"]:
                 del o["intent"]["close_edge"]
+            if not o["intent"]["guide"]:
+                del o["intent"]["guide"]
         return dict(format=FORMAT, version=VERSION, **body)
 
     @property
@@ -335,10 +347,12 @@ class ObjectGraph:
                 )
                 o["evidence"] = Evidence(**_exact(Evidence, o["evidence"]))
                 intent = o["intent"]
-                if isinstance(intent, dict) and "close_edge" not in intent:
-                    intent = dict(intent, close_edge=False)
+                if isinstance(intent, dict):
+                    # Fields that older files do not have.
+                    intent = {"close_edge": False, "guide": ()} | intent
                 intent = dict(_exact(Intent, intent))
                 intent["alternatives"] = tuple(intent["alternatives"])
+                intent["guide"] = tuple(tuple(p) for p in intent["guide"])
                 o["intent"] = Intent(**intent)
                 o["reasons"] = tuple(o["reasons"])
                 objects.append(EmbroideryObject(**o))
@@ -371,6 +385,7 @@ def apply_edits(graph, edits, *, trial=False):
     objects = {o.id: o for o in graph.objects}
     relations = list(graph.relations)
     colors = {k: list(v) for k, v in graph.colors.items()}
+    metrics = graph.metrics
 
     def need(edit, *keys):
         if set(edit) != {"op", *keys}:
@@ -412,6 +427,7 @@ def apply_edits(graph, edits, *, trial=False):
                     technique=edit["technique"],
                     alternatives=tuple(sorted(others - {"none"})),
                     reason="chosen by user",
+                    guide=(),
                 ),
             )
         elif op == "set_angle":
@@ -423,6 +439,17 @@ def apply_edits(graph, edits, *, trial=False):
                     o.intent, angle_deg=_number(edit["angle_deg"], -360, 360)
                 ),
             )
+        elif op == "set_guide":
+            # The rows of a fill follow this line. An empty one gives straight rows.
+            need(edit, "object", "points")
+            o = target(edit)
+            if not isinstance(edit["points"], (list, tuple)):
+                raise GraphError("a guide is a list of points")
+            try:
+                points = tuple((float(x), float(y)) for x, y in edit["points"])
+            except (TypeError, ValueError) as error:
+                raise GraphError("a guide point is two numbers") from error
+            objects[o.id] = replace(o, intent=replace(o.intent, guide=points))
         elif op == "set_spacing":
             # Distance between rows or satin stitches. The same range as the planner.
             need(edit, "object", "spacing_mm")
@@ -444,6 +471,52 @@ def apply_edits(graph, edits, *, trial=False):
             if edit["color"] not in colors:
                 raise GraphError("unknown color")
             colors[edit["color"]] = list(edit["rgb"])
+        elif op == "separate_thread":
+            # Objects of one thread that show another color get a thread of their own.
+            need(edit, "color", "objects", "rgb", "kept_rgb")
+            old = edit["color"]
+            if old not in colors:
+                raise GraphError("unknown color")
+            mine = {k for k, o in objects.items() if o.color == old}
+            chosen = edit["objects"]
+            if not chosen or set(chosen) - mine or not mine - set(chosen):
+                raise GraphError("a new thread needs some objects of this one, not all")
+            new = next(
+                name for n in range(2, 100) if (name := f"{old}-tone-{n}") not in colors
+            )
+            colors[new], colors[old] = list(edit["rgb"]), list(edit["kept_rgb"])
+            for k in chosen:
+                objects[k] = replace(objects[k], color=new)
+            order = list(metrics.get("color_order") or ())
+            if old in order:
+                # It is sewn next to the thread that it was a part of.
+                order.insert(order.index(old) + 1, new)
+                metrics = dict(metrics, color_order=order)
+        elif op == "split_thread":
+            # The same spool in a block of its own. No color and no object changes.
+            # `order` is the whole thread order with the new visit in it.
+            need(edit, "color", "objects", "order")
+            old = edit["color"]
+            if old not in colors:
+                raise GraphError("unknown color")
+            mine = {k for k, o in objects.items() if o.color == old}
+            chosen = edit["objects"]
+            if not chosen or set(chosen) - mine or not mine - set(chosen):
+                raise GraphError("a visit needs some objects of this thread, not all")
+            stem = re.sub(r"-visit-\d+$", "", old)
+            new = next(
+                name
+                for n in range(2, 100)
+                if (name := f"{stem}-visit-{n}") not in colors
+            )
+            colors[new] = list(colors[old])
+            for k in chosen:
+                objects[k] = replace(objects[k], color=new)
+            metrics = dict(metrics, **_fixed(edit["order"], colors, objects))
+        elif op == "keep_order":
+            # The threads stay in this order, for example as they sit on the needles.
+            need(edit, "order")
+            metrics = dict(metrics, **_fixed(edit["order"], colors, objects))
         elif op == "set_above":
             need(edit, "a", "b")
             for k in (edit["a"], edit["b"]):
@@ -462,6 +535,24 @@ def apply_edits(graph, edits, *, trial=False):
                 raise GraphError("only a mark below stitch size can grow")
             objects[o.id], over = _grown(o, objects.values())
             relations += [r for r in over if _new(r, relations)]
+        elif op == "add_dot":
+            # A small spot of the artwork that the reading missed, drawn by a person.
+            need(edit, "outline", "color")
+            if edit["color"] not in colors:
+                raise GraphError("unknown color")
+            n = 1 + sum(k.startswith("added-") for k in objects)
+            o = _added(f"added-{n:03d}", edit["color"], _drawn(edit["outline"]))
+            relations += _over(o, o.strokes[0].points, objects.values())
+            objects[o.id] = o
+        elif op == "add_line":
+            # A piece of a line that the reading missed, for example over dark ground.
+            need(edit, "points", "width_mm", "color")
+            if edit["color"] not in colors:
+                raise GraphError("unknown color")
+            n = 1 + sum(k.startswith("added-") for k in objects)
+            o = _line(f"added-{n:03d}", edit["color"], edit["points"], edit["width_mm"])
+            relations += _over(o, o.strokes[0].points, objects.values())
+            objects[o.id] = o
         elif op == "widen_opening":
             # The user accepts that an opening is larger than in the artwork.
             need(edit, "object", "outline")
@@ -483,6 +574,20 @@ def apply_edits(graph, edits, *, trial=False):
             # The user agrees that pale parts are artwork and that specks are cloth.
             # The edit itself is the record. No object changes.
             need(edit)
+        elif op == "decide_region":
+            # The same decision for one place, or for all the small ones together.
+            need(edit, "outline", "decision", "objects")
+            if edit["decision"] not in disputed.DECISIONS:
+                raise GraphError("a place is artwork or cloth")
+            try:
+                disputed.outline(edit["outline"])
+            except ValueError as error:
+                raise GraphError(str(error)) from error
+            for k in edit["objects"]:
+                if k not in objects:
+                    raise GraphError(f"unknown object {k}")
+                if edit["decision"] == "cloth":
+                    objects[k] = replace(objects[k], review="excluded")
         elif op == "confirm_order":
             need(edit)
             relations = [
@@ -493,13 +598,23 @@ def apply_edits(graph, edits, *, trial=False):
             raise GraphError(f"unknown edit {op}")
     return replace(
         graph,
-        objects=tuple(objects[o.id] for o in graph.objects),
+        objects=tuple(objects.values()),
         relations=tuple(relations),
         colors=colors,
+        metrics=metrics,
         revision=graph.revision + 1,
         parent_sha256="0" * 64 if trial else graph.sha256,
         edits=(*graph.edits, *(dict(e, revision=graph.revision + 1) for e in edits)),
     )
+
+
+def _fixed(order, colors, objects):
+    """The metrics of a thread order that no search may change."""
+    if not isinstance(order, (list, tuple)) or len(set(order)) != len(order):
+        raise GraphError("a thread is named twice in the order")
+    if not {o.color for o in objects.values()} <= set(order) <= set(colors):
+        raise GraphError("the order must name every thread once")
+    return dict(color_order=list(order), keep_order=True)
 
 
 LARGEST_OPENING = 12.0
@@ -535,8 +650,13 @@ def _grown(o, others):
         reasons=(f"enlarged {scale:.2f} times by the user",),
         minimum_design_width_mm=None,
     )
+    return done, _over(o, points, others)
+
+
+def _over(o, points, others):
+    """The mark lies on top of every area that its line meets."""
     line = LineString(points)
-    over = [
+    return [
         Relation("above", o.id, v.id, "user", "small mark on top")
         for v in others
         if v.id != o.id
@@ -545,7 +665,85 @@ def _grown(o, others):
         and v.polygon is not None
         and v.polygon.intersects(line)
     ]
-    return done, over
+
+
+# Largest dot in mm² that can be added by hand. Larger parts belong into the reading.
+LARGEST_DOT = 6.0
+
+
+def _added(key, color, shape):
+    """A dot as one short satin bar, or as one stitched line where it is too small."""
+    if not shape.area <= LARGEST_DOT:
+        raise GraphError(f"a dot covers at most {LARGEST_DOT:g} mm²")
+    p, q, long, short = linework.bar(shape)
+    width = min(short, 1.15 * linework._inscribed(shape))
+    o = EmbroideryObject(
+        key,
+        "added dot",
+        "column",
+        color,
+        polygon_record(shape),
+        (Stroke(0, 1, *linework.short_line(p, q, 0.2 * min(long, 1.5), short)),),
+        Evidence(round(shape.area, 4), basis="drawn by a person"),
+        Intent("satin", alternatives=("directional_fill",), reason="short satin bar"),
+        review="confirmed",
+        reasons=("added by the user",),
+    )
+    if width >= 0.7 and long >= 1.0:
+        return o
+    return replace(
+        _grown(replace(o, kind="mark", strokes=()), ())[0], label="added dot"
+    )
+
+
+def _line(key, color, points, width):
+    """A drawn line as one stitched line there and back."""
+    if (
+        not isinstance(points, (list, tuple))
+        or not 2 <= len(points) <= 200
+        or any(not isinstance(p, (list, tuple)) or len(p) != 2 for p in points)
+    ):
+        raise GraphError("a line needs 2 to 200 points")
+    points = tuple(
+        (_number(x, -2000, 2000), _number(y, -2000, 2000)) for x, y in points
+    )
+    width = _number(width, 0.3, 1.2)
+    long = LineString(points).length
+    if not long >= 1.0:
+        raise GraphError("a line is at least 1 mm long")
+    return EmbroideryObject(
+        key,
+        "added line",
+        "line_drawing",
+        color,
+        None,
+        (Stroke(0, 1, points, (width,) * len(points)),),
+        Evidence(round(long * width, 4), basis="drawn by a person"),
+        Intent(
+            "double_running",
+            spread_mm=round(max(0.0, min(0.2, (width - 0.4) / 2)), 3),
+            alternatives=("bean", "running"),
+            reason="a thin line sewn there and back",
+        ),
+        review="confirmed",
+        reasons=("added by the user",),
+    )
+
+
+def _drawn(outline):
+    """A checked closed outline in millimeters."""
+    if (
+        not isinstance(outline, (list, tuple))
+        or not 3 <= len(outline) <= 400
+        or any(not isinstance(p, (list, tuple)) or len(p) != 2 for p in outline)
+    ):
+        raise GraphError("a closed outline is needed")
+    shape = Polygon(
+        [(_number(x, -2000, 2000), _number(y, -2000, 2000)) for x, y in outline]
+    )
+    if not shape.is_valid or not shape.area > 0:
+        raise GraphError("this outline is not usable")
+    return shape
 
 
 def _opened(o, outline):

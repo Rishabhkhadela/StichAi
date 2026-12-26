@@ -15,7 +15,7 @@ from functools import lru_cache
 import numpy as np
 from PIL import Image, ImageDraw
 
-from . import imaging, picked_areas
+from . import disputed, imaging, picked_areas
 from .recent import Recent
 
 THREAD = 0.4
@@ -716,7 +716,8 @@ def audit(raw, graph, document, seen=None):
     if v.drawn is None:
         return out
     first = v.masks
-    again = _compare(v, graph, v.drawn)
+    drawn, settled = disputed.decided(v, graph)
+    again = _compare(v, graph, drawn)
     v.semantic_masks, v.masks = v.masks, first
     area = v.unit**2
     faint, texture = (v.facts[n] & ~v.outside for n in ("faint", "texture"))
@@ -734,7 +735,7 @@ def audit(raw, graph, document, seen=None):
         faint_mm2=round(float(faint.sum()) * area, 2),
         texture_mm2=round(float(texture.sum()) * area, 2),
         faint_objects=pale,
-        confirmed=confirmed(graph),
+        confirmed=confirmed(graph) or settled,
         **{k: again[k] for k in MEANING},
     )
     return out
@@ -942,6 +943,68 @@ def unlisted(raw, graph, sewn=None, tiny=0.35):
                 doubt=doubt,
             )
         )
+    return out
+
+
+def open_shares(raw, graph, sewn):
+    """Shares of the visible artwork that the planned thread leaves open.
+
+    An estimate before digitizing, with the distance and both limits of `audit`: what
+    the fixed limit sees, and what stands out from the cloth, if that was read.
+    """
+    v = scene(raw, graph, dict(commands=()))
+    known = np.zeros(v.size[::-1], dtype=bool)
+    for shape in sewn.values():
+        _paint(known, shape, v)
+    slack = tolerance(v.mm)
+    reach = int(math.ceil((slack + 0.2) / v.unit)) + 1
+    far = imaging.distance(~known, limit=reach) * v.unit > slack
+    inks = [v.ink] if v.drawn is None else [v.ink, v.drawn]
+    return tuple(float((i & far).sum() / max(1, i.sum())) for i in inks)
+
+
+def thread_tones(raw, graph, sewn, limit):
+    """Typical picture color of every thread that is farther than `limit` from it.
+
+    `audit` compares each thread with the clear middle of its areas. Fine lines are
+    blended with the cloth when a picture is reduced, and a thread chosen there is too
+    pale for the places where the same lines are wide. This looks at the full picture.
+    """
+    v = scene(raw, graph, dict(commands=()))
+    inner = imaging.distance(v.ink, limit=2 * v.k + 1)
+    clear = inner > 2 * v.k
+    if not clear.any():
+        return {}
+    ys, xs = np.nonzero(clear)
+    calm = _median3(v.rgb)
+    seen = calm[
+        np.minimum(ys // v.k, v.im.height - 1), np.minimum(xs // v.k, v.im.width - 1)
+    ]
+    masks = {}
+    for o in graph.active:
+        if o.id in sewn:
+            if o.color not in masks:
+                masks[o.color] = np.zeros(v.size[::-1], dtype=bool)
+            _paint(masks[o.color], sewn[o.id], v)
+    out = {}
+    for name, mask in masks.items():
+        mine = mask[ys, xs]
+        for other, mask_ in masks.items():
+            if other != name:
+                mine &= ~mask_[ys, xs]
+        if mine.sum() * v.unit**2 < 1:
+            continue
+        thread = np.array(graph.colors[name], np.float32)
+        tone, error = _typical(seen[mine], thread)
+        if error <= limit:
+            continue
+        # Only a thread that is this very tone blended with the cloth was read too pale.
+        # A pale paint also has some dark places under it, but no such color.
+        part = np.linspace(0.3, 0.9, 13, dtype=np.float32)[:, None]
+        cloth = np.median(v.paper[::4, ::4].reshape(-1, 3), axis=0)
+        mixed = part * np.array(tone, np.float32) + (1 - part) * cloth
+        if np.linalg.norm(_lab(mixed) - _lab(thread[None]), axis=1).min() < 6:
+            out[name] = tone
     return out
 
 

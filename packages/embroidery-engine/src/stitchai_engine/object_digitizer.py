@@ -15,7 +15,7 @@ from shapely.geometry import (
     shape,
 )
 
-from . import column_satin, direction_fill, linework
+from . import column_satin, curved_fill, direction_fill, linework
 from .layered import Settings, StitchLayer
 from .object_graph import Stroke
 from .stitch_models import StitchCommand, StitchPath, StitchPathStatistics, StitchPoint
@@ -127,7 +127,20 @@ def _attempt(o, technique, near, spacing, turn=0.0):
             pitch=spacing,
             foundation=o.intent.foundation,
         )
-        needles, kinds, report = direction_fill.digitize(polygon, cfg, near=near)
+        frame = None
+        if o.intent.guide:
+            guide = curved_fill.Guide(o.intent.guide)
+            frame = curved_fill.Frame(polygon, guide, spacing)
+            cfg = replace(cfg, length=round(frame.length, 2))
+        needles, kinds, report = direction_fill.digitize(
+            polygon, cfg, near=near, frame=frame
+        )
+        if frame:
+            report["rows_follow_a_guide"] = dict(
+                points=[list(p) for p in guide.points],
+                shortest_scale=round(frame.shrink, 3),
+                longest_scale=round(frame.grow, 3),
+            )
         return needles, kinds, polygon, "tatami", "tatami", report
     raise ValueError("no stitches requested")
 
@@ -439,6 +452,44 @@ def _dot(o, near, fabric):
 
 def plan_object(o, *, near=None, fabric=None):
     """Digitize one object. Fallbacks and refusals are always recorded."""
+    if o.intent.guide:
+        return _guided(o, near, fabric)
+    return _planned(o, near, fabric)
+
+
+def _guided(o, near, fabric):
+    """Rows along the chosen line. If they cannot be sewn, straight rows wait for review."""
+    why, good = [], None
+    # Rows a little closer together are better than extra thread below the edge.
+    for closer in (0.0, 0.02, 0.04, 0.06):
+        pitch = round(max(0.3, o.intent.spacing_mm - closer), 2)
+        alone = replace(o.intent, alternatives=(), spacing_mm=pitch)
+        plan = _planned(replace(o, intent=alone), near, fabric)
+        tries = plan["object"]["attempts"]
+        why += tries
+        codes = {i["code"] for i in plan["issues"]}
+        if not plan["layers"] or codes - {"needs_confirmation"}:
+            continue
+        good = good or plan
+        if not any(t.get("repaired") for t in tries if t.get("full")):
+            good = plan
+            break
+    if good:
+        good["object"]["attempts"] = why
+        return good
+    plan = _planned(replace(o, intent=replace(o.intent, guide=())), near, fabric)
+    plan["issues"].append(
+        dict(
+            code="guide_not_sewn",
+            message="rows along the chosen line are not safe here, straight rows are shown",
+        )
+    )
+    plan["status"] = "review"
+    plan["object"]["attempts"] = [*why, *plan["object"]["attempts"]]
+    return plan
+
+
+def _planned(o, near, fabric):
     tries = []
     if o.kind == "mark":
         need = o.minimum_design_width_mm
@@ -452,7 +503,7 @@ def plan_object(o, *, near=None, fabric=None):
         if technique not in LINES and spacing > 0.34:
             # Tighter rows rescue a near miss on small pieces.
             order += [(technique, 0.34, 0.0), (technique, 0.3, 0.0)]
-        if technique == "directional_fill":
+        if technique == "directional_fill" and not o.intent.guide:
             order += [(technique, 0.34, 90.0), (technique, 0.34, 45.0)]
             if o.polygon is not None and o.polygon.area < SMALL:
                 # On a few square millimeters the ends of the rows decide.
@@ -1009,11 +1060,12 @@ def _enter(o, plan, entry, *, exact=False):
     return dict(plan, layers=[_record(layer)], statistics=stats, object=info)
 
 
-def digitize(graph, *, settings=None, progress=lambda *_: None, known=None):
+def digitize(graph, *, settings=None, progress=lambda *_: None, known=None, first=None):
     """Return (native document, travel report). Every active object is listed in it.
 
     `known` holds {id: (object, first plan)} from `interpret`. A plan is used again only
-    for exactly the same object without a fabric.
+    for exactly the same object without a fabric. `first` receives the first plan of
+    every object, before the order of the objects changes where it begins.
     """
     from .object_order import LONG, Stop, arrange, block_orders, openers, rank
     from .stai import make_document
@@ -1028,6 +1080,8 @@ def digitize(graph, *, settings=None, progress=lambda *_: None, known=None):
         if fabric or same != o:
             plan = plan_object(o, fabric=fabric)
         plans[o.id] = plan
+    if first is not None:
+        first.update(plans)
     sewn = {k for k, p in plans.items() if p["layers"]}
     below = {k: set() for k in sewn}
     pairs = set()
@@ -1061,7 +1115,9 @@ def digitize(graph, *, settings=None, progress=lambda *_: None, known=None):
         earlier = {}
         order, entries, travel = arrange(stops, blocks, earlier=earlier)
         tried = set()
-        while travel["long_moves"] or travel["opens_far"]:
+        # An order that was chosen for one machine stays, see `machine_visits`.
+        free = not graph.metrics.get("keep_order")
+        while free and (travel["long_moves"] or travel["opens_far"]):
             # A cut marker cannot carry these moves. Sew the objects before them
             # from another end, and swap threads that no layer relation orders.
             fresh = [

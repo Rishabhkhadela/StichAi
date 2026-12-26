@@ -40,7 +40,7 @@ from .object_graph import (
 )
 from .object_order import CROWD, LARGE
 from .ruling import straighten
-from .source_audit import unlisted
+from .source_audit import open_shares, thread_tones, unlisted
 
 UP = 4
 # Half a thread width in millimeters. Above it a pixel is too coarse for reading colors,
@@ -48,6 +48,14 @@ UP = 4
 COARSE, FINE = 0.2, 0.16
 # Pixels of that finer picture. It is only read, so it needs less memory than tracing.
 READING = 2_000_000
+# Share of the visible artwork without thread from which a picture is read once more, with
+# pixels of `DETAIL` millimeters. Up to `AGAIN` objects there is time for that.
+SPARSE, DETAIL, AGAIN = 0.018, 0.1, 900
+# A finer picture also shows grain and shades. It has to leave clearly less open.
+MUCH = 0.85
+# A thread this far from the picture gets the shade that the picture shows. The audit
+# refuses a little more than that.
+SHADE = 14.0
 
 
 @dataclass(frozen=True)
@@ -78,6 +86,9 @@ class InterpretConfig:
     around: tuple[int, int, int] | None = None
     # What a person marked as artwork or as cloth. See `picked_areas`.
     areas: tuple[dict, ...] = ()
+    # Also sew dots of an outline color that no line meets. Shaded thread leaves such
+    # spots as well, so a person has to ask for them.
+    loose_dots: bool = False
 
     def __post_init__(self):
         object.__setattr__(self, "areas", picked_areas.checked(self.areas))
@@ -175,7 +186,7 @@ def _reduce(im, notes, limit=700):
     return im.resize(size, Image.Resampling.LANCZOS), k
 
 
-def _finer(whole, im, k, cfg):
+def _finer(whole, im, k, cfg, coarse=COARSE, fine=FINE):
     """A larger version of `im` for reading colors, with its scale.
 
     Tracing has a fixed budget, so a pixel covers more of the cloth the larger a design
@@ -184,17 +195,19 @@ def _finer(whole, im, k, cfg):
     photograph a finer picture also shows the grain, which then costs more than it gives.
     """
     pixel = cfg.width_mm / im.width
-    if k >= 1 or pixel <= COARSE:
+    if k >= 1 or pixel <= coarse:
         return im, k
     room = READING / (whole.width * whole.height)
-    scale = min(1.0, k * pixel / FINE, math.sqrt(room))
+    scale = min(1.0, k * pixel / fine, math.sqrt(room))
     if scale < 1.1 * k:
         return im, k
     size = round(whole.width * scale), round(whole.height * scale)
     return whole.resize(size, Image.Resampling.LANCZOS), scale
 
 
-def _solid_colors(im, cfg, skip, flat, corner=(0, 0), scale=1.0, whole=None):
+def _solid_colors(
+    im, cfg, skip, flat, corner=(0, 0), scale=1.0, whole=None, detail=False
+):
     """Reading of a painting, scan or photo as solid colors, or None.
 
     The planes of the result are finer than `im` when that is needed, see `_finer`.
@@ -207,6 +220,9 @@ def _solid_colors(im, cfg, skip, flat, corner=(0, 0), scale=1.0, whole=None):
     if cfg.color_reading == "auto" and not named and not painted.wanted(im, flat, skip):
         return None
     most = int(0.8 * cfg.max_objects)
+    if detail:
+        im, scale = _finer(whole, im, scale, cfg, DETAIL, DETAIL)
+        skip = _skipped(cfg, scale)
     solid = _read_colors(im, cfg, skip, corner, scale, most)
     if solid and whole is not None and len(solid.shapes) > most:
         # Seen too coarsely, thin shapes fall apart and count several times.
@@ -247,6 +263,9 @@ def _read_colors(im, cfg, skip, corner, scale, most):
         most=most,
         areas=picked_areas.masks(cfg.areas, im.size, scale, corner),
     )
+
+
+FULL = "the design has as many objects as allowed, so this dot is only listed"
 
 
 class TooManyShapes(ValueError):
@@ -939,8 +958,45 @@ def interpret(raw, cfg=None, *, name="Artwork", plans=None):
 
     `plans` receives {id: (object, first plan)} for objects that were tried here, so
     that `digitize` need not plan them again.
+
+    A painting that leaves too much of its visible artwork without thread is read a
+    second time from a finer picture. The reading that leaves less open is kept.
     """
     cfg = cfg or InterpretConfig()
+    first = {}
+    graph, thread = _interpret(raw, cfg, name, first)
+    best, sewn = (graph, first), thread
+    if thread is not None and len(graph.objects) <= AGAIN:
+        open_ = max(open_shares(raw, graph, thread))
+        if open_ > SPARSE:
+            second = {}
+            try:
+                other, thread = _interpret(raw, cfg, name, second, detail=True)
+            except TooManyShapes:
+                thread = None
+            if thread is not None:
+                left = max(open_shares(raw, other, thread))
+                if left < MUCH * open_:
+                    best, sewn = (other, second), thread
+                chosen = "finer" if best[0] is other else "first"
+                shares = dict(first=round(open_, 4), finer=round(left, 4), kept=chosen)
+                best[0].metrics["read_again"] = shares
+    if plans is not None:
+        plans.update(best[1])
+    graph = best[0]
+    tones = thread_tones(raw, graph, sewn, SHADE) if sewn is not None else {}
+    if tones:
+        # Shapes and stitches stay. Only the spool to load is another shade.
+        graph.metrics["thread_shades_corrected"] = sorted(tones)
+        graph = replace(graph, colors={**graph.colors, **tones})
+    return graph
+
+
+def _interpret(raw, cfg, name, plans, detail=False):
+    """One reading. Returns the graph and, for a painting, the area under its thread.
+
+    The area is None when a finer picture could not show more.
+    """
     sewn_line = cfg.line_width
     notes, metrics = [], {}
     im = _open(raw)
@@ -949,7 +1005,7 @@ def interpret(raw, cfg=None, *, name="Artwork", plans=None):
     im, k = _reduce(whole, notes)
     skip = _skipped(cfg, k)
     flat = imaging.flat_art(im, exclude=skip, max_colors=cfg.max_inks)
-    painting = _solid_colors(im, cfg, skip, flat, box[:2], k, whole)
+    painting = _solid_colors(im, cfg, skip, flat, box[:2], k, whole, detail)
     if painting:
         flat = painting.art
         inks, density, drawn, owner = _flat_masks(flat, im.size)
@@ -1182,7 +1238,7 @@ def interpret(raw, cfg=None, *, name="Artwork", plans=None):
     # every mark that they overlook.
     careful = painting or len(b.objects) - b.marks > CROWD
     if careful:
-        b.plans = {} if plans is None else plans
+        b.plans = plans
         b.fit_all({ink.name: ink for ink in inks})
     objects, relations = b.objects, b.relations
     if not objects:
@@ -1208,6 +1264,7 @@ def interpret(raw, cfg=None, *, name="Artwork", plans=None):
                     ("ground", None),
                     ("around", None),
                     ("areas", ()),
+                    ("loose_dots", False),
                 )
             },
         ),
@@ -1218,7 +1275,7 @@ def interpret(raw, cfg=None, *, name="Artwork", plans=None):
         metrics=metrics,
     )
     if not careful:
-        return graph
+        return graph, None
     missed = unlisted(raw, graph, b.thread(), cfg.smallest_area)
     if missed:
         n, named = len(b.objects), {ink.name: ink for ink in inks}
@@ -1232,7 +1289,15 @@ def interpret(raw, cfg=None, *, name="Artwork", plans=None):
             colors={k: v for k, v in colors.items() if k in used},
             notes=tuple(notes),
         )
-    return graph
+    pixel = cfg.width_mm / im.width
+    more = painting and k < 1 and pixel > DETAIL and wide <= 1.1 * im.width
+    if not (more or painting and detail):
+        return graph, None
+    for o in graph.active:
+        # Grids and rings were not tried so far. Digitizing takes these plans as well.
+        if o.kind != "mark" and o.id not in b.plans:
+            b.plan(o)
+    return graph, b.thread()
 
 
 class _Builder:
@@ -1275,6 +1340,8 @@ class _Builder:
             for g in sorted(parts, key=lambda g: (-g.area, g.bounds)):
                 # A mark that is too small to sew is only listed. It costs no work.
                 full = len(self.objects) - self.marks >= self.most()
+                if full and g.area >= least and self.make_room():
+                    full = False
                 if full and g.area >= least:
                     raise self.too_many(done, sizes)
                 done += 1
@@ -1598,7 +1665,8 @@ class _Builder:
         if not strokes:
             return parts
         # The reading of shaded thread keeps its exact result until its owner decides.
-        dots = [] if self.support else self.without_line(inside, strokes)
+        asked = self.cfg.loose_dots or not self.support
+        dots = self.without_line(inside, strokes) if asked else []
         if dots:
             left = {id(g) for g in dots}
             inside = [g for g in inside if id(g) not in left]
@@ -2438,12 +2506,48 @@ class _Builder:
                 listed += 1
             else:
                 sewn += 1
-        if len(self.objects) - self.marks > self.most():
-            raise TooManyShapes(f"more than {self.most()} objects")
+        self.within_limit()
         if sewn:
             self.notes.append(f"{sewn} small marks were added from the full picture")
         if listed:
             self.notes.append(f"{listed} small marks are listed but not sewn")
+
+    def make_room(self, some=40):
+        """Give up the smallest dots for larger shapes. They stay in the list of marks.
+
+        Dots take what larger shapes leave of the allowed objects. How many pieces the
+        larger ones need is only known at the end.
+        """
+        dots = [
+            (o.evidence.visible_area_mm2, k)
+            for k, o in enumerate(self.objects)
+            if o.label == "small dot"
+        ]
+        for _, k in sorted(dots)[:some]:
+            o = self.objects[k]
+            self.seeds -= 1
+            self.marks += 1
+            shape_ = linework.visible(o)
+            need = self.cfg.width_mm * linework.mark_scale(shape_)
+            self.objects[k] = EmbroideryObject(
+                o.id,
+                "mark below stitch size",
+                "mark",
+                o.color,
+                None,
+                o.strokes,
+                o.evidence,
+                Intent("none", reason=FULL),
+                review="needs_confirmation",
+                reasons=(FULL,),
+                minimum_design_width_mm=round(float(need), 1),
+            )
+        return bool(dots)
+
+    def within_limit(self):
+        while (over := len(self.objects) - self.marks - self.most()) > 0:
+            if not self.make_room(over):
+                raise TooManyShapes(f"more than {self.most()} objects")
 
     def push_mark(self, ink, poly, strokes, area, need, reason=None):
         """A visible mark below one stitch stays listed until the user decides."""
@@ -2529,17 +2633,19 @@ class _Builder:
         This comes after the layers are settled, because that step moves edges. So the
         plans made here are the final ones, and digitizing takes them as they are.
         """
-        out, parts = self.objects[:since], {}
+        out, parts, changed = self.objects[:since], {}, False
+        self.packed = len(self.objects) - self.marks > AGAIN
         for o in self.objects[since:]:
             made = [o]
             if o.kind in FILLED:
                 made = self.fit(o, inks[o.color], parts)
             elif o.kind == "line_drawing":
                 made = self.curl(o, inks[o.color])
-                if made != [o]:
+                if o not in made:
                     parts[o.id] = [p.id for p in made]
+                changed = changed or made != [o]
             out += made
-        if not parts:
+        if not parts and not changed:
             return
 
         def ends(name):
@@ -2620,12 +2726,12 @@ class _Builder:
         plan = self.plans[o.id][1]
         gaps = any(i["code"] == "line_detail_missing" for i in plan["issues"])
         if plan["layers"] and not gaps:
-            return [o]
+            return self.body(o, ink) if self.touching else [o]
         dot = unary_union(
             [LineString(v.points).buffer(max(v.widths) / 2) for v in o.strokes]
         )
         if plan["layers"]:
-            return self.solid_dot(o, ink, dot) or [o]
+            return self.solid_dot(o, ink, dot) or self.resumed(o, ink)
         others, self.objects = self.objects, []
         if dot.geom_type != "Polygon" or not self.short_mark(ink, dot):
             shape_ = dot if dot.geom_type == "Polygon" else dot.convex_hull
@@ -2635,6 +2741,121 @@ class _Builder:
         for p in made:
             self.plan(p)
         return made
+
+    def resumed(self, o, ink, level=0):
+        """The line and, if its path stopped on the way, the rest as further lines.
+
+        In a net of hundreds of lines one spot can leave no room for a legal stitch, and
+        everything behind it stayed bare. The lines that were not reached start again
+        from an end of their own.
+        """
+        plan = self.plans[o.id][1]
+        if not self.touching or level >= 4 or len(o.strokes) < 2 or not plan["layers"]:
+            return [o]
+        path = plan["layers"][0]["paths"][-1]["needle_positions"]
+        near = linework.imprint([(q["x_mm"], q["y_mm"]) for q in path]).buffer(0.05)
+        drawn = [LineString(v.points) for v in o.strokes]
+        bare = [v.difference(near).length for v in drawn]
+        if sum(bare) < max(3.0, 0.03 * sum(v.length for v in drawn)):
+            return [o]
+        far = [b > 0.5 * v.length for b, v in zip(bare, drawn)]
+        parts = []
+        for want in (False, True):
+            chosen = tuple(v for v, f in zip(o.strokes, far) if f is want)
+            parts += [tuple(chosen[i] for i in g) for g in _connected(chosen)]
+        if len(parts) < 2:
+            return [o]
+        others, self.objects = self.objects, []
+        for lines in parts:
+            length = sum(LineString(v.points).length for v in lines)
+            wide = unary_union(
+                [LineString(v.points).buffer(max(v.widths) / 2 + 0.1) for v in lines]
+            )
+            shape_ = o.polygon.intersection(wide) if o.polygon is not None else wide
+            if length < 0.6:
+                dot = shape_ if shape_.geom_type == "Polygon" else shape_.convex_hull
+                need = self.cfg.width_mm * linework.mark_scale(dot)
+                self.push_mark(ink, dot, lines, dot.area, need)
+                continue
+            self.push(
+                ink,
+                "line_drawing",
+                o.label,
+                shape_ if shape_.geom_type == "Polygon" else None,
+                lines,
+                Evidence(
+                    round(sum(_ink_area(v) for v in lines), 3), basis=o.evidence.basis
+                ),
+                o.intent,
+                o.parent,
+                need=o.minimum_design_width_mm,
+            )
+        made, self.objects = self.objects, others
+        out = []
+        for p in made:
+            self.plan(p)
+            whole = p.kind != "line_drawing"
+            out += [p] if whole else self.resumed(p, ink, level + 1)
+        return out
+
+    # In a very full design every further spot has to be worth its cut.
+    packed = False
+
+    def body(self, o, ink):
+        """The line, with a filled spot wherever it swells to more than its thread.
+
+        The bud at the end of a painted stem is a little wider than two threads. Too
+        small for a shape of its own, it stayed part of the stem and was sewn as a line
+        through its middle, with bare paint on both sides.
+        """
+        if (
+            o.polygon is None
+            or max((max(v.widths) for v in o.strokes), default=0) < 0.8
+        ):
+            return [o]
+        least, spot_least = (0.5, 0.5) if self.packed else (0.3, 0.15)
+        path = self.plans[o.id][1]["layers"][0]["paths"][-1]["needle_positions"]
+        thread = linework.imprint([(q["x_mm"], q["y_mm"]) for q in path])
+        near = thread.buffer(0.15)
+        if o.polygon.difference(near).area < least:
+            return [o]
+        if o.polygon.area <= 4 and not o.polygon.interiors:
+            # The whole mark is one small body. Filled, it needs no line below.
+            whole = self.solid_dot(o, ink, o.polygon)
+            if whole:
+                return whole
+        swell = o.polygon.buffer(-0.35).buffer(0.35).intersection(o.polygon)
+        made, note = [], "a solid part covers the lines of the same drawing"
+        for spot in getattr(swell, "geoms", [swell]):
+            bare = spot.difference(near).area
+            if spot.geom_type != "Polygon" or spot.area < 0.5 or bare < spot_least:
+                continue
+            parts = self.solid_dot(replace(o, parent=o.id), ink, spot) or []
+            covered = [
+                linework.imprint(
+                    [
+                        (q["x_mm"], q["y_mm"])
+                        for q in self.plans[p.id][1]["layers"][0]["paths"][-1][
+                            "needle_positions"
+                        ]
+                    ]
+                )
+                for p in parts
+            ]
+            if (
+                parts
+                and spot.difference(unary_union([near, *covered])).area < 0.5 * bare
+            ):
+                made += parts
+        # What lies above or below the line does so for its spots as well.
+        self.relations += [
+            replace(r, a=p.id if r.a == o.id else r.a, b=p.id if r.b == o.id else r.b)
+            for p in made
+            for r in self.relations
+            if o.id in (r.a, r.b)
+        ]
+        self.stack(made, [o], note)
+        return [o, *made]
 
     def solid_dot(self, o, ink, dot, largest=4.0):
         """The filled dot for a small knot of lines, or None if it covers less.

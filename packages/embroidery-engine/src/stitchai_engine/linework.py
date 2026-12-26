@@ -819,6 +819,10 @@ def seed(polygon):
     return tuple(ends), (THREAD, THREAD)
 
 
+# A mark that would have to grow further is no longer the drawn mark.
+GROWTH = 3.0
+
+
 def mark_scale(polygon):
     """How much larger a very small mark must be to hold one stitch."""
     _, _, long, short = bar(polygon)

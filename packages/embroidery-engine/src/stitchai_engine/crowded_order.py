@@ -18,6 +18,7 @@ from .object_order import (
     CUT,
     FEW,
     OPENING,
+    SHAKES,
     SHORT,
     _choices,
     _even,
@@ -31,8 +32,6 @@ from .object_order import (
 CLOSE = 8
 # Longest piece that is moved to another place.
 PIECE = 3
-# Exchanges of two stretches that are tried on one thread.
-SHAKES = 300
 LITTLE = 1e-6
 # Above this many objects, fewer entries of each are searched. The cost of the exact
 # part grows with their third power.
@@ -466,7 +465,7 @@ class Crowd:
         gap = np.abs(gone[:, :, None] - come[:, None])
         return _price(np.maximum(gap[0], gap[1]))
 
-    def order(self, here, opening, earlier=None, quick=False):
+    def order(self, here, opening, earlier=None, quick=False, tries=SHAKES):
         """(order, chosen entries) from the place `here`, for every object once."""
         whole = [_price(_hop(here, s.entries))[0] for s in self.group]
         if opening:
@@ -485,7 +484,7 @@ class Crowd:
             value, order = descend(search, begin(self.near, open_, self.links, seed))
             starts.append((value, order.tolist()))
         # The fixed seed keeps this repeatable.
-        dice, tries = random.Random(n), min(SHAKES, 2 * n)
+        dice, tries = random.Random(n), min(tries, 2 * n)
         for k, (value, order) in enumerate(sorted(starts)):
             order = np.array(order)
             # A long move in a small thread depends on where it begins. Every start gets

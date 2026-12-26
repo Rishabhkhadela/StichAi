@@ -5,6 +5,8 @@ gates. A result is ready only when every object is sewn or deliberately left out
 an independent comparison with the source pixels agrees.
 """
 
+import gc
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 from .fabric import prepare
@@ -102,8 +104,8 @@ def decisions(graph, result=None):
         out.append(
             dict(
                 question=" ".join(parts) or "Pale parts were read as artwork.",
-                advice="Compare them with the picture. Confirm this reading, or leave"
-                " single parts out.",
+                advice="Compare them with the picture. Confirm this reading, or decide"
+                " each place on its own.",
                 objects=second["faint_objects"] or [o.id for o in graph.active][:1],
                 edit=dict(op="confirm_ground"),
             )
@@ -176,13 +178,44 @@ def revise(graph, edits):
     return apply_edits(graph, edits)
 
 
-def convert(raw, cfg=None, *, name="Artwork", revisions=(), progress=lambda *_: None):
-    """Interpret, edit, digitize and audit. Deterministic for equal input."""
+def convert(
+    raw,
+    cfg=None,
+    *,
+    name="Artwork",
+    revisions=(),
+    progress=lambda *_: None,
+    first=None,
+):
+    """Interpret, edit, digitize and audit. Deterministic for equal input.
+
+    `first` receives the first plan of every object, see `digitize`.
+    """
+    with _rare_collection():
+        return _convert(raw, cfg, name, revisions, progress, first)
+
+
+@contextmanager
+def _rare_collection():
+    """Python looks for unused rings of objects less often during a conversion.
+
+    A large design holds millions of small objects that all stay in use. Searching them
+    again and again took a twelfth of the time and freed next to nothing.
+    """
+    before = gc.get_threshold()
+    gc.set_threshold(200_000, 50, 100)
+    try:
+        yield
+    finally:
+        gc.set_threshold(*before)
+
+
+def _convert(raw, cfg, name, revisions, progress, first):
     progress("reading artwork")
     plans = {}
     graph = interpret(raw, cfg or InterpretConfig(), name=name, plans=plans)
     graph = replay(graph, revisions)
-    document, travel = digitize(graph, progress=progress, known=plans)
+    document, travel = digitize(graph, progress=progress, known=plans, first=first)
     progress("comparing with source")
     result = audit(raw, graph, document)
     reasons = differences(result)

@@ -10,7 +10,7 @@ import math
 from dataclasses import replace
 
 import numpy as np
-from shapely import affinity, make_valid
+from shapely import STRtree, affinity, make_valid
 from shapely.geometry import Point
 
 from . import imaging, linework
@@ -111,9 +111,14 @@ def candidates(o):
     return out
 
 
-def sewable(o):
-    """The first family that sews this object completely, or None."""
+def sewable(o, simple=False):
+    """The first family that sews this object completely, or None.
+
+    With `simple` one line comes first. It takes far less work than a tiny satin bar.
+    """
     trial = candidates(o) if o.kind == "mark" else [o]
+    if simple:
+        trial.reverse()
     for one in trial:
         if one.kind == "line_drawing" and not _long_enough(one):
             continue
@@ -192,11 +197,18 @@ def _marks(graph, limit):
             continue
         length, width = _local(o)
         spot = linework.visible(o).centroid
-        scale = smallest_scale(o, limit)
-        if scale is not None and scale > 1:
-            # A dot of a few short stitches can fit earlier. A new reading at that width
-            # sews the mark only when one line fits, so nothing less is promised.
-            scale = max(scale, linework.mark_scale(linework.visible(o)))
+        # A dot of a few short stitches can fit earlier. A new reading at that width
+        # sews the mark only when one line fits, so nothing less is promised. That size
+        # is known, and one real plan proves it. Only without it the size is searched.
+        line = linework.mark_scale(linework.visible(o))
+        if sewable(_scaled(o, 1.0)):
+            scale = 1.0
+        elif 1 < line <= limit and sewable(_scaled(o, 1.002 * line), simple=True):
+            scale = line
+        else:
+            scale = smallest_scale(o, limit)
+            if scale is not None and scale > 1:
+                scale = max(scale, line)
         coarse = width < PIXELS * graph.metrics["mm_per_source_pixel"]
         need = None if scale is None else math.ceil(scale * graph.width_mm * 10) / 10
         row = _row(
@@ -271,6 +283,10 @@ def _openings(graph, v, limit):
         for o in graph.active
         if o.polygon is None and o.strokes
     ]
+    tree = STRtree([g for _, g in areas])
+    boxes = np.array(
+        [[*p.min(axis=0), *p.max(axis=0)] for _, p in lines], dtype=float
+    ).reshape(-1, 4)
     for k in np.flatnonzero(counts * v.unit**2 >= 0.12).tolist():
         if not k or k in edge or covered[k] <= 0.5 * counts[k]:
             continue
@@ -280,8 +296,15 @@ def _openings(graph, v, limit):
         best = int(room[ys, xs].argmax())
         x, y = v.place(xs[best] + 0.5, ys[best] + 0.5)
         spot = Point(float(x), float(y))
-        near = [(d, i) for i, g in areas if (d := g.distance(spot)) < 2.0]
-        near += [(_gap(p, spot), i) for i, p in lines]
+        close = tree.query(spot, predicate="dwithin", distance=2.0).tolist()
+        near = [
+            (d, areas[n][0]) for n in close if (d := areas[n][1].distance(spot)) < 2.0
+        ]
+        # Only lines whose box lies near can have a point near.
+        here = np.array([spot.x, spot.y])
+        off = np.maximum(boxes[:, :2] - here, here - boxes[:, 2:])
+        for n in np.flatnonzero(off.max(axis=1) < 2.0).tolist():
+            near.append((_gap(lines[n][1], spot), lines[n][0]))
         ids = [k for d, k in sorted(near)[:3] if d < 2.0]
         # Rows end half a thread beyond their needle points on both sides.
         need = GAP + THREAD
