@@ -243,9 +243,9 @@ Open engineering work:
 - [x] Let a person name the cloth color and the surroundings: API, web Studio and engine.
 - [x] Add these two colors to the local Studio.
 - [ ] Tell the cloth in a photograph from a wide wall behind it without help.
-- [ ] Shorten the optimized mode on designs with several hundred objects.
+- [x] Shorten the list of details from two minutes to a few seconds on large designs. The optimized mode still takes about as long as a second conversion.
 - [x] Compare the direction of the rows with the thread visible in a photograph (`source-direction-1`), and offer to turn a fill. Nothing is turned without an answer.
-- [ ] Follow a bent thread direction inside one fill. Only one angle for each fill can be offered.
+- [x] Follow a bent shape inside one fill. Offered only where both versions were sewn and the curved one is better.
 - [x] Store large native designs in a shared form, about a third of the size, with the same content after reading.
 - [ ] Find out why the Melco check refuses the initial F at 150 mm.
 - [x] Read the thin edge of a photograph as its surroundings, as in r10, and name a doubtful cloth color. The birds of r01 need a named cloth color.
@@ -254,7 +254,7 @@ Open engineering work:
 - [x] Compare all 30 complex pictures before and after these repairs. See ARTWORK_REPAIR_RESULTS.md. Two gained files, columbine lost its files.
 - [x] Give a pale thread the color that the picture shows. Columbine has its files again, and the limit of 15 did not change.
 - [x] Give small accents a thread of their own. The flower centers of r04 are gold again.
-- [ ] Reach a small thread that lies far apart without a long move. This keeps the J5 or J8 file from r03, r07 and others.
+- [x] Reach a small thread that lies far apart by sewing it in two visits. It costs a stop, and the user has to ask for it.
 - [ ] Name a design as doubtful when many of its colors are lost, as in r02.
 - [x] Compare all 30 complex pictures again after the work on large designs and pale parts. See ADVANCED_SCALABLE_SEMANTIC_DIGITIZING.md: all 30 convert, 22 give experimental files, 5 more after a confirmation.
 - [ ] Run `notebooks/FOREGROUND_T4.ipynb` once on a real T4. It was only read and checked here.
@@ -262,5 +262,11 @@ Open engineering work:
 - [x] Pass a controlled test with 1,500 and 2,000 drawn objects, within the time, memory and document limits.
 - [ ] Keep large designs below 180 s when several of them run at once.
 - [ ] Read more fine detail in large designs without taking the grain of a sketch for drawing. Only crowded pictures are read from more pixels now.
-- [ ] Dark cloth between small dark red flowers gets sewn, as in patchwork. 36 of its 74 openings are lost.
-- [ ] Owner's decision: two black dots of reference B are not sewn. Sewing them changes its exact stitches.
+- [x] Give the dark cloth between small dark red flowers back, as in patchwork. See PROFESSIONAL_EMBROIDERY_QUALITY_AND_FINAL_DIGITAL_QUALIFICATION.md for what is still lost.
+- [ ] Owner's decision on reference B: the two missing "dots" are places where black lines cross. Two candidates exist, one with dots and a better one that continues the lines. The approved version is unchanged.
+- [ ] A person has to look at the openings in `datasets/complex_artwork/opening_review.json`. So far two AI readers did.
+- [ ] Draw a missed line or dot in the Studio. The engine accepts such an edit already.
+- [x] Try every offered change before it is offered, so that a changed version can still be sewn.
+- [ ] Finish the complete job of a design with about 1,900 shapes within 180 s. The conversion of patchwork fits, but the checks and previews after it do not.
+- [x] Let a person decide each disputed place as artwork or cloth, in both Studios.
+- [x] Offer three ways to sew one artwork, with sizes and the kind of every tiny mark.

@@ -8,4 +8,16 @@
 6. Read Validation before exporting. A finished run may need review or be unsupported. A native design may still fail strict DST checks because of a trim, rounding or hoop limits. Download the available native file, chart, simulation and previews for inspection. Only a verified published DST can be downloaded.
 7. Save a new version to preserve a settings change. Open history to compare it with the original. Archiving a project removes access to it and its downloads. Confirm only if that is intended.
 
+## Detailed artwork
+
+Choose *Objects and layers* for a drawing, painting or photograph of embroidery. After the job, open the **Objects** tab.
+
+1. **Artwork or cloth.** Pale places are outlined on the picture. Answer each one you are sure about. Nothing is chosen for you.
+2. **Which size shows how much.** Compare the widths. The table names the smallest practical one and an advised one that fits the hoop. If the picture is small, a larger design shows its pixels and no new detail.
+3. **Three ways to sew it.** *Maximum Fidelity* is the artwork as read. *Professional Embroidery* enlarges tiny marks and keeps narrow openings visible. *Production Optimized* also joins similar threads and leaves out loose specks. Each one becomes a new version, and the first version stays.
+4. **Check the stitches.** Open Simulation and compare it with your artwork. Approve the version only if you agree with every change. Its machine files open after that.
+5. **A blocked machine setting.** If a movement is too long, choose *Look for an order with more thread stops*. It sews one thread in several visits. The machine then stops more often, and you load the same spool again.
+
+A large design can take three minutes. All these files are experimental until a test on your machine.
+
 The digital preview cannot predict fabric distortion, thread behavior or machine compatibility. Check dimensions, thread order and hoop clearance with a qualified operator and test a sample before production.

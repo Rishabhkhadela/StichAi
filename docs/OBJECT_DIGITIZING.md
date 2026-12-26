@@ -85,7 +85,9 @@ Where the fixed and the second measure disagree, the page *Artwork or cloth* out
 | Production Optimized | The same, and it offers to join threads that look alike and to leave out loose specks. A thread is joined only as a whole, so that a spool is saved. |
 | Enlarged | Reads the picture again at a larger width and plans every physical value anew. |
 
-A mark is enlarged by up to three times. If it needs more, the only proposal is to leave it out, and that is never applied by itself. Two similar threads are never merged without a decision. A machine file made from proposed changes goes to an `experimental` folder. A change that takes the thread from another mark of the picture is taken back, so that both stay visible or stay listed. A design with more than 500 changes gets one version for each 500.
+A mark is enlarged by up to three times. If it needs more, the only proposal is to leave it out, and that is never applied by itself. Two similar threads are never merged without a decision. A machine file made from proposed changes goes to an `experimental` folder.
+
+An offer has to hold before it is made. Every shape around an opening is tried first, and an opening with a drawn mark inside is left alone. At most 40 openings are offered, the largest first, and a third of that in a design with more than 1,000 shapes. A merge of two threads is predicted from the picture with the limits of the comparison: the thread of the larger solid area stays, and a thread that already took over another one is not given away. No more marks are enlarged than fit into 2,000 shapes. A design with more than 500 changes gets one version for each 500.
 
 `size_limits` names one cause for each detail: too small for thread, too coarse in the picture, solved by another stitch type, waiting for a decision, or an engine fault. Widths come from trial plans.
 

@@ -251,6 +251,8 @@ def process_objects(data, c, s, stage, export, *, why="chosen by user"):
     # large design would need more memory than a worker has, so the first one goes.
     doc = result = replace(result, document=None)
     doc = verify(parse(native))
+    # The thread chart writes a color as it did before, in round brackets.
+    doc["threads"] = {k: v and tuple(v) for k, v in doc["threads"].items()}
     result = replace(result, document=doc)
     files["design.stai"] = native
     files["object_graph.json"] = canonical(graph.to_dict())

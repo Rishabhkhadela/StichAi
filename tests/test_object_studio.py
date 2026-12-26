@@ -1,5 +1,6 @@
 """Studio jobs, saved object edits and gates for object interpretation."""
 
+import csv
 import io
 import json
 import shutil
@@ -11,7 +12,7 @@ import pytest
 from PIL import Image, ImageDraw
 from shapely.geometry import shape
 from stitchai_api.config import Design
-from stitchai_api.pipeline import process
+from stitchai_api.pipeline import png, process
 from stitchai_engine.object_conversion import convert, replay
 from stitchai_engine.object_graph import GraphError, ObjectGraph
 from stitchai_engine.interpret import InterpretConfig, interpret
@@ -145,6 +146,17 @@ def test_saved_edit_never_applies_to_another_reading():
     assert replay(graph, [good]).revision == 2
     with pytest.raises(GraphError, match="another interpretation"):
         replay(graph, [dict(good, parent_sha256="0" * 64)])
+
+
+def test_the_thread_chart_writes_colors_in_round_brackets():
+    # The published document is read back from JSON, which knows lists only.
+    # One shape needs no cut, so that the plain file and its chart exist.
+    im = Image.new("RGB", (240, 140), "white")
+    ImageDraw.Draw(im).rectangle([40, 50, 200, 90], fill=(30, 45, 105))
+    config = LocalDesign(width_mm=60, interpretation="objects")
+    _, files = process(png(im), config, limits(), recovery=True)
+    rows = list(csv.DictReader(io.StringIO(files["thread_chart.csv"].decode())))
+    assert rows and all(row["rgb"].startswith("(") for row in rows)
 
 
 def test_audit_finds_a_lost_object_and_a_wrong_thread():
