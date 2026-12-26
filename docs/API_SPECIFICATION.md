@@ -80,7 +80,8 @@ A finished object job also publishes `object_graph.json`, `review.json` and `sou
 |---|---|
 | /jobs/{jid}/objects | POST edits of named objects, saved as a new version |
 | /jobs/{jid}/proposals/{key} | POST one offered change with `accepted: true`, for all or some `places` |
-| /jobs/{jid}/candidates | POST `optimized` or `enlarged`, saved as a new version to compare |
+| /jobs/{jid}/candidates | POST `optimized`, `production` or `enlarged`, saved as a new version to compare. `visits` with a `profile` searches a sewing order with more stops for one Brother setting |
+| /jobs/{jid}/places | POST `answers`, for example `{"place-01": "cloth"}`, saved as a new version. Places without an answer stay open |
 | /jobs/{jid}/approval | GET the current decision, POST a new one |
 
 Every request names the stitches it was made for: `expected` is the SHA-256 of `design.stai`. A different value gives VERSION_CHANGED (409). The finished version never changes. The new one records `parent_id` and `change`.

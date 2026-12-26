@@ -68,12 +68,21 @@ The palette comes from what is common in the picture. The gold center of a flowe
 
 `source_direction.py` compares the sewn thread with the lines that the picture shows. *Direction* in the Studio shows both as colors. When a fill runs across clearly visible lines, Studio offers to turn its rows. It never turns them by itself, because brush strokes are no thread. In the 30 complex pictures only 5 to 17% of the artwork shows a clear direction.
 
-## Three modes
+### Places that only a person can decide
+
+Where the fixed and the second measure disagree, the page *Artwork or cloth* outlines each place on the picture, tells how much it differs from the cloth, and asks: artwork or cloth? The largest places are asked one by one, and all smaller ones together. Nothing is chosen beforehand. The answers make a new version that is sewn and measured again. The fixed measure keeps its definition and stays visible.
+
+### What a tiny mark is
+
+`mark_meaning.py` sorts every mark by what the picture shows: decoration, fine stroke, small accent, uncertain, texture or grain, noise. It looks at contrast, sharpness, the calmness of the ground, size and neighbors. Nothing is dropped because of it. It decides which marks count when the engine speaks of meaningful details.
+
+## Three ways to sew one artwork
 
 | Mode | What it does |
 |---|---|
-| Maximum fidelity | The artwork as read, at the given size. Details below one stitch stay listed. |
-| Optimized at this size | Proposes visible changes one by one. Examples are enlarging a tiny mark or keeping a narrow opening visible. Each accepted change is a version of its own. |
+| Maximum Fidelity | The artwork as read, at the given size. Details below one stitch stay listed. |
+| Professional Embroidery | Proposes visible changes one by one: enlarging a tiny mark, keeping a narrow opening visible, or letting the rows of a bent shape follow it. Each accepted change is a version of its own. |
+| Production Optimized | The same, and it offers to join threads that look alike and to leave out loose specks. A thread is joined only as a whole, so that a spool is saved. |
 | Enlarged | Reads the picture again at a larger width and plans every physical value anew. |
 
 A mark is enlarged by up to three times. If it needs more, the only proposal is to leave it out, and that is never applied by itself. Two similar threads are never merged without a decision. A machine file made from proposed changes goes to an `experimental` folder. A change that takes the thread from another mark of the picture is taken back, so that both stay visible or stay listed. A design with more than 500 changes gets one version for each 500.
@@ -191,11 +200,21 @@ The thread stays within 0.14 mm of the drawn line for 95% of the length in all t
 
 A larger original picture would help all three more than any setting.
 
+### Rows that follow a shape
+
+`curved_fill.py` lays rows along a guide line through the middle of a bent fill, at a constant distance, and divides them where they would get too long. `stitch_direction.py` sews both versions and compares coverage, gaps, stitch lengths, needle points and thread. Curved rows are offered only when they win. A guide with a sharp bend, or one that comes too close to itself, is refused, and straight rows wait for a review.
+
+### Which size
+
+`size_advice.py` estimates for 50, 75, 100, 125, 150 and 200 mm how many details and openings can be shown, with stitches, cuts and machine fields. It names the smallest practical width and an advised one, never beyond the chosen hoop. Only the converted size is measured. It also names the width from which the picture itself is too coarse. A larger design then shows pixels and wins no information.
+
 ## Long moves
 
 Melco reads every run of at least the chosen number of jumps as one cut (SUMMIT manual, PDF pages 143 and 144). A long move after a cut therefore continues the same run. After a color change it is moved in front of the change, so that both form one run. Needle points and threads stay the same. Brother documents exact counts from one to eight, so J8 leaves more room for travel than J5. No other behavior is assumed, and no long move is split.
 
-When a design still has a move over three jumps, the order is searched again from other ends. That repeats as long as it helps. Some designs have no such order. Two parts of one purple thread in B lie 46.0 mm apart at 96 mm. Each thread is sewn in one block, so J5 cannot carry B in any order. The machine list says this.
+When a design still has a move over three jumps, the order is searched again from other ends. That repeats as long as it helps. Some designs have no such order. Two parts of one purple thread in B lie 46.0 mm apart at 96 mm. Each thread is sewn in one block, so J5 cannot carry B in any such order. The machine list says this.
+
+`machine_visits.py` can then sew one thread in two visits. Other threads come in between, and the long way falls on a color change. No cut is removed and no command is added. It costs a stop: the operator loads the same spool again, or gives both color numbers the same needle. It is only searched when somebody asks for it, and the result is a new version.
 
 These rules follow the documents. No machine has confirmed them. MACHINE_CAPABILITY_PROFILES.md lists them with the tests.
 
@@ -216,7 +235,9 @@ The four cases are one drawing made of lines alone. It has nothing to widen and 
 
 Choose **Read artwork as** before converting. *Automatic* keeps a complete region result and tries objects only when that path refuses the artwork or leaves it in review. *Objects and layers* always uses this path. A picture with several artworks asks which one to use.
 
-* **Optimize at this size** lists the proposals. Each needs a tick before it makes a new version.
+* **Three ways to sew it** prepares the professional or the production version. **Offered changes** lists each proposal. Each needs a tick before it makes a new version.
+* **Artwork or cloth** asks about places that the picture leaves open.
+* **Which size shows how much** compares six widths and the one you converted.
 * **Details that cannot be sewn as drawn** gives the reason and the needed width. The details can be circled on the picture.
 * **Enlarge** shows which machine field fits and prepares the settings for a larger conversion.
 * **Threads** and **Sewing order** show the palette beside the picture's own colors, and the blocks in order.

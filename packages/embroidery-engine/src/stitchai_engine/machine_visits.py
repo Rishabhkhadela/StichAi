@@ -10,12 +10,13 @@ This costs one more stop for each visit. It is offered with that price and never
 unasked. The stitches of every object stay the same.
 """
 
+import math
 import re
 from dataclasses import replace
 
 import numpy as np
 
-from .controller import CARRY, PROFILES
+from .controller import AT_LEAST, CARRY, PROFILES
 from .object_digitizer import (
     _entries,
     _gates,
@@ -38,18 +39,32 @@ def limits(profile):
     return CARRY[profile], STEP * (count - 1)
 
 
+def _reach(profile, trimmed, stopped):
+    """Longest move per axis that a file for this profile can say without doubt."""
+    # One jump less than a cut has. This is all without a cut, also at the very start.
+    run = STEP * (PROFILES[profile][0] - 1)
+    if not trimmed:
+        return run
+    if profile in AT_LEAST:
+        # The move continues the jumps of the cut, before the thread changes.
+        return math.inf
+    return run if stopped else CARRY[profile]
+
+
 def long_moves(document, profile):
     """Moves this profile cannot carry: (color, region before, region after, mm)."""
-    cut, change = limits(profile)
-    out, last, before, stopped = [], None, None, False
+    out, last, before = [], (0.0, 0.0), None
+    trimmed = stopped = False
     for c in document.get("commands", ()):
-        if c["op"] == "COLOR_CHANGE":
+        if c["op"] == "TRIM":
+            trimmed = True
+        elif c["op"] == "COLOR_CHANGE":
             stopped = True
-        if c["op"] == "STITCH":
-            before, stopped = c["region"], False
-        if c["op"] == "JUMP" and last is not None:
+        elif c["op"] == "STITCH":
+            before, trimmed, stopped = c["region"], False, False
+        elif c["op"] == "JUMP":
             size = max(abs(a - b) for a, b in zip(c["point"], last))
-            if size > (change if stopped else cut):
+            if size > _reach(profile, trimmed, stopped):
                 out.append(
                     dict(
                         color=c["color"].removeprefix("color-"),
@@ -202,6 +217,9 @@ class _Search:
         found = []
         for value, n, trial in ranked:
             got = self.travel(trial)
+            if got[2]["opens_far"]:
+                # The way to the first stitch would read like a cut.
+                continue
             if len(got[0]) < len(long_):
                 found.append((self.value(trial, got), n, trial, got))
                 if not got[0]:

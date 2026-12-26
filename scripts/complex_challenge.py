@@ -550,11 +550,15 @@ def exported(doc, hoop, folder):
 
 # The settings whose longest movement a sewing order with more stops can respect.
 SHORTEST_REACH = ("brother-pr1050x-j5", "brother-pr1050x-j8")
+# This search takes as long as a conversion. It is only made for the artwork as drawn.
+SEARCH_STOPS = True
 
 
 def more_stops(raw, graph, doc, hoop, files, out):
     """The same stitches in an order with more thread stops, for a blocked setting."""
     found = {}
+    if not SEARCH_STOPS:
+        return found
     first = {}
     for o, plan in PLANS:
         first.setdefault(o.id, []).append((o, plan))
@@ -676,6 +680,8 @@ def one(
     around=None,
     answers=None,
 ):
+    global SEARCH_STOPS
+    SEARCH_STOPS = mode == "fidelity"
     if not opened(manifest, out.parent):
         raise SystemExit("this set is locked")
     case = next(c for c in cases(manifest) if c["id"] == key)

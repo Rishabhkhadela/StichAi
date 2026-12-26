@@ -18,7 +18,9 @@ from stitchai_engine import (
     stitch_direction,
     thread_colors,
 )
+from stitchai_engine.controller import PROFILES, compile_controller
 from stitchai_engine.interpret import _Builder
+from stitchai_engine.machine_export import Profile
 from stitchai_engine.object_digitizer import (
     digitize,
     plan_object,
@@ -169,6 +171,34 @@ def test_a_long_move_is_named_and_solved_with_one_more_stop(far):
     # The saved edits alone give the same stitches again.
     again, _ = digitize(apply_edits(graph, edits))
     assert again["commands"] == sewn["commands"]
+
+
+@pytest.mark.parametrize(
+    "places",
+    [
+        # Far from the middle of the hoop: the first move reads like a cut.
+        (("red", 56, 0),),
+        # Only the change of the thread lies in a long move.
+        (("red", -24, 0), ("blue", 24, 0)),
+        (("red", -40, -40), ("red", 40, 40), ("blue", 0, 0)),
+        (("red", -10, 0), ("red", 10, 0)),
+    ],
+)
+def test_the_named_moves_are_those_that_the_export_refuses(places):
+    colors = dict(red=[200, 0, 0], blue=[0, 0, 200])
+    colors = {c: colors[c] for c, *_ in places}
+    document, _ = digitize(design(spots(*places), colors))
+    hoop = Profile(width=360, height=360)
+    for profile in PROFILES:
+        try:
+            compile_controller(document, profile, hoop)
+            refused = False
+        except ValueError as error:
+            refused = str(error)
+        assert bool(machine_visits.long_moves(document, profile)) == bool(refused), (
+            profile,
+            refused,
+        )
 
 
 def test_nothing_is_offered_when_every_move_is_short():
