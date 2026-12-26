@@ -10,13 +10,24 @@ from .simulation_render import render
 from .stai import canonical, make_document, read_json, stored
 
 
-def viewer(scene):
+def page(data):
+    """The simulation page as bytes, for a scene that is written as canonical JSON.
+
+    The scene of a large design takes some 50 MB. It is copied as rarely as possible.
+    """
     assets = files("stitchai_engine")
     source = assets.joinpath("simulator.html").read_text()
-    initial = canonical(scene).decode().replace("<", "\\u003c")
-    return source.replace(">null</script>", ">" + initial + "</script>").replace(
-        "/*SIMULATOR_JS*/", assets.joinpath("simulator.js").read_text()
+    script = assets.joinpath("simulator.js").read_text()
+    head, tail = (
+        part.replace("/*SIMULATOR_JS*/", script).encode()
+        for part in source.split(">null</script>")
     )
+    scene = data.replace(b"<", b"\\u003c")
+    return b"".join([head, b">", scene, b"</script>", tail])
+
+
+def viewer(scene):
+    return page(canonical(scene)).decode()
 
 
 def generate(

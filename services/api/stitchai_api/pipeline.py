@@ -30,7 +30,7 @@ from stitchai_engine.segmentation import (
     segment_image,
 )
 from stitchai_engine.simulation import load_scene
-from stitchai_engine.simulation_cli import viewer
+from stitchai_engine.simulation_cli import page
 from stitchai_engine.simulation_render import render
 from stitchai_engine.stai import (
     canonical,
@@ -1006,7 +1006,7 @@ def _process(data, c, s, stage, export, recovery):
     scene["engine_version"] = ENGINE
     files["simulation_scene.json"] = canonical(scene)
     limit(len(files["simulation_scene.json"]) <= s.artifact_bytes)
-    files["simulator.html"] = viewer(scene).encode()
+    files["simulator.html"] = page(files["simulation_scene.json"])
     for name, kind, fabric in [
         ("technical", "technical", c.fabric),
         ("realistic", "realistic", c.fabric),
