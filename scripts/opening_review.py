@@ -63,3 +63,27 @@ def reviewed(case, openings, width_mm=100.0, review=None):
             out["left_out"].append(dict(at_mm=o["at_mm"], cause=what, decided_by=who))
     out["seen_by_a_person"] = sum(bool(r.get("person")) for r in known)
     return out
+
+
+def apart(case, openings, width_mm=100.0, review=None):
+    """The answers of AI readers and of people as two results that never mix.
+
+    `ai` is the measure as if no person had answered. `human` counts only the spots
+    that a person judged, and says how many of the found ones nobody has judged yet.
+    """
+    review = review or load()
+    rows = review["openings"]
+    ai = {**review, "openings": [{**r, "person": None} for r in rows]}
+    judged = {**review, "openings": [r for r in rows if r.get("person")]}
+    human = dict(version="openings-human-1", judged=0, genuine=0, kept=0, causes={})
+    for o in openings:
+        one = reviewed(case, [o], width_mm, judged)
+        if not one["looked_at"]:
+            continue
+        human["judged"] += 1
+        human["genuine"] += one["found"]
+        human["kept"] += one["kept"]
+        for row in one["left_out"]:
+            human["causes"][row["cause"]] = human["causes"].get(row["cause"], 0) + 1
+    human["not_judged"] = len(openings) - human["judged"]
+    return dict(ai=reviewed(case, openings, width_mm, ai), human=human)
