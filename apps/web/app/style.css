@@ -1256,6 +1256,11 @@ pre {
   stroke-width: 4;
   fill: #c2410c33;
 }
+.places polygon.edge {
+  fill: none;
+  stroke: #c2410c;
+  pointer-events: none;
+}
 fieldset.panel {
   padding: 12px;
 }

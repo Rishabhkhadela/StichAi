@@ -100,6 +100,61 @@ export function PlaceMap({
   );
 }
 
+/** Places that look alike: about the same color, on the same side of the reading. */
+export function alike(rows: Disputed[], reach = 24) {
+  const out: { rgb: RGB; read_as: string; rows: Disputed[] }[] = [];
+  for (const p of [...rows].sort((a, b) => b.area_mm2 - a.area_mm2)) {
+    const near = out.find(
+      (g) =>
+        g.read_as === p.read_as &&
+        Math.hypot(...g.rgb.map((c, i) => c - p.rgb[i])) <= reach,
+    );
+    if (near) near.rows.push(p);
+    else out.push({ rgb: p.rgb, read_as: p.read_as, rows: [p] });
+  }
+  return out;
+}
+
+/** The chosen place enlarged, with its edge. */
+function CloseUp({
+  p,
+  canvas,
+  picture,
+}: {
+  p: Disputed;
+  canvas: Canvas;
+  picture: string;
+}) {
+  const f = canvas.mm_per_pixel,
+    ring = p.outline.map(([x, y]) => [
+      canvas.center_px[0] + x / f,
+      canvas.center_px[1] - y / f,
+    ]),
+    [xs, ys] = [0, 1].map((k) => ring.map((q) => q[k])),
+    x = Math.min(...xs),
+    y = Math.min(...ys),
+    wide = Math.max(Math.max(...xs) - x, Math.max(...ys) - y, 3 / f),
+    room = 0.35 * wide;
+  return (
+    <svg
+      viewBox={[x - room, y - room, wide + 2 * room, wide + 2 * room].join(" ")}
+      role="img"
+      aria-label={title(p) + " enlarged"}
+      className="places"
+    >
+      <image
+        href={picture}
+        width={canvas.size_px[0]}
+        height={canvas.size_px[1]}
+      />
+      <polygon
+        className="edge"
+        points={ring.map((q) => q.join(",")).join(" ")}
+      />
+    </svg>
+  );
+}
+
 /** What is pale artwork and what is bare cloth. Nothing is chosen beforehand. */
 export function Places({
   rows,
@@ -118,7 +173,10 @@ export function Places({
     [active, choose] = useState(rows[0]?.id || "");
   if (!rows.length)
     return <p>Both comparisons with the picture agree everywhere.</p>;
-  const n = Object.keys(answers).length;
+  const n = Object.keys(answers).length,
+    // The many small places already are one answer.
+    groups = alike(rows.filter((p) => !p.places)),
+    near = rows.find((p) => p.id === active);
   return (
     <div className="stack">
       <p>
@@ -133,6 +191,45 @@ export function Places({
         active={active}
         choose={choose}
       />
+      {picture && !!near?.outline.length && (
+        <CloseUp p={near} canvas={canvas} picture={picture} />
+      )}
+      <p role="status">
+        {n} of {rows.length} answered
+      </p>
+      {groups
+        .filter((g) => g.rows.length > 1)
+        .map((g) => (
+          <section
+            className="panel stack"
+            key={g.rows[0].id}
+            aria-label={"Alike: " + g.rows.map(title).join(", ")}
+          >
+            <b>
+              <i className="swatch" style={tone(g.rgb)} /> {g.rows.length}{" "}
+              places look alike ·{" "}
+              {g.rows.reduce((s, p) => s + p.area_mm2, 0).toFixed(1)} mm²
+            </b>
+            <small>{g.rows.map(title).join(", ")}</small>
+            <div className="row">
+              {(["artwork", "cloth"] as const).map((v) => (
+                <button
+                  type="button"
+                  key={v}
+                  aria-pressed={g.rows.every((p) => answers[p.id] === v)}
+                  onClick={() =>
+                    set({
+                      ...answers,
+                      ...Object.fromEntries(g.rows.map((p) => [p.id, v])),
+                    })
+                  }
+                >
+                  All of them are {v}
+                </button>
+              ))}
+            </div>
+          </section>
+        ))}
       {rows.map((p) => (
         <fieldset
           key={p.id}

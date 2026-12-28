@@ -192,6 +192,40 @@ describe("Disputed places", () => {
     const first = document.querySelector("polygon")!;
     expect(first.getAttribute("points")).toBe("50,25 70,25 70,5");
   });
+  it("answers places that look alike together, only on a click", () => {
+    const save = vi.fn();
+    render(
+      <Places
+        rows={[
+          spot("place-01"),
+          spot("place-02", { rgb: [232, 226, 221] }),
+          spot("place-03", { rgb: [180, 190, 230] }),
+        ]}
+        canvas={canvas}
+        picture="blob:x"
+        busy={false}
+        save={save}
+      />,
+    );
+    expect(button(/Make a version/).disabled).toBe(true);
+    expect(screen.getByText("0 of 3 answered")).toBeTruthy();
+    fireEvent.click(button(/All of them are artwork/));
+    expect(screen.getByText("2 of 3 answered")).toBeTruthy();
+    // One of them can still be answered differently.
+    const radios = screen.getAllByRole("radio") as HTMLInputElement[];
+    expect(radios.map((r) => r.checked)).toEqual(
+      [1, 0, 1, 0, 0, 0].map(Boolean),
+    );
+    fireEvent.click(radios[3]);
+    fireEvent.click(button(/Make a version with 2 decisions/));
+    expect(save).toHaveBeenLastCalledWith({
+      "place-01": "artwork",
+      "place-02": "cloth",
+    });
+    // The chosen place is enlarged beside the map.
+    const near = screen.getByLabelText("Place 1 enlarged");
+    expect(near.getAttribute("viewBox")).toBe("39.5 -5.5 51 51");
+  });
   it("says so when there is nothing to decide", () => {
     render(<Places rows={[]} canvas={canvas} busy={false} save={vi.fn()} />);
     expect(screen.getByText(/agree everywhere/)).toBeTruthy();
