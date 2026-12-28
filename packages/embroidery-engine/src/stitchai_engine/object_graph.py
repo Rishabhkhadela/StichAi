@@ -9,12 +9,12 @@ import hashlib
 import json
 import math
 import re
-from dataclasses import asdict, dataclass, field, fields, replace
+from dataclasses import dataclass, field, fields, is_dataclass, replace
 
 from shapely import affinity
 from shapely.geometry import LineString, Polygon, mapping, shape
 
-from . import curved_fill, disputed, linework
+from . import curved_fill, disputed, hand_edits, linework
 
 FORMAT = "STAI-OBJECTS"
 VERSION = "1.0.0"
@@ -206,6 +206,33 @@ class Relation:
         _text(self.note)
 
 
+def _fields(value):
+    """The fields of one record, without those that older files do not have."""
+    if not is_dataclass(value):
+        raise TypeError(f"{type(value).__name__} cannot be written")
+    found = {f.name: getattr(value, f.name) for f in fields(value)}
+    if isinstance(value, Intent):
+        for name in ("close_edge", "guide"):
+            if not found[name]:
+                del found[name]
+    return found
+
+
+def _sorted(value):
+    # Names become text before they are sorted, as they are in a file.
+    plain = json.loads(json.dumps(value, default=_fields, allow_nan=False))
+    return json.dumps(plain, sort_keys=True, separators=(",", ":"))
+
+
+def _written(record):
+    """Sorted text of an object or a relation. Neither of them ever changes."""
+    text = record.__dict__.get("_text")
+    if text is None:
+        text = _sorted(record)
+        object.__setattr__(record, "_text", text)
+    return text
+
+
 @dataclass(frozen=True)
 class ObjectGraph:
     name: str
@@ -310,18 +337,23 @@ class ObjectGraph:
     # --- serialization -------------------------------------------------------
 
     def to_dict(self):
-        body = json.loads(json.dumps(asdict(self), allow_nan=False))
-        for o in body["objects"]:
-            if not o["intent"]["close_edge"]:
-                del o["intent"]["close_edge"]
-            if not o["intent"]["guide"]:
-                del o["intent"]["guide"]
+        body = json.loads(json.dumps(self, default=_fields, allow_nan=False))
         return dict(format=FORMAT, version=VERSION, **body)
 
     @property
     def sha256(self):
-        data = json.dumps(self.to_dict(), sort_keys=True, separators=(",", ":"))
-        return hashlib.sha256(data.encode()).hexdigest()
+        """Hash of `to_dict` in sorted form. Every object is written only once."""
+        parts = dict(format=_sorted(FORMAT), version=_sorted(VERSION))
+        for name, value in _fields(self).items():
+            if name in ("objects", "relations"):
+                parts[name] = "[" + ",".join(map(_written, value)) + "]"
+            else:
+                parts[name] = _sorted(value)
+        found = hashlib.sha256()
+        for at, name in enumerate(sorted(parts)):
+            found.update(f'{"," if at else "{"}"{name}":{parts[name]}'.encode())
+        found.update(b"}")
+        return found.hexdigest()
 
     @classmethod
     def from_dict(cls, raw):
@@ -386,6 +418,7 @@ def apply_edits(graph, edits, *, trial=False):
     relations = list(graph.relations)
     colors = {k: list(v) for k, v in graph.colors.items()}
     metrics = graph.metrics
+    room = graph.width_mm, graph.height_mm
 
     def need(edit, *keys):
         if set(edit) != {"op", *keys}:
@@ -517,6 +550,10 @@ def apply_edits(graph, edits, *, trial=False):
             # The threads stay in this order, for example as they sit on the needles.
             need(edit, "order")
             metrics = dict(metrics, **_fixed(edit["order"], colors, objects))
+        elif op == "hide_ways":
+            # Sew below later thread instead of cutting, where nothing of it shows.
+            need(edit)
+            metrics = dict(metrics, hidden_ways=True)
         elif op == "set_above":
             need(edit, "a", "b")
             for k in (edit["a"], edit["b"]):
@@ -553,6 +590,82 @@ def apply_edits(graph, edits, *, trial=False):
             o = _line(f"added-{n:03d}", edit["color"], edit["points"], edit["width_mm"])
             relations += _over(o, o.strokes[0].points, objects.values())
             objects[o.id] = o
+        elif op == "add_thread":
+            # A spool of its own for a color that the reading lost.
+            need(edit, "color", "rgb")
+            new = edit["color"]
+            if new in colors or not isinstance(new, str) or not IDENT.fullmatch(new):
+                raise GraphError("this thread name is taken or not usable")
+            colors[new] = list(edit["rgb"])
+            if metrics.get("color_order"):
+                # It is sewn last, on top of everything.
+                order = [*metrics["color_order"], new]
+                metrics = dict(metrics, color_order=order)
+        elif op == "extend_line":
+            need(edit, "object", "points")
+            o, path = hand_edits.extended(target(edit), edit["points"], room)
+            relations += _above_new(o, path, objects, relations)
+            objects[o.id] = o
+        elif op == "join_lines":
+            # Two lines of one thread become one, or two ends of the same line meet.
+            need(edit, "object", "other", "points")
+            other = target(dict(object=edit["other"]))
+            o, path = hand_edits.joined(target(edit), other, edit["points"], room)
+            if other.id != o.id:
+                del objects[other.id]
+                relations = _renamed(relations, other.id, o.id)
+                for k, v in objects.items():
+                    if v.parent == other.id:
+                        objects[k] = replace(v, parent=None if k == o.id else o.id)
+                if o.parent == other.id:
+                    o = replace(o, parent=None)
+            relations += _above_new(o, path, objects, relations)
+            objects[o.id] = o
+        elif op == "set_outline":
+            need(edit, "object", "outline", "holes")
+            shape_ = hand_edits.outline(
+                edit["outline"], "an outline", room, edit["holes"]
+            )
+            objects[edit["object"]] = hand_edits.reshaped(target(edit), shape_)
+        elif op == "protect_opening":
+            # Cloth that has to stay visible. Everything sewn over it is cut back.
+            need(edit, "outline")
+            hole = hand_edits.outline(edit["outline"], "an opening", room)
+            changed, parts = hand_edits.opened(objects.values(), hole)
+            for k, v in changed.items():
+                objects[k] = v or replace(objects[k], review="excluded")
+            for new, old in parts.items():
+                relations += [
+                    replace(
+                        r, a=new if r.a == old else r.a, b=new if r.b == old else r.b
+                    )
+                    for r in relations
+                    if old in (r.a, r.b)
+                ]
+            metrics = dict(
+                metrics,
+                protected=[*metrics.get("protected", ()), polygon_record(hole)],
+            )
+        elif op == "add_area":
+            # A patch of color that the reading missed.
+            need(edit, "outline", "color")
+            if edit["color"] not in colors:
+                raise GraphError("unknown color")
+            n = 1 + sum(k.startswith("added-") for k in objects)
+            patch = hand_edits.outline(edit["outline"], "an area", room)
+            key = f"added-{n:03d}"
+            o = hand_edits.shaped(
+                key, edit["color"], patch, "added area", "added by the user"
+            )
+            relations += [
+                Relation("above", key, v.id, "user", "added area on top")
+                for v in objects.values()
+                if v.kind != "mark"
+                and v.review != "excluded"
+                and (under := linework.visible(v)) is not None
+                and under.intersects(patch)
+            ]
+            objects[key] = o
         elif op == "widen_opening":
             # The user accepts that an opening is larger than in the artwork.
             need(edit, "object", "outline")
@@ -623,6 +736,28 @@ LARGEST_OPENING = 12.0
 def _new(relation, relations):
     pair = {relation.a, relation.b}
     return not any(r.kind == "above" and {r.a, r.b} == pair for r in relations)
+
+
+def _above_new(o, path, objects, relations):
+    """A drawn piece lies on top of the areas it meets, unless the order is known."""
+    if len(path) < 2:
+        return []
+    others = [v for v in objects.values() if v.kind != "line_drawing"]
+    return [
+        replace(r, note="drawn piece on top")
+        for r in _over(o, path, others)
+        if _new(r, relations)
+    ]
+
+
+def _renamed(relations, old, new):
+    """The relations after two objects became one."""
+    out = {}
+    for r in relations:
+        a, b = (new if k == old else k for k in (r.a, r.b))
+        if a != b:
+            out.setdefault((r.kind, a, b), replace(r, a=a, b=b))
+    return list(out.values())
 
 
 def _grown(o, others):

@@ -32,6 +32,8 @@ from .source_audit import (
 
 # CIE76 distance below which two areas get one thread.
 APART = 17.0
+# The same for a reading that keeps light and dark shades as threads of their own.
+CLOSE = 9.0
 # Share of the picture from which a color close to another can be a paint of its own.
 OWN = 0.01
 # Least difference from the ground, in one RGB channel, that the comparison looks at.
@@ -339,12 +341,14 @@ def read(
     around=None,
     most=None,
     areas=None,
+    apart=APART,
 ):
     """Reduce a picture to flat colors. Returns a `Reading`, or None without artwork.
 
     `ground` names the color that is bare cloth, and `around` the color of what lies
     around the artwork in a photo. Both are found in the picture when they are None.
     With more than `most` shapes, small areas of an own color get no thread of their own.
+    Two areas closer in color than `apart` get one thread.
     """
     rgb = np.asarray(image.convert("RGB")).astype(np.float32)
     h, w = rgb.shape[:2]
@@ -367,7 +371,7 @@ def read(
     grain = float(np.median(fine[~ignored]))
     rounds = 1 if grain < 1.0 else 2 if grain < 5 else 3
     calm = _smooth(lab, 2, CALM + min(6.0, grain), rounds)
-    centers = _palette(calm, base, ignored, max_colors)
+    centers = _palette(calm, base, ignored, max_colors, apart)
     owner = _label(calm, centers)
     owner[ignored] = 0
     flat = _rgb(lab) if drift else rgb
@@ -404,7 +408,7 @@ def read(
     plain, dropped, added = (owner, centers), 0, []
     for new in (ACCENTS, 1, 0):
         owner, centers, added = _accents(
-            flat, *plain, seen, seen & ~fixed, ignored, least, max_colors, new
+            flat, *plain, seen, seen & ~fixed, ignored, least, max_colors, new, apart
         )
         # Threads for small areas divide the shapes around them.
         if most is None or _count(owner, least) <= most:
@@ -575,7 +579,7 @@ def _pale_inside(rgb, base, drawn, ignored, apart=9.0, smallest=25):
     ]
 
 
-def _palette(calm, base, ignored, max_colors):
+def _palette(calm, base, ignored, max_colors, apart=APART):
     """Thread colors, ground first. Every color has places where it is itself."""
     h, w = calm.shape[:2]
     step = np.zeros((h, w), dtype=np.float32)
@@ -595,19 +599,19 @@ def _palette(calm, base, ignored, max_colors):
         if len(points) < 40:
             continue
         points = points[:: max(1, len(points) // 60000)]
-        found.append(_peaks(points, 0.75 * APART, 40, floor=floor)[0])
+        found.append(_peaks(points, 0.75 * apart, 40, floor=floor)[0])
     centers = base[None].astype(np.float32)
     for group in found:
         for c in group:
-            if np.linalg.norm(centers - c, axis=1).min() > 0.75 * APART:
+            if np.linalg.norm(centers - c, axis=1).min() > 0.75 * apart:
                 centers = np.vstack([centers, c[None]])
     points = calm[still]
     points = points[:: max(1, len(points) // 60000)]
-    centers = _overlooked(points, centers.astype(np.float32))
-    return _settle(calm, centers, ignored, max_colors, points)
+    centers = _overlooked(points, centers.astype(np.float32), apart)
+    return _settle(calm, centers, ignored, max_colors, points, apart)
 
 
-def _overlooked(points, centers):
+def _overlooked(points, centers, apart=APART):
     """Add even areas whose color lies between the found ones.
 
     In a dark picture the olive of a leaf and a black outline are so close that one peak
@@ -616,7 +620,7 @@ def _overlooked(points, centers):
     """
     if len(points) < 1000:
         return centers
-    many, near = len(centers), 0.5 * APART
+    many, near = len(centers), 0.5 * apart
     gap = np.sqrt(((points - centers[_nearest(points, centers)]) ** 2).sum(axis=1))
     rest = points[gap > near]
     if len(rest) < OWN * len(points):
@@ -644,18 +648,18 @@ def _overlooked(points, centers):
         # A color that hardly occurs cannot show a gap.
         others = [
             good[i]
-            for i in np.flatnonzero(away < 2 * APART)
+            for i in np.flatnonzero(away < 2 * apart)
             if (owner == good[i]).sum() > OWN * len(points)
         ]
         if away.min() > near and all(
-            _two_paints(points, more[k], more[v]) for v in others
+            _two_paints(points, more[k], more[v], apart) for v in others
         ):
             good.append(k)
     # Without a new color everything stays as it was.
     return more[good] if len(good) > many else centers
 
 
-def _two_paints(points, a, b):
+def _two_paints(points, a, b, apart=APART):
     """Whether two colors are two paints and not two shades of one.
 
     Shades pass into each other, so that every tone between them occurs as well. Between
@@ -663,7 +667,7 @@ def _two_paints(points, a, b):
     """
     way = b - a
     gap = float(np.linalg.norm(way))
-    if gap < 0.5 * APART or not len(points):
+    if gap < 0.5 * apart or not len(points):
         return False
     along = (points - a) @ (way / gap)
     beside = np.linalg.norm(points - a - along[:, None] * (way / gap), axis=1)
@@ -682,7 +686,7 @@ def _extremes(calm):
     return (off > 10) & (off >= imaging.window_max(off, 1))
 
 
-def _settle(calm, centers, ignored, max_colors, points):
+def _settle(calm, centers, ignored, max_colors, points, apart=APART):
     """Drop colors that are blends, steps of one shade, or hardly present."""
     room = ~ignored
     total = max(1, int(room.sum()))
@@ -706,7 +710,7 @@ def _settle(calm, centers, ignored, max_colors, points):
                 weak = k
                 break
         if weak is None:
-            weak = _shade(calm, centers, owner, area, points)
+            weak = _shade(calm, centers, owner, area, points, apart)
         if weak is None and len(centers) - 1 > max_colors:
             # Too many threads. The least important one is small and close to another.
             cost = [
@@ -745,7 +749,7 @@ def _seam(mine, owner):
     return float((kinds >= 3).mean()) > 0.6
 
 
-def _shade(calm, centers, owner, area, points):
+def _shade(calm, centers, owner, area, points, apart=APART):
     """The smaller of two colors that pass into each other without a border."""
     n = len(centers)
     pairs, jumps = [], []
@@ -764,17 +768,17 @@ def _shade(calm, centers, owner, area, points):
     for a in range(n):
         for b in range(max(a + 1, 1), n):
             gap = float(np.linalg.norm(centers[a] - centers[b]))
-            if gap > 2.0 * APART or (best is not None and gap >= best[0]):
+            if gap > 2.0 * apart or (best is not None and gap >= best[0]):
                 continue
             limit = 0.65
             if _one_hue(centers[a], centers[b]):
                 mine = jumps[pairs == a * n + b]
                 soft = not len(mine) or float(np.median(mine)) < 0.6 * gap
                 limit = 2.0 if soft else 1.0
-            if gap < limit * APART and not (
+            if gap < limit * apart and not (
                 a
                 and min(area[a], area[b]) > OWN
-                and _two_paints(points, *centers[[a, b]])
+                and _two_paints(points, *centers[[a, b]], apart)
             ):
                 best = gap, b if a == 0 or area[b] <= area[a] else a
     return None if best is None else best[1]
@@ -1032,7 +1036,9 @@ def _count(owner, least):
     return sum(int((v >= least).sum()) for v in sizes)
 
 
-def _accents(rgb, owner, centers, seen, faint, ignored, least, most, new=ACCENTS):
+def _accents(
+    rgb, owner, centers, seen, faint, ignored, least, most, new=ACCENTS, apart=APART
+):
     """Areas with a color of their own that no thread shows.
 
     The gold middle of a flower covers a few hundredths of a percent of a picture. The
@@ -1078,6 +1084,7 @@ def _accents(rgb, owner, centers, seen, faint, ignored, least, most, new=ACCENTS
             found,
             least,
             faint,
+            apart,
         )
     added, room = [], owner.size
     for tone, places, size in sorted(found, key=lambda v: -v[2]):
@@ -1273,7 +1280,9 @@ def _pale_lines(rgb, owner, centers, faint, least, most):
     return out, centers
 
 
-def _collect(part, loose, small, lab, owner, tones, present, out, found, least, faint):
+def _collect(
+    part, loose, small, lab, owner, tones, present, out, found, least, faint, apart
+):
     """Sort areas by color: to a thread that fits, or to `found` as a new color."""
     labels, counts = imaging.components(part, limit=400000)
     known = present.copy()
@@ -1320,7 +1329,7 @@ def _collect(part, loose, small, lab, owner, tones, present, out, found, least, 
             # A shadow on the cloth has no clear edge.
             shade = [tones[mine]] if mine else []
         if any(
-            _one_hue(tone, t) and np.linalg.norm(tone - t) < 2 * APART for t in shade
+            _one_hue(tone, t) and np.linalg.norm(tone - t) < 2 * apart for t in shade
         ):
             # Light and shadow on one thread, or on the cloth.
             continue

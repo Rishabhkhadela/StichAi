@@ -21,6 +21,9 @@ LONG = 35.5
 FAR = 71.5
 # A cut takes about as long as this much extra travel, in millimeters.
 CUT = 25.0
+# Longest move, per axis, that a hidden way may replace. If the way cannot be sewn after
+# all, then every cut marker can still carry this move.
+HIDDEN = SHORT
 # Exchanges of two stretches that are tried on one crowded thread.
 SHAKES = 300
 # In a design with more objects than `FULLEST`, the last tries win one percent of the
@@ -57,6 +60,14 @@ def _price(h):
         + np.where(h > LONG, 200, 0)
         + np.where(h > FAR, 5000, 0)
     )
+
+
+def _linked(h, price, tie):
+    """Costs `price` of moves `h`, where a tied pair needs no cut.
+
+    `tie` is true where the way can be sewn below later thread, see `hidden_ways`.
+    """
+    return np.where(tie & (h <= HIDDEN), np.minimum(price, 2 + 0.8 * h), price)
 
 
 def _score(order, cost, first):
@@ -423,6 +434,7 @@ def arrange(
     memo=None,
     earlier=None,
     tries=None,
+    ties=None,
 ):
     """Return (ordered keys, chosen entry points, report).
 
@@ -431,6 +443,7 @@ def arrange(
     share one. Another thread order then repeats no search that it has already done.
     `earlier` keeps the last order of every crowded thread. Later searches start there.
     `tries` limits the work on a crowded thread, to compare many thread orders.
+    `ties(group, color)` tells which objects of one thread need no cut between them.
     """
     result, picks, chosen = [], [], []
     here = np.array([start if start is not None else (0.0, 0.0)])
@@ -452,9 +465,10 @@ def arrange(
                     not result,
                     rounds,
                     tries or (LESS if len(stops) > FULLEST else SHAKES),
+                    ties,
                 )
             else:
-                table = known.get(color) or _Table(group)
+                table = known.get(color) or _Table(group, ties and ties(group, color))
                 known[color] = table
                 known[key] = _block(group, here, rounds, kicks, table, not result)
         order, slots = known[key]
@@ -488,11 +502,12 @@ def arrange(
     )
 
 
-def _crowded(group, color, here, known, earlier, opening, rounds, tries):
+def _crowded(group, color, here, known, earlier, opening, rounds, tries, ties=None):
     """Order of one thread with many objects, from its last order if there is one."""
     from .crowded_order import Crowd
 
-    crowd = known[color] = known.get(color) or Crowd(group)
+    crowd = known.get(color) or Crowd(group, ties and ties(group, color))
+    known[color] = crowd
     begin = None
     if earlier and color in earlier:
         at = {s.key: i for i, s in enumerate(group)}
@@ -507,10 +522,17 @@ def _crowded(group, color, here, known, earlier, opening, rounds, tries):
 class _Table:
     """Cost between every two objects of one thread, and the cheapest of each."""
 
-    def __init__(self, group):
+    def __init__(self, group, tie=None):
         self.wide = None
         self.size = max(len(s.entries) for s in group)
         self.cost = [[_price(_hop(a.exits, b.entries)) for b in group] for a in group]
+        if tie is not None:
+            for i, a in enumerate(group):
+                for k, b in enumerate(group):
+                    way = tie[i, : len(a.exits), k][:, None]
+                    if way.any():
+                        hop = _hop(a.exits, b.entries)
+                        self.cost[i][k] = _linked(hop, self.cost[i][k], way)
         self.near = np.array([[c.min() for c in row] for row in self.cost])
 
     def steps(self, a, b):

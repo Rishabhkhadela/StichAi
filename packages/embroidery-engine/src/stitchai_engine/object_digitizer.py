@@ -3,6 +3,7 @@
 import math
 from collections import Counter
 from dataclasses import asdict, fields, replace
+from hashlib import sha256
 
 import numpy as np
 from shapely import STRtree
@@ -15,9 +16,10 @@ from shapely.geometry import (
     shape,
 )
 
-from . import column_satin, curved_fill, direction_fill, linework
+from . import column_satin, curved_fill, direction_fill, hidden_ways, linework
 from .layered import Settings, StitchLayer
 from .object_graph import Stroke
+from .object_order import HIDDEN
 from .stitch_models import StitchCommand, StitchPath, StitchPathStatistics, StitchPoint
 from .travel import Travel
 
@@ -31,6 +33,8 @@ DOT = 6.0
 # radius of the narrow tips that it leaves out. The first one that is enough is taken.
 EDGES = ((0.15, 0.05), (0.12, 0.1), (0.1, 0.1))
 FILLED = ("satin", "radial_satin", "directional_fill")
+# Rounds in which the order search learns which hidden ways exist.
+ROUNDS = 3
 # How often one exact segment may repeat within a declared technique.
 REPEATS = dict(running=2, double_running=2, bean=6, satin=3, tatami=3)
 
@@ -770,6 +774,18 @@ def _checked(o, needles, kinds, polygon, stitch_type, strategy):
     return layer, stats, soft
 
 
+def _from(o, plan, near, fabric):
+    """The plan of a line drawing that begins at its end closest to `near`.
+
+    `plan` is its first plan, made without a wish for the start.
+    """
+    tried = [t["technique"] for t in plan["object"]["attempts"]]
+    if set(tried) <= set(LINES) and linework.same_start(_lines(o), near):
+        return plan
+    moved = plan_object(o, near=near, fabric=fabric)
+    return moved if moved["status"] == plan["status"] else plan
+
+
 def _refused(o, tries):
     polygon = o.polygon
     if polygon is None:
@@ -1086,6 +1102,128 @@ def _enter(o, plan, entry, *, exact=False):
     return dict(plan, layers=[_record(layer)], statistics=stats, object=info)
 
 
+def _with_hidden_ways(cover, stops, blocks, search, known, most, progress):
+    """The order with the fewest cuts when hidden ways count as none.
+
+    The search only guesses which ways exist. After the first round the guesses that it
+    used are tried, and the second round knows better. `most` long moves are allowed, as
+    many as the plain order has. If a new order needs more, the search begins once more
+    at the plain order, `known`.
+    """
+    stop, best = {s.key: s for s in stops}, None
+    for begin in (known, {}):
+        earlier = dict(begin)
+        for _ in range(ROUNDS):
+            progress("hiding ways")
+            got = search(stops, blocks, ties=cover.ties, earlier=earlier)
+            cuts, wrong = _untied(cover, stop, got, progress)
+            value = got[2]["moves_over_three_jumps"], cuts, got[2]["total_move_mm"]
+            if best is None or value < best[0]:
+                best = value, got
+            if not wrong:
+                break
+        if best[0][0] <= most:
+            break
+    return best[1]
+
+
+def _untied(cover, stop, got, progress):
+    """(cuts that stay, guesses that were wrong) of one order."""
+    order, slots = got[0], got[2]["slots"]
+    cuts = wrong = 0
+    for a, i, b, k in zip(order, slots, order[1:], slots[1:]):
+        if stop[a].color != stop[b].color:
+            continue
+        start, goal = stop[a].exits[i], stop[b].entries[k]
+        move = float(np.abs(start - goal).max())
+        if move < 1e-9:
+            continue
+        progress("hiding ways")
+        tied = move <= HIDDEN and cover.tied(a, i, b)
+        if tied and cover.way(a, b, start.tolist(), goal.tolist()):
+            continue
+        cuts += 1
+        if tied:
+            cover.shut.add((a, i, b))
+            wrong += 1
+    return cuts, wrong
+
+
+def _hide(cover, objects, plans, a, b, entry, fabric, inset=hidden_ways.INSET):
+    """The plan of `b` that begins where `a` ends, along a way that later thread hides."""
+    o, plan, start = objects[b], plans[b], _last(plans[a])
+    if plan["object"]["technique"] == "double_running":
+        plan = _from(o, plan, entry, fabric)
+    path = [
+        (p["x_mm"], p["y_mm"])
+        for p in plan["layers"][0]["paths"][0]["needle_positions"]
+    ]
+    if math.dist(start, path[0]) < 1e-9:
+        return plan
+    if max(abs(p - q) for p, q in zip(start, path[0])) > HIDDEN:
+        return None
+    way = cover.way(a, b, start, path[0], inset)
+    if not way:
+        return None
+    polygon = shape(plan["original"])
+    try:
+        whole = hidden_ways.corridor(way, polygon)
+        kind = plan["layers"][0]["paths"][0]["stitch_type"]
+        layer, stats, soft = _checked(
+            o, [*way, *path[1:]], None, whole, kind, plan["strategy"]
+        )
+    except ValueError:
+        return None
+    if soft and not any(i["code"] == "density" for i in plan["issues"]):
+        return None
+    info = dict(plan["object"])
+    info["hidden_way"] = dict(
+        after=a,
+        stitches=len(way) - 1,
+        length_mm=round(LineString(way).length, 2),
+    )
+    if info["embedded_foundation_stitches"] is not None:
+        info["embedded_foundation_stitches"] += len(way) - 1
+    region = mapping(whole)
+    return dict(
+        plan,
+        original=region,
+        compensated=region,
+        layers=[_record(layer)],
+        statistics=stats,
+        object=info,
+    )
+
+
+def _seen(objects, plans, order, hidden):
+    """Objects with a way of which the finished stitches leave something to see."""
+    steps, names = [], [k for k in order if k in hidden]
+    number = {k: n + 1 for n, k in enumerate(names)}
+    threads = {
+        c: n + 1 for n, c in enumerate(sorted({o.color for o in objects.values()}))
+    }
+    for k in order:
+        thread = threads[objects[k].color]
+        path = [
+            (p["x_mm"], p["y_mm"])
+            for p in plans[k]["layers"][0]["paths"][0]["needle_positions"]
+        ]
+        count = plans[k]["object"].get("hidden_way", {}).get("stitches", 0)
+        if k in number and count:
+            steps.append((path[: count + 1], thread, number[k]))
+            path = path[count:]
+        steps.append((path, thread, 0))
+    boxes = np.array([shape(plans[k]["original"]).bounds for k in order])
+    drawn = {}
+    for k in order:
+        if objects[k].polygon is not None:
+            drawn.setdefault(threads[objects[k].color], []).append(objects[k].polygon)
+    seen = hidden_ways.showing(
+        steps, (*boxes[:, :2].min(axis=0), *boxes[:, 2:].max(axis=0)), drawn
+    )
+    return [k for k in names if seen[number[k]] > hidden_ways.SHOWS]
+
+
 def digitize(graph, *, settings=None, progress=lambda *_: None, known=None, first=None):
     """Return (native document, travel report). Every active object is listed in it.
 
@@ -1178,15 +1316,31 @@ def digitize(graph, *, settings=None, progress=lambda *_: None, known=None, firs
                     blocks = trial
                 if not travel["moves_over_two_jumps"]:
                     break
+        cover = None
+        if graph.metrics.get("hidden_ways"):
+            progress("hiding ways")
+            threads = {color_id(c): v for c, v in graph.colors.items()}
+            cover = hidden_ways.Cover(objects, plans, blocks, threads)
+
+            most = travel["moves_over_three_jumps"]
+            order, entries, travel = _with_hidden_ways(
+                cover, stops, blocks, arrange, earlier, most, progress
+            )
         before = None
+        hidden = {}
         for k, entry, place in zip(order, entries, travel["slots"]):
             progress("joining " + k)
             plans[k] = ways[k][slots[k][place]] if len(ways[k]) > 1 else plans[k]
+            if cover and before and objects[before].color == objects[k].color:
+                found = _hide(cover, objects, plans, before, k, entry, fabric)
+                if found:
+                    hidden[k] = before, entry, plans[k]
+                    plans[k] = found
+                    before = k
+                    continue
             if plans[k]["strategy"] == "running":
                 if plans[k]["object"]["technique"] == "double_running":
-                    moved = plan_object(objects[k], near=entry, fabric=fabric)
-                    if moved["status"] == plans[k]["status"]:
-                        plans[k] = moved
+                    plans[k] = _from(objects[k], plans[k], entry, fabric)
             else:
                 here = _last(plans[before]) if before else None
                 if (
@@ -1199,6 +1353,16 @@ def digitize(graph, *, settings=None, progress=lambda *_: None, known=None, firs
                 else:
                     plans[k] = _enter(objects[k], plans[k], entry)
             before = k
+        for inset in (hidden_ways.WIDER, None) if hidden else ():
+            # What shows is tried once more with more room, and then cut as before.
+            for k in _seen(objects, plans, order, hidden):
+                a, entry, plain = hidden.pop(k)
+                plans[k] = plain
+                found = inset and _hide(
+                    cover, objects, plans, a, k, entry, fabric, inset
+                )
+                if found:
+                    plans[k], hidden[k] = found, (a, entry, plain)
         travel = {k: v for k, v in travel.items() if k not in ("slots", "opens_far")}
         constraints["color_order"] = blocks
         constraints["region_order"] = [region_id(objects[k]) for k in order]
@@ -1220,7 +1384,7 @@ def digitize(graph, *, settings=None, progress=lambda *_: None, known=None, firs
 
 def hold_for_review(document, code, message):
     """Same stitches, but no plan counts as ready. Exports then refuse the file."""
-    from .stai import make_document
+    from .stai import canonical, make_document
 
     plans = [
         dict(
@@ -1230,6 +1394,14 @@ def hold_for_review(document, code, message):
         else p
         for p in document["plans"]
     ]
+    if document["status"] == "supported" and document["settings"]["include_review"]:
+        # Every plan was ready and is listed now. The commands stay, and `verify`
+        # builds the whole document once more before anything of it is published.
+        payload = {k: v for k, v in document.items() if k != "sha256"}
+        reasons = [p["region"] for p in plans]
+        payload.update(plans=plans, status="review", reasons=reasons)
+        payload["sha256"] = sha256(canonical(payload)).hexdigest()
+        return payload
     return make_document(
         document["name"],
         plans,

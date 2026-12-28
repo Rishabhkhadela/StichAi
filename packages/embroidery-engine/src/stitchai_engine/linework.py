@@ -73,7 +73,8 @@ class LineConfig:
             raise ValueError("invalid line settings")
 
 
-_IMPRINTS = Recent(4)
+# Every second path is measured again some hundred others later. The areas are small.
+_IMPRINTS = Recent(1500)
 
 
 def _strips(p, half):
@@ -481,15 +482,36 @@ def place(points, landing, cfg, guard):
     return chain, lost, tail
 
 
+_CORRIDORS = Recent(1500)
+
+
 def corridor(lines, cfg):
     """The sewn thread's own footprint around the drawn lines, or the ink if wider."""
-    parts = [
-        LineString(s.points)
-        .simplify(0.01)
-        .buffer(max(cfg.corridor, s.width / 2) - 0.01, quad_segs=6)
-        for s in lines
-    ]
-    return unary_union(parts)
+    half = [max(cfg.corridor, s.width / 2) - 0.01 for s in lines]
+
+    def make():
+        return unary_union(
+            [
+                LineString(s.points).simplify(0.01).buffer(r, quad_segs=6)
+                for s, r in zip(lines, half)
+            ]
+        )
+
+    # Another start, another landing or another technique keeps the same corridor.
+    return _CORRIDORS.get((tuple(s.points for s in lines), tuple(half)), make)
+
+
+def same_start(lines, near):
+    """Whether a path that should begin at `near` begins where it does without a wish.
+
+    The wish decides nothing else, so the two paths are then one.
+    """
+    drawn = [s for s in lines if s.length > 1e-6]
+    return all(
+        _start(some, near)[0] == _start(some, None)[0]
+        for some in (lines, drawn)
+        if some
+    )
 
 
 def _start(lines, near):

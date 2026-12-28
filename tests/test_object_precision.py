@@ -431,7 +431,13 @@ def test_mirrored_linework_stays_mirrored():
     lines = [o for o in graph.active if o.kind == "line_drawing"]
     points = np.array([p for o in lines for s in o.strokes for p in s.points])
     other = points * [-1, 1]
-    gap = np.hypot(*np.moveaxis(points[None] - other[:, None], 2, 0)).min(axis=1)
+    # In parts. All pairs at once need three gigabytes.
+    gap = np.concatenate(
+        [
+            np.hypot(*np.moveaxis(points[None] - part[:, None], 2, 0)).min(axis=1)
+            for part in np.array_split(other, 40)
+        ]
+    )
     assert np.quantile(gap, 0.95) < 0.35
     assert result["centerline"]["within_0.2_mm"] > 0.96
     assert audit["lost_marks"] == [] and document["status"] == "supported"

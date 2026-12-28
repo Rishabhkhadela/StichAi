@@ -80,6 +80,9 @@ class InterpretConfig:
     # "auto" decides from the picture. "hue" reads shaded thread or print on pale cloth,
     # "colors" reduces a painting, scan or photo on any ground to solid thread colors.
     color_reading: str = "auto"
+    # "few" joins light and dark shades of one color. "close" keeps them as threads of
+    # their own, which shows more of a shaded picture and needs more spools.
+    shades: str = "few"
     # Colors of the picture as red, green, blue. `ground` is bare cloth, and `around` is
     # what surrounds the artwork in a photo. None finds them in the picture.
     ground: tuple[int, int, int] | None = None
@@ -100,6 +103,8 @@ class InterpretConfig:
                 raise ValueError(f"invalid {k} color")
         if self.color_reading not in ("auto", "hue", "colors"):
             raise ValueError("invalid color_reading")
+        if self.shades not in ("few", "close"):
+            raise ValueError("invalid shades")
         for k in (
             "width_mm",
             "line_width",
@@ -262,6 +267,7 @@ def _read_colors(im, cfg, skip, corner, scale, most):
         # Shapes that touch are divided later on. One in five becomes two.
         most=most,
         areas=picked_areas.masks(cfg.areas, im.size, scale, corner),
+        apart=painted.CLOSE if cfg.shades == "close" else painted.APART,
     )
 
 
@@ -1261,6 +1267,7 @@ def _interpret(raw, cfg, name, plans, detail=False):
                 and (k, v)
                 not in (
                     ("color_reading", "auto"),
+                    ("shades", "few"),
                     ("ground", None),
                     ("around", None),
                     ("areas", ()),

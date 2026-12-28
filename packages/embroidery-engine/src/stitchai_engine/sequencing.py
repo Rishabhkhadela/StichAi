@@ -9,6 +9,8 @@ from shapely.geometry import LineString, Polygon, shape
 from shapely.ops import nearest_points
 from shapely.ops import unary_union
 
+from .recent import Recent
+
 
 class PlanError(ValueError):
     """Invalid input or an unsatisfiable hard constraint."""
@@ -90,6 +92,31 @@ class Node:
     visibility: dict | None = None
 
 
+class _TravelGuard:
+    """Where a node may move, without the regions that lie over or under its own one.
+
+    Most nodes never ask. So the neighbors are cut out at the first question, in the
+    order in which they were found.
+    """
+
+    def __get__(self, node, owner=None):
+        if node is None:
+            return None
+        area, own, near = node._travel
+        if near:
+            for other in near:
+                if own.intersection(other).area > 1e-8:
+                    area = area.difference(other)
+            node._travel = area, own, None
+        return area
+
+    def __set__(self, node, area):
+        node._travel = area, None, None
+
+
+Node.travel_guard = _TravelGuard()
+
+
 def point(raw):
     xy = raw["x_mm"], raw["y_mm"]
     if not all(math.isfinite(v) for v in xy):
@@ -104,6 +131,18 @@ def legal(node, a, b):
         and node.minimum - 1e-8 <= length <= node.maximum + 1e-8
         and node.guard.covers(LineString((a, b)))
     )
+
+
+_ALLOWED = Recent(4000)
+
+
+def _allowed(area):
+    """An area with the tolerance of a rounding step around it.
+
+    One job reads its plans several times. The key is the geometry itself, so a changed
+    plan never meets the limit of another one.
+    """
+    return _ALLOWED.get(area.wkb, lambda: area.buffer(1e-8))
 
 
 def read_inputs(plans, cfg, constraints):
@@ -203,7 +242,11 @@ def read_inputs(plans, cfg, constraints):
                 raise PlanError("unknown layer strategy")
             if layer["order"] != i or not layer["paths"]:
                 raise PlanError("empty or unordered layer")
-            guard = shape(layer["permitted_geometry"]).intersection(comp).buffer(1e-8)
+            # The usual layer may use its whole region. Its limit is the region then.
+            guard = comp
+            if layer["permitted_geometry"] != plan["compensated"]:
+                guard = shape(layer["permitted_geometry"]).intersection(comp)
+            guard = _allowed(guard)
             if cfg.search in (
                 "contour-2",
                 "contour-3",
@@ -398,6 +441,7 @@ def read_inputs(plans, cfg, constraints):
                 visited.add(nxt)
                 pending.extend(following[nxt] - visited)
         reachable[region] = visited
+    near = defaultdict(list)
     for i, (a, g) in enumerate(geoms.items()):
         others = (
             keys[i + 1 :]
@@ -408,15 +452,15 @@ def read_inputs(plans, cfg, constraints):
         if comparisons > cfg.max_edges:
             raise PlanError("region comparison limit")
         for b in others:
+            near[a].append(geoms[b])
+            near[b].append(g)
+            if b in reachable[a] or a in reachable[b]:
+                continue
             if g.intersection(geoms[b]).area > 1e-8:
-                if b not in reachable[a] and a not in reachable[b]:
-                    reviews.append(f"unresolved overlap {a}/{b}")
-                for region, neighbor in ((a, b), (b, a)):
-                    for k in by_region[region]:
-                        nodes[k].travel_guard = nodes[k].travel_guard.difference(
-                            geoms[neighbor]
-                        )
-
+                reviews.append(f"unresolved overlap {a}/{b}")
+    for region, g in geoms.items():
+        for k in by_region[region] if near[region] else ():
+            nodes[k]._travel = nodes[k].travel_guard, g, near[region]
     return nodes, edges, excluded, reviews
 
 

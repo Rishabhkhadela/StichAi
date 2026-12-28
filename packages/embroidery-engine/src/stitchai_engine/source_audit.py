@@ -14,6 +14,8 @@ from functools import lru_cache
 
 import numpy as np
 from PIL import Image, ImageDraw
+from shapely.geometry import shape as geometry
+from shapely.ops import unary_union
 
 from . import disputed, imaging, picked_areas
 from .recent import Recent
@@ -660,6 +662,11 @@ def scene(raw, graph, document):
             pen.polygon(ring, fill=1)
             for hole in o.polygon.buffer(3 * mm).interiors:
                 pen.polygon([pixel(*p) for p in hole.coords], fill=0)
+    protected = [geometry(g) for g in graph.metrics.get("protected", ())]
+    for g in protected:
+        # A person drew this opening. It is named in the result and not compared.
+        ring = [pixel(*p) for p in g.buffer(3 * mm).exterior.coords]
+        pen.polygon(ring, fill=1)
     outside = np.array(out_of_scope)
     if "frame_disc_source_px" in graph.metrics:
         # The table around an embroidery hoop is not artwork.
@@ -745,6 +752,9 @@ def audit(raw, graph, document, seen=None):
     """
     v = seen or scene(raw, graph, document)
     out = _compare(v, graph, v.ink)
+    if graph.metrics.get("protected"):
+        area = unary_union([geometry(g) for g in graph.metrics["protected"]]).area
+        out["protected_mm2"] = round(area, 2)
     if v.drawn is None:
         return out
     first = v.masks

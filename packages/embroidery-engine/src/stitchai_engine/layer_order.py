@@ -362,6 +362,19 @@ def _turns(ring, other, touch, arm, skip):
     return out
 
 
+def _closed(shape_, gap):
+    return shape_.buffer(gap / 2, quad_segs=4).buffer(-gap / 2, quad_segs=4)
+
+
+def _cracked(merged, room, gap):
+    """Whether closing the outline near `room` would fill a visible part of it."""
+    x0, y0, x1, y1 = room.bounds
+    around = box(x0 - 2 * gap, y0 - 2 * gap, x1 + 2 * gap, y1 + 2 * gap)
+    near = merged.intersection(around)
+    filled = _closed(near, gap).difference(near).intersection(room)
+    return any(g.area > 0.049 for g in _parts(filled))
+
+
 def _close_seam(base, merged, cover, gap=0.3):
     """Join a tuck to its object across the hairline between two traced edges.
 
@@ -369,10 +382,12 @@ def _close_seam(base, merged, cover, gap=0.3):
     That is less than one thread. Left open, the tuck would be a loose strip and the
     crack would stop every satin stitch.
     """
-    closed = merged.buffer(gap / 2, quad_segs=4).buffer(-gap / 2, quad_segs=4)
-    seam = closed.difference(merged).intersection(
-        base.buffer(gap, quad_segs=4).intersection(cover.buffer(gap, quad_segs=4))
-    )
+    between = base.buffer(gap, quad_segs=4).intersection(cover.buffer(gap, quad_segs=4))
+    # A crack lies between the two and outside the object. Mostly there is none.
+    room = [g for g in _parts(between.difference(merged)) if g.area > 0.049]
+    if not any(_cracked(merged, g, gap) for g in room):
+        return merged
+    seam = _closed(merged, gap).difference(merged).intersection(between)
     # Rounded corners leave crumbs. A real crack is much longer than it is wide.
     cracks = [g for g in _parts(seam) if g.area > 0.05]
     if not cracks:

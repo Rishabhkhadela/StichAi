@@ -26,6 +26,7 @@ from . import (
     imaging,
     linework,
     mark_meaning,
+    sewing_time,
     size_limits,
     stitch_direction,
     thread_colors,
@@ -75,6 +76,8 @@ MOST_OPENINGS = 40
 FULL_TRIES = 8
 # A design with more shapes than this takes long enough. It gets a third of both.
 MANY_SHAPES = 1000
+# With fewer shapes there is hardly a cut to save.
+WORTH_HIDING = 12
 # A drawn spot of this many square millimeters inside an opening counts as a mark.
 ISLAND = 0.05
 # So many shapes can be sewn in one design.
@@ -595,7 +598,31 @@ def economies(graph, seen, rows=None):
         for p in _marks(graph, meanings(graph, seen, rows))
         if p["key"] in ("leave_out_noise", "leave_out_specks")
     ]
-    return found + left + _threads(graph, seen)
+    return found + left + _threads(graph, seen) + _ways_below(graph)
+
+
+def _ways_below(graph):
+    """The offer to sew on below later thread where the needle was cut so far."""
+    threads = {o.color for o in graph.active}
+    if graph.metrics.get("hidden_ways") or len(threads) < 2:
+        return []
+    if len(graph.active) < WORTH_HIDING:
+        return []
+    return [
+        dict(
+            key="hide_ways",
+            title="Sew short hidden ways instead of cutting",
+            reason=(
+                "Where later thread covers the whole way to the next shape, the needle "
+                "sews on below it. Ways of which something would show stay cut."
+            ),
+            visible_change=(
+                "nothing on the surface, but single threads lie below later stitches"
+            ),
+            edits=[dict(op="hide_ways")],
+            details=[],
+        )
+    ]
 
 
 # --- candidates ----------------------------------------------------------------
@@ -938,6 +965,12 @@ CHANGES = {
     "add_dot": "missed dots added",
     "add_line": "missed lines added",
     "widen_opening": "edges moved back so that an opening stays visible",
+    "extend_line": "lines extended",
+    "join_lines": "lines joined",
+    "set_outline": "outlines changed",
+    "protect_opening": "openings protected",
+    "add_area": "areas added",
+    "add_thread": "threads added",
     "accept_omissions": "decisions to leave very small marks out",
     "exclude": "objects left out",
     "set_technique": "stitch types chosen",
@@ -947,6 +980,7 @@ CHANGES = {
     "set_color": "objects moved to another thread",
     "split_thread": "threads sewn in one more visit",
     "keep_order": "thread orders fixed",
+    "hide_ways": "decision to sew short ways below later thread",
     "separate_thread": "threads divided by the color of the picture",
     "set_thread": "thread colors changed",
     "set_above": "layer decisions",
@@ -965,7 +999,7 @@ def review(graph, document, found, limits, offered, seen=None, hoop=None, rows=N
     """
     more = {}
     if getattr(seen, "rgb", None) is not None:
-        from . import disputed, size_advice
+        from . import disputed, perceptual, size_advice
 
         if rows is None:
             rows = mark_meaning.classify(None, graph, document, seen, dots=True)
@@ -978,6 +1012,8 @@ def review(graph, document, found, limits, offered, seen=None, hoop=None, rows=N
                 mm_per_pixel=graph.metrics["mm_per_source_pixel"],
             ),
             places=disputed.regions(seen, graph),
+            # What the eye sees, beside the fixed measures. It decides nothing.
+            look=perceptual.assess(seen, graph),
             economies=economies(graph, seen, rows),
             marks=mark_meaning.counts([r for r in rows if not r["sewn"]]),
             sizes=size_advice.advise(
@@ -994,6 +1030,7 @@ def review(graph, document, found, limits, offered, seen=None, hoop=None, rows=N
         threads=_palette(graph, found),
         order=_layers(graph, document),
         changes=_changes(graph),
+        sewing=sewing_time.measure(document),
     )
 
 

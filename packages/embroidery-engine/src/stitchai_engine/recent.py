@@ -4,10 +4,21 @@ A key holds everything the result depends on, so a hit equals a new calculation.
 may change a remembered value.
 """
 
+import weakref
+
+_ALL = weakref.WeakSet()
+
+
+def forget_all():
+    """Empty every such memory, for example at the end of a job in a lasting process."""
+    for one in _ALL:
+        one.items.clear()
+
 
 class Recent:
     def __init__(self, keep):
         self.keep, self.items = keep, {}
+        _ALL.add(self)
 
     def get(self, key, make):
         found = self.items.pop(key, None)

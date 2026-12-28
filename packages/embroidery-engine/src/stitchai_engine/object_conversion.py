@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from .fabric import prepare
 from .interpret import InterpretConfig, interpret
 from .linework import _inscribed, visible
-from .object_digitizer import digitize, hold_for_review
+from .object_digitizer import digitize, hold_for_review, plan_object
 from .object_graph import GraphError, ObjectGraph, apply_edits
 from .source_audit import audit
 
@@ -186,13 +186,15 @@ def convert(
     revisions=(),
     progress=lambda *_: None,
     first=None,
+    shelf=None,
 ):
     """Interpret, edit, digitize and audit. Deterministic for equal input.
 
-    `first` receives the first plan of every object, see `digitize`.
+    `first` receives the first plan of every object, see `digitize`. `shelf` keeps the
+    reading of the picture for later versions, see `readings`. The result is the same.
     """
     with _rare_collection():
-        return _convert(raw, cfg, name, revisions, progress, first)
+        return _convert(raw, cfg, name, revisions, progress, first, shelf)
 
 
 @contextmanager
@@ -210,10 +212,27 @@ def _rare_collection():
         gc.set_threshold(*before)
 
 
-def _convert(raw, cfg, name, revisions, progress, first):
-    progress("reading artwork")
+def read(raw, cfg, name, shelf=None, progress=lambda *_: None):
+    """(graph before any edit, first plans), from the shelf if it is there."""
+    cfg = cfg or InterpretConfig()
+    kept = shelf.load(raw, cfg, name) if shelf else None
+    if kept:
+        return kept
     plans = {}
-    graph = interpret(raw, cfg or InterpretConfig(), name=name, plans=plans)
+    graph = interpret(raw, cfg, name=name, plans=plans)
+    if shelf:
+        # `digitize` makes the plans that are missing here. Made now, they are kept.
+        for o in graph.active:
+            if plans.get(o.id, (None,))[0] != o:
+                progress("sewing " + o.id)
+                plans[o.id] = o, plan_object(o)
+        shelf.save(raw, cfg, name, graph, plans)
+    return graph, plans
+
+
+def _convert(raw, cfg, name, revisions, progress, first, shelf):
+    progress("reading artwork")
+    graph, plans = read(raw, cfg, name, shelf, progress)
     graph = replay(graph, revisions)
     document, travel = digitize(graph, progress=progress, known=plans, first=first)
     progress("comparing with source")

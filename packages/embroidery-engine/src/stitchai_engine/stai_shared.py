@@ -22,14 +22,10 @@ RECORDS = 4
 DEEPEST = 64
 
 
-def _text(value):
-    return json.dumps(
-        value,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-        allow_nan=False,
-    )
+# One writer for all parts. `json.dumps` would make a new one each time.
+_text = json.JSONEncoder(
+    ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
+).encode
 
 
 class _Part:

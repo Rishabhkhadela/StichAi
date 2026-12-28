@@ -23,6 +23,7 @@ from .object_order import (
     _choices,
     _even,
     _hop,
+    _linked,
     _price,
     _Runs,
     _spread,
@@ -440,8 +441,8 @@ class Crowd:
     would take a gigabyte for two thousand objects.
     """
 
-    def __init__(self, group):
-        self.group, self.links = group, Links(group)
+    def __init__(self, group, tie=None):
+        self.group, self.links, self.tie = group, Links(group), tie
         most = FEW if len(group) <= MANY else FEWER
         self.few = [_spread(len(s.entries), most) for s in group]
         n, self.size = len(group), max(map(len, self.few))
@@ -451,11 +452,21 @@ class Crowd:
         for i, (s, k) in enumerate(zip(group, self.few)):
             self.enter[i, : len(k)] = s.entries[k]
             self.leave[i, : len(k)] = s.exits[k]
+        if tie is not None:
+            self.tied = np.zeros((n, self.size, n), dtype=bool)
+            for i, k in enumerate(self.few):
+                self.tied[i, : len(k)] = tie[i, k]
         self.near = np.empty((n, n))
         for i in range(0, n, 32):
             gap = self.leave[i : i + 32][:, None, :, None] - self.enter[None, :, None]
-            hop = np.abs(gap).max(axis=4).min(axis=(2, 3))
-            self.near[i : i + 32] = _price(hop)
+            hop = np.abs(gap).max(axis=4)
+            self.near[i : i + 32] = _price(hop.min(axis=(2, 3)))
+            if tie is not None:
+                # The cheapest pair of places counts, with a cut or with a hidden way.
+                low = hop.min(axis=3)
+                own = self.tied[i : i + 32].transpose(0, 2, 1)
+                low = _linked(low, np.full_like(low, np.inf), own).min(axis=2)
+                self.near[i : i + 32] = np.minimum(self.near[i : i + 32], low)
         # Groups of objects that lie apart need at least this many long moves.
         self.gaps = _groups(self.near <= FINE) - 1
 
@@ -463,7 +474,10 @@ class Crowd:
         """Costs from object `a[k]` to object `b[k]`, with `k` as the last axis."""
         gone, come = self.leave[a].T, self.enter[b].T
         gap = np.abs(gone[:, :, None] - come[:, None])
-        return _price(np.maximum(gap[0], gap[1]))
+        hop = np.maximum(gap[0], gap[1])
+        if self.tie is None:
+            return _price(hop)
+        return _linked(hop, _price(hop), self.tied[a, :, b].T[:, None])
 
     def order(self, here, opening, earlier=None, quick=False, tries=SHAKES):
         """(order, chosen entries) from the place `here`, for every object once."""
@@ -498,4 +512,7 @@ class Crowd:
 
     def exact(self, a, b):
         """Costs between all entries of two objects."""
-        return _price(_hop(self.group[a].exits, self.group[b].entries))
+        hop = _hop(self.group[a].exits, self.group[b].entries)
+        if self.tie is None:
+            return _price(hop)
+        return _linked(hop, _price(hop), self.tie[a, : len(hop), b][:, None])

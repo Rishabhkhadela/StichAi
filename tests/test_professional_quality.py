@@ -403,6 +403,33 @@ def test_size_advice_names_a_width_inside_the_hoop():
     small = size_advice.advise(raw, graph, document, hoop=(45, 45), sizes=(25, 40, 75))
     assert not {r["width_mm"]: r for r in small["sizes"]}[75]["fits_selected_hoop"]
     assert (small["advised_width_mm"] or 0) <= 45
+    # Converted, estimated and impossible sizes are never mixed up.
+    kinds = {r["width_mm"]: r["class"] for r in small["sizes"]}
+    assert kinds == {25: "estimated", 40: "converted", 75: "unsupported"}
+
+
+def test_a_size_with_too_many_shapes_is_never_advised(monkeypatch):
+    image = Image.new("RGB", (400, 400), "white")
+    pen = ImageDraw.Draw(image)
+    pen.rectangle((20, 20, 380, 90), fill=(24, 40, 110))
+    for n in range(48):
+        x, y = 40 + 40 * (n % 8), 130 + 40 * (n // 8)
+        pen.rectangle((x, y, x + 3, y + 3), fill=(24, 40, 110))
+    out = io.BytesIO()
+    image.save(out, "PNG")
+    raw = out.getvalue()
+    from stitchai_engine.interpret import InterpretConfig, TooManyShapes, interpret
+
+    monkeypatch.setattr(size_advice, "SHAPES", 30)
+    graph = interpret(raw, InterpretConfig(width_mm=40, max_objects=30))
+    document, _ = digitize(graph)
+    found = size_advice.advise(raw, graph, document, sizes=(40, 100))
+    first, large = found["sizes"]
+    assert first["class"] == "converted" and large["class"] == "simplify"
+    assert "one design holds 30" in large["reasons"][0]
+    assert (found["advised_width_mm"] or 0) < 100 and found["largest_width_mm"] == 40
+    with pytest.raises(TooManyShapes):
+        interpret(raw, InterpretConfig(width_mm=100, max_objects=30))
     with pytest.raises(GraphError):
         size_advice.advise(raw, graph, document, hoop=(0, 10))
 

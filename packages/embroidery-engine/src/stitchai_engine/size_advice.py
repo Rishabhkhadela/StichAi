@@ -15,6 +15,7 @@ import numpy as np
 
 from . import imaging, linework, mark_meaning
 from .design_modes import fitting
+from .interpret import InterpretConfig
 from .object_graph import GraphError
 from .source_audit import BAND, _lab, _median3, scene
 
@@ -31,6 +32,12 @@ CLOTH = 14.0
 LEAST = 50
 # Up to this size of a picture point its edge stays hidden below the thread.
 POINT_MM = 0.25
+# Separate shapes that one design may hold. More of them are refused, never dropped.
+SHAPES = InterpretConfig.max_objects
+# Memory of one conversion in MiB: a base, and shares for 1000 stitches, 1000 shapes and
+# a million picture points. Fitted to 145 real conversions of 30 pictures, half of them
+# are off by less than 50 MiB. One job may use JOB_MIB.
+MEMORY, JOB_MIB = (280, 2.1, 65, 109), 768
 
 
 def needs(shape, dots=False):
@@ -121,6 +128,24 @@ def details(graph, rows):
     return out, unclear, noise
 
 
+def _class(row, most):
+    """What is known about a size, and why. Nothing here is a promise."""
+    if not row["machines"] or row["fits_selected_hoop"] is False:
+        return "unsupported", ["it is larger than the machine field"]
+    if not row["estimated"]:
+        return "converted", []
+    if row["shapes"] > most:
+        return "simplify", [
+            f"about {row['shapes']} separate shapes, one design holds {most}"
+        ]
+    why = []
+    if row["shapes"] > 0.9 * most:
+        why.append(f"about {row['shapes']} of at most {most} separate shapes")
+    if row["memory_mib"] > JOB_MIB:
+        why.append("the conversion may need more time or memory than one job may use")
+    return "estimated", why
+
+
 def advise(raw, graph, document, *, sizes=SIZES, hoop=None, seen=None, rows=None):
     """One row per width, and the smallest practical and the advised width.
 
@@ -136,6 +161,13 @@ def advise(raw, graph, document, *, sizes=SIZES, hoop=None, seen=None, rows=None
     if rows is None:
         rows = mark_meaning.classify(raw, graph, document, v)
     parts, unclear, noise = details(graph, rows)
+    # Every mark that grows beyond one stitch becomes a shape, whatever it means.
+    dots = any(o.label == "small dot" for o in graph.objects)
+    named = {o.id: o for o in graph.objects}
+    grown = [linework.visible(named[r["object"]]) for r in rows if not r["sewn"]]
+    small = np.array([needs(g, dots) for g in grown if g is not None and g.area])
+    x0, y0, x1, y1 = graph.source["crop_px"]
+    points = (x1 - x0) * (y1 - y0) / 1e6
     holes = _openings(v, max(sizes) / graph.width_mm)
     # An opening that closed although it was wide enough has another cause than size.
     other = sum(not kept and width >= OPEN for width, kept in holes)
@@ -164,6 +196,10 @@ def advise(raw, graph, document, *, sizes=SIZES, hoop=None, seen=None, rows=None
         inside = hoop is None or (
             (w <= hoop[0] and h <= hoop[1]) or (h <= hoop[0] and w <= hoop[1])
         )
+        stitches = round(thread["area"] * f**2 + thread["length"] * f + thread["fixed"])
+        sewn = int(((need <= f) & done | done & (f >= 1)).sum())
+        shapes = sewn + int((small <= f).sum()) if abs(f - 1) > 0.02 else now
+        base, per_stitch, per_shape, per_point = MEMORY
         out.append(
             dict(
                 width_mm=size,
@@ -176,8 +212,13 @@ def advise(raw, graph, document, *, sizes=SIZES, hoop=None, seen=None, rows=None
                 unclear_marks=unclear,
                 fits_selected_hoop=inside if hoop is not None else None,
                 machines=[q["machine"] for q in fits],
-                stitches=round(
-                    thread["area"] * f**2 + thread["length"] * f + thread["fixed"]
+                shapes=shapes,
+                stitches=stitches,
+                memory_mib=round(
+                    base
+                    + per_stitch * stitches / 1000
+                    + per_shape * shapes / 1000
+                    + per_point * points
                 ),
                 color_changes=stops,
                 cuts=max(0, round(cuts * shown / max(1, now))),
@@ -185,11 +226,18 @@ def advise(raw, graph, document, *, sizes=SIZES, hoop=None, seen=None, rows=None
                 coarse_picture=v.mm * f > POINT_MM,
             )
         )
+    for row in out:
+        row["class"], row["reasons"] = _class(row, SHAPES)
     best = _choose(out, share, graph, total, hoop)
     notes = [
         "Only the size you convert is measured. The other sizes are estimates from "
         "the thread and stitch limits."
     ]
+    if any(r["class"] == "simplify" for r in out):
+        notes.append(
+            "Where one design cannot hold all shapes, use a smaller size or divide the "
+            "artwork. Nothing is left out without your decision"
+        )
     if other:
         notes.append(f"{other} openings are closed for another reason than the size")
     if unclear:
@@ -213,7 +261,9 @@ def advise(raw, graph, document, *, sizes=SIZES, hoop=None, seen=None, rows=None
 
 def _choose(rows, share, graph, total, hoop):
     """Smallest width with enough detail, and the width from which little is won."""
-    ready = [r for r in rows if r["fits_selected_hoop"] is not False and r["machines"]]
+    ready = [r for r in rows if r["class"] in ("converted", "estimated")]
+    # A size that may not finish is only named when there is no other one.
+    ready = [r for r in ready if not r["reasons"]] or ready
     if not ready:
         return dict(minimum_width_mm=None, advised_width_mm=None, why="no size fits")
     top = max(r["width_mm"] for r in ready)
