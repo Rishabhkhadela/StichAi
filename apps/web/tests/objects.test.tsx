@@ -225,7 +225,13 @@ describe("Ways and sizes", () => {
       cuts: 90,
       coarse_picture: false,
     };
-    const large = { width_mm: 200, estimated: true, fits_selected_hoop: false };
+    const large = {
+      width_mm: 200,
+      estimated: true,
+      fits_selected_hoop: false,
+      class: "simplify",
+      reasons: ["about 2182 separate shapes"],
+    };
     render(
       <SizeTable
         d={{
@@ -241,6 +247,9 @@ describe("Ways and sizes", () => {
     expect(screen.getByText("100 mm (this version)")).toBeTruthy();
     expect(screen.getByText("Larger than your hoop")).toBeTruthy();
     expect(screen.getByText(/are estimates/)).toBeTruthy();
+    expect(screen.getByText("Converted and measured")).toBeTruthy();
+    expect(screen.getByText(/Too many shapes/)).toBeTruthy();
+    expect(screen.getByText("About 2182 separate shapes.")).toBeTruthy();
   });
   it("lists only the kinds of marks that occur", () => {
     const none = { marks: 0, feasible: 0 };

@@ -28,8 +28,12 @@ export class Failure extends Error {
   constructor(
     public code: string,
     public status: number,
+    detail?: string,
   ) {
-    super(explain(code));
+    super(
+      explain(code) +
+        (detail ? " " + detail[0].toUpperCase() + detail.slice(1) + "." : ""),
+    );
   }
 }
 export async function request<T>(
@@ -59,10 +63,8 @@ export async function request<T>(
   }
   if (!response.ok) {
     if (response.status === 401) expire();
-    throw new Failure(
-      (await response.json().catch(() => null))?.code || "NETWORK",
-      response.status,
-    );
+    const why = await response.json().catch(() => null);
+    throw new Failure(why?.code || "NETWORK", response.status, why?.detail);
   }
   return binary ? (response.blob() as Promise<T>) : response.json();
 }

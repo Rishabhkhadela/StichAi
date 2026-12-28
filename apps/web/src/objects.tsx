@@ -1,7 +1,7 @@
 // Decisions about one object version. Every value comes from published files.
 import { useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { useAction, useSpace } from "./ui";
+import { Modal, useAction, useSpace } from "./ui";
 import {
   type S,
   type Job,
@@ -23,6 +23,9 @@ import {
   type Marks,
   type Sizes,
 } from "./decisions";
+import { Corrections } from "./corrections";
+import type { Graph } from "./geometry";
+import { LookList, SideBySide, type Look } from "./look";
 import { useGenerate } from "./workspace";
 
 type RGB = [number, number, number];
@@ -68,6 +71,17 @@ export type Review = {
   marks?: Marks;
   sizes?: Sizes;
   visits?: null | { profile: string; found: boolean };
+  look?: Look;
+  sewing?: {
+    stitches: number;
+    jumps: number;
+    cuts: number;
+    thread_changes: number;
+    sewn_mm: number;
+    needle_up_mm: number;
+    estimated_minutes: number;
+    minutes_for_cuts: number;
+  };
   threads: {
     color: string;
     rgb: RGB;
@@ -573,10 +587,20 @@ export function Objects({
     locked = a.busy || w.role === "viewer" || !native,
     approved = !!useApproval(j).data?.approved,
     [shown, show] = useState(false),
-    image = files.find((f) => f.name === "normalized.png")?.id,
-    picture = useImage(
-      shown && image ? `artifacts/${image}/download` : undefined,
-    );
+    [desk, open] = useState<"" | "compare" | "correct">(""),
+    file = (name: string) => {
+      const id = files.find((f) => f.name === name)?.id;
+      return id && `artifacts/${id}/download`;
+    },
+    picture = useImage(shown || desk ? file("normalized.png") : undefined),
+    stitches = useImage(desk ? file("look.png") : undefined),
+    graphPath = file("object_graph.json"),
+    graph = useQuery({
+      queryKey: ["graph", graphPath],
+      queryFn: ({ signal }) => read<Graph>(graphPath!, signal),
+      enabled: !!desk && !!graphPath,
+      staleTime: Infinity,
+    }).data;
   const spool = (c: string) =>
     "T" + (review.threads.findIndex((t) => t.color === c) + 1);
   const names = (text: string) => text.replace(/\bink-\d+\b/g, spool);
@@ -612,7 +636,61 @@ export function Objects({
           : "This version follows the artwork without changes."}{" "}
         {mm(review.size_mm)}.
       </p>
-      {a.notice}
+      {!desk && a.notice}
+      {desk && review.picture && (
+        <Modal
+          wide
+          title={
+            desk === "correct"
+              ? "Correct the artwork"
+              : "Picture, objects and stitches"
+          }
+          close={() => open("")}
+        >
+          {a.notice}
+          {desk === "compare" ? (
+            <SideBySide
+              canvas={review.picture}
+              picture={picture}
+              stitches={stitches}
+              graph={graph}
+              look={review.look}
+            />
+          ) : graph ? (
+            <Corrections
+              graph={graph}
+              canvas={review.picture}
+              picture={picture}
+              stitches={stitches}
+              look={review.look}
+              busy={locked}
+              save={(edits) => make("objects", { edits })}
+            />
+          ) : (
+            <p role="status">Loading the objects…</p>
+          )}
+        </Modal>
+      )}
+      {review.look && (
+        <details open={review.look.doubtful}>
+          <summary>
+            Does it look right?
+            {review.look.doubtful ? " · please compare" : ""}
+          </summary>
+          <LookList
+            d={review.look}
+            busy={locked}
+            larger={!!review.larger}
+            open={() => open("compare")}
+            again={(mode) => make("candidates", { mode })}
+          />
+        </details>
+      )}
+      {review.picture && graphPath && (
+        <button disabled={locked} onClick={() => open("correct")}>
+          Correct lines, areas, openings and threads
+        </button>
+      )}
       <Decision j={j} required={!!v.config.object_revisions?.length} />
       <details open={!!questions.length}>
         <summary>Open questions · {questions.length}</summary>
@@ -731,6 +809,27 @@ export function Objects({
         })}
         <small>{review.limits.limits}</small>
       </details>
+      {review.sewing && (
+        <details>
+          <summary>
+            Sewing time · about {Math.round(review.sewing.estimated_minutes)}{" "}
+            minutes
+          </summary>
+          <p>
+            {review.sewing.stitches.toLocaleString("en")} stitches,{" "}
+            {review.sewing.cuts.toLocaleString("en")} cuts,{" "}
+            {review.sewing.thread_changes} thread changes,{" "}
+            {(review.sewing.sewn_mm / 1000).toFixed(1)} m of sewn thread. The
+            cuts alone take about {Math.round(review.sewing.minutes_for_cuts)}{" "}
+            minutes.
+          </p>
+          <small>
+            This is an estimate for comparing versions. It assumes 800 stitches
+            a minute, 7 seconds for a cut and 9 seconds for a thread change. No
+            machine has confirmed it.
+          </small>
+        </details>
+      )}
       <details>
         <summary>Threads · {review.threads.length}</summary>
         {review.threads.map((t) => (

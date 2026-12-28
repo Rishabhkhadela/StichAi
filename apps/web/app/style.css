@@ -1267,3 +1267,93 @@ label input[type="radio"] {
   margin: 0 6px 0 0;
   vertical-align: middle;
 }
+dialog.wide {
+  width: min(97vw, 1700px);
+  max-height: 95dvh;
+}
+.three {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+.three figcaption {
+  font-weight: 650;
+  margin-bottom: 6px;
+}
+.pane {
+  overflow: auto;
+  max-height: 66dvh;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #f3efe6;
+}
+.pane rect {
+  vector-effect: non-scaling-stroke;
+  stroke-width: 1.5;
+  stroke: #1c5fd1;
+  fill: none;
+}
+.pane rect.major {
+  stroke: #d1262b;
+  stroke-width: 2.5;
+}
+.desk {
+  display: grid;
+  grid-template-columns: 1fr 330px;
+  gap: 16px;
+}
+.desk .pane {
+  max-height: 74dvh;
+}
+.desk .pane svg {
+  cursor: crosshair;
+}
+.desk path {
+  vector-effect: non-scaling-stroke;
+  stroke-width: 1;
+  stroke: #1c5fd1;
+  fill: transparent;
+}
+.desk path.line {
+  stroke-width: 2;
+  fill: none;
+}
+.desk path.on {
+  stroke: #d1262b;
+  stroke-width: 3;
+  fill: #d1262b22;
+}
+.desk path.line.on {
+  fill: none;
+}
+.desk .plan {
+  vector-effect: non-scaling-stroke;
+  stroke-width: 3;
+  stroke-dasharray: 6 4;
+  stroke: #a21caf;
+  fill: #a21caf22;
+}
+.desk polyline.plan {
+  fill: none;
+}
+.desk circle {
+  fill: #fff;
+  stroke: #111;
+  vector-effect: non-scaling-stroke;
+}
+.desk circle[tabindex] {
+  cursor: move;
+}
+.desk .tray {
+  overflow: auto;
+  max-height: 74dvh;
+}
+@media (max-width: 900px) {
+  .three,
+  .desk {
+    grid-template-columns: 1fr;
+  }
+  .desk .tray {
+    max-height: none;
+  }
+}

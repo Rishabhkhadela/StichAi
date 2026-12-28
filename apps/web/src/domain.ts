@@ -57,6 +57,7 @@ type Unused =
   | "cloth_rgb"
   | "surroundings_rgb"
   | "areas"
+  | "shades"
   | "object_revisions";
 export type Design = Omit<S["Design"], Unused> &
   Partial<Pick<S["Design"], Unused>>;
@@ -97,6 +98,7 @@ export const sameReading = (a: Design, b: Design) =>
       "exclude",
       "cloth_rgb",
       "surroundings_rgb",
+      "shades",
     ] as const
   ).every(
     (k) => JSON.stringify(a[k] ?? null) === JSON.stringify(b[k] ?? null),

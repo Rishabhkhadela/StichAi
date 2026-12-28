@@ -38,6 +38,9 @@ export type SizeRow = {
   color_changes: number;
   cuts: number;
   coarse_picture: boolean;
+  // Versions of an older engine do not have these.
+  class?: string;
+  reasons?: string[];
 };
 export type Sizes = {
   sizes: SizeRow[];
@@ -173,6 +176,12 @@ export function Places({
   );
 }
 
+const known: Record<string, string> = {
+  converted: "Converted and measured",
+  estimated: "Estimate, convert to verify",
+  simplify: "Too many shapes, needs a simpler design",
+  unsupported: "Not possible",
+};
 /** What each width could show. Only the converted size is measured. */
 export function SizeTable({ d }: { d: Sizes }) {
   return (
@@ -193,8 +202,8 @@ export function SizeTable({ d }: { d: Sizes }) {
         <table>
           <thead>
             <tr>
-              {["Width", "Details", "Openings", "Stitches", "Threads", "Cuts"]
-                .concat("Machine field")
+              {["Width", "What is known", "Details", "Openings", "Stitches"]
+                .concat("Threads", "Cuts", "Machine field")
                 .map((t) => (
                   <th scope="col" key={t}>
                     {t}
@@ -208,6 +217,14 @@ export function SizeTable({ d }: { d: Sizes }) {
                 <th scope="row">
                   {s.width_mm} mm{s.estimated ? "" : " (this version)"}
                 </th>
+                <td>
+                  {s.class
+                    ? known[s.class] || s.class
+                    : known[s.estimated ? "estimated" : "converted"]}
+                  {s.reasons?.map((t) => (
+                    <small key={t}>{t[0].toUpperCase() + t.slice(1)}.</small>
+                  ))}
+                </td>
                 <td>{(100 * s.details_share).toFixed(1)}%</td>
                 <td>
                   {s.openings ? `${s.openings_open} of ${s.openings}` : "none"}
@@ -231,6 +248,10 @@ export function SizeTable({ d }: { d: Sizes }) {
       {d.notes.map((t) => (
         <small key={t}>{t}.</small>
       ))}
+      <small>
+        Widths that you have really converted stand side by side under “Compare
+        versions”.
+      </small>
     </div>
   );
 }

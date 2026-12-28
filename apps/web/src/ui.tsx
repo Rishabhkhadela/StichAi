@@ -89,10 +89,12 @@ export function Modal({
   title,
   close,
   children,
+  wide = false,
 }: {
   title: string;
   close: () => void;
   children: React.ReactNode;
+  wide?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -101,7 +103,12 @@ export function Modal({
     return () => dialog.close();
   }, []);
   return (
-    <dialog ref={ref} aria-label={title} onCancel={close}>
+    <dialog
+      ref={ref}
+      aria-label={title}
+      className={wide ? "wide" : ""}
+      onCancel={close}
+    >
       <div className="row between">
         <h2>{title}</h2>
         <button aria-label="Close" onClick={close}>
