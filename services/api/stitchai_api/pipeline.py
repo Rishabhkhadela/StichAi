@@ -19,6 +19,7 @@ from stitchai_engine.image import load_image
 from stitchai_engine.layered import plan, profile
 from stitchai_engine.machine_export import Profile, compile_export
 from stitchai_engine.models import PreprocessConfig
+from stitchai_engine.recent import forget_all
 from stitchai_engine.recovery import full_fill
 from stitchai_engine.reliability import features, preprocess, select_satin, simplify
 from stitchai_engine.satin_cli import _source_region
@@ -162,7 +163,18 @@ def controller_test(doc, c, s, files, status):
     return dict(note, status="EXPERIMENTAL", reason=None)
 
 
-def process(data, c, s, stage=lambda *args: None, *, export=True, recovery=False):
+def process(
+    data, c, s, stage=lambda *args: None, *, export=True, recovery=False, shelf=None
+):
+    """Report and files of one job. `shelf` keeps object readings for later versions."""
+    try:
+        return _processed(data, c, s, stage, export, recovery, shelf)
+    finally:
+        # A worker serves many people. Nothing of one job stays for the next one.
+        forget_all()
+
+
+def _processed(data, c, s, stage, export, recovery, shelf):
     limit(c.size <= s.preview)
     # Only the local Studio settings carry this field. Every other caller, saved
     # version and benchmark keeps the region path unchanged.
@@ -172,9 +184,11 @@ def process(data, c, s, stage=lambda *args: None, *, export=True, recovery=False
 
         # Color regions know no cloth, so a named one always needs the object reading.
         named = getattr(c, "cloth_rgb", None) or getattr(c, "surroundings_rgb", None)
+        # Neither do they know which shades belong to one thread.
+        named = named or getattr(c, "shades", "few") == "close"
         with verification_scope():
             if mode == "objects" or named:
-                return process_objects(data, c, s, stage, export)
+                return process_objects(data, c, s, stage, export, shelf=shelf)
             return process_auto(
                 lambda: _regions(data, c, s, stage, export, recovery),
                 data,
@@ -182,6 +196,7 @@ def process(data, c, s, stage=lambda *args: None, *, export=True, recovery=False
                 s,
                 stage,
                 export,
+                shelf=shelf,
             )
     return _regions(data, c, s, stage, export, recovery)
 

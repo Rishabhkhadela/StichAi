@@ -549,7 +549,7 @@ export interface components {
              * Mode
              * @enum {string}
              */
-            mode: "optimized" | "production" | "enlarged" | "visits";
+            mode: "optimized" | "production" | "enlarged" | "shades" | "visits";
             /** Expected */
             expected: string;
             /** Width Mm */
@@ -709,6 +709,12 @@ export interface components {
              * @default []
              */
             areas: components["schemas"]["Area"][];
+            /**
+             * Shades
+             * @default few
+             * @enum {string}
+             */
+            shades: "few" | "close";
             /**
              * Object Revisions
              * @default []

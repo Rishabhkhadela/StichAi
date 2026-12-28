@@ -91,6 +91,12 @@ services:
       retries: 6
   worker:
     <<: *app
+    environment:
+      STITCHAI_ENV: development
+      STITCHAI_DATABASE_URL: postgresql+psycopg://stitch:${POSTGRES_PASSWORD:?Set an alphanumeric password in .env}@postgres:5432/stitch
+      STITCHAI_REDIS_URL: redis://redis:6379/0
+      STITCHAI_ROOT: /data/private
+      STITCHAI_READINGS: /data/private/readings
     networks: [data,edge]
     command: ["celery","-A","stitchai_api.worker:app","worker","-l","WARNING","--without-gossip","--without-mingle"]
     mem_limit: 2g

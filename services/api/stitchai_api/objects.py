@@ -11,6 +11,7 @@ from stitchai_engine import (
     design_modes,
     machine_visits,
     mark_meaning,
+    perceptual,
     size_limits,
     source_direction,
 )
@@ -177,7 +178,7 @@ def compatibility(graph, doc, status, reason):
     return rows
 
 
-def process_objects(data, c, s, stage, export, *, why="chosen by user"):
+def process_objects(data, c, s, stage, export, *, why="chosen by user", shelf=None):
     from .pipeline import controller_test, digest, limit, machine, png, validate
 
     files, times, marks = {}, {}, {}
@@ -216,6 +217,7 @@ def process_objects(data, c, s, stage, export, *, why="chosen by user"):
         ground=getattr(c, "cloth_rgb", None),
         around=getattr(c, "surroundings_rgb", None),
         areas=tuple(a.model_dump() for a in getattr(c, "areas", ()) or ()),
+        shades=getattr(c, "shades", "few"),
     )
     wanted = getattr(c, "visits", None)
     first = {} if wanted else None
@@ -227,6 +229,7 @@ def process_objects(data, c, s, stage, export, *, why="chosen by user"):
             revisions=getattr(c, "object_revisions", ()),
             progress=progress,
             first=first,
+            shelf=shelf,
         )
     except GraphError as error:
         raise Problem("STALE_REGION_SELECTION") from error
@@ -280,6 +283,14 @@ def process_objects(data, c, s, stage, export, *, why="chosen by user"):
         rows=rows,
     )
     files["review.json"] = canonical(dict(review, visits=looked))
+    files["look.png"] = png(perceptual.drawn(seen, graph))
+    look = review["look"]
+    look = dict(
+        version=look["version"],
+        doubtful=look["doubtful"],
+        likeness=look.get("likeness"),
+        major=sorted({f["kind"] for f in look["findings"] if f["major"]}),
+    )
     first = rows = review = None
     ways = source_direction.look(doc, seen)
     direction = source_direction.compare(doc, seen, ways)
@@ -346,6 +357,7 @@ def process_objects(data, c, s, stage, export, *, why="chosen by user"):
             graph_sha256=graph.sha256,
             size_mm=[round(graph.width_mm, 2), round(graph.height_mm, 2)],
             decisions=decisions(graph, result.audit),
+            look=look,
             direction={k: v for k, v in direction.items() if k != "objects"}
             | dict(offers=source_direction.turns(direction, graph)),
             audit={k: v for k, v in result.audit.items() if not isinstance(v, list)},
@@ -370,6 +382,9 @@ def process_objects(data, c, s, stage, export, *, why="chosen by user"):
         limits={k: getattr(s, k) for k in ("stitches", "events", "records")},
     )
     report["machines"] = compatibility(graph, doc, status, reason)
+    if shelf:
+        # Whether the picture was read again. The stitches are the same either way.
+        report["diagnostics"]["reading"] = shelf.report["result"]
     if test:
         report["controller"] = test
     files["configuration.json"] = canonical(c.model_dump())
@@ -384,7 +399,7 @@ def process_objects(data, c, s, stage, export, *, why="chosen by user"):
     return report, files
 
 
-def process_auto(regions, data, c, s, stage, export):
+def process_auto(regions, data, c, s, stage, export, *, shelf=None):
     """Keep every result the region path already completes. Try objects otherwise."""
     problem = first = None
     try:
@@ -397,7 +412,7 @@ def process_auto(regions, data, c, s, stage, export):
             raise
         problem, why = error, "the region path refused this artwork: " + error.code
     try:
-        second = process_objects(data, c, s, stage, export, why=why)
+        second = process_objects(data, c, s, stage, export, why=why, shelf=shelf)
     except Problem:
         if first is None:
             raise problem from None

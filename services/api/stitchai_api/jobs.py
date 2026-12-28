@@ -7,6 +7,7 @@ from time import perf_counter
 import httpx
 from billiard.exceptions import SoftTimeLimitExceeded
 from sqlalchemy import func, select
+from stitchai_engine.readings import Shelf
 
 from . import db as d
 from .capacity import Waiting, choose
@@ -196,6 +197,18 @@ def waited_ms(db, j):
     return max(0, round(1000 * (d.now() - since).total_seconds())) if since else None
 
 
+def shelf(cfg, workspace):
+    """Kept readings of one workspace. No other workspace can find them."""
+    if cfg.readings is None:
+        return None
+    return Shelf(
+        cfg.readings,
+        f"workspace {workspace}",
+        most=cfg.readings_mib * 2**20,
+        days=cfg.readings_days,
+    )
+
+
 def run(factory, cfg, store, id, expected_number=None):
     with factory.begin() as db:
         db.execute(select(func.pg_advisory_xact_lock(PLACES)))
@@ -251,7 +264,14 @@ def run(factory, cfg, store, id, expected_number=None):
         raw = store.read(src.key, cfg.max_upload_bytes, v.sha256)
         if v.engine != ENGINE:
             raise Problem("ENGINE_VERSION_MISMATCH")
-        report, files = process(raw, design, cfg, stage, export=j.machine == "PENDING")
+        report, files = process(
+            raw,
+            design,
+            cfg,
+            stage,
+            export=j.machine == "PENDING",
+            shelf=shelf(cfg, j.workspace_id),
+        )
         publish = perf_counter()
         rows = []
         for name, b in files.items():

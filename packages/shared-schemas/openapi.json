@@ -3925,6 +3925,7 @@
               "optimized",
               "production",
               "enlarged",
+              "shades",
               "visits"
             ],
             "title": "Mode"
@@ -4278,6 +4279,15 @@
             "maxItems": 64,
             "title": "Areas",
             "default": []
+          },
+          "shades": {
+            "type": "string",
+            "enum": [
+              "few",
+              "close"
+            ],
+            "title": "Shades",
+            "default": "few"
           },
           "object_revisions": {
             "items": {

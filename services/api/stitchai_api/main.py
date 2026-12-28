@@ -88,7 +88,7 @@ class ProposalIn(Input):
 class CandidateIn(Input):
     """A version to compare. It never replaces the one it comes from."""
 
-    mode: Literal["optimized", "production", "enlarged", "visits"]
+    mode: Literal["optimized", "production", "enlarged", "shades", "visits"]
     expected: Stamp
     width_mm: float | None = Field(None, ge=1, le=400)
     # The machine setting whose longest movement counts, for the mode "visits".
@@ -280,10 +280,11 @@ class Access:
         return row
 
 
-def error(code, status):
-    response = JSONResponse(
-        {"code": code, "retryable": status in (429, 503)}, status_code=status
-    )
+def error(code, status, detail=None):
+    body = {"code": code, "retryable": status in (429, 503)}
+    if detail:
+        body["detail"] = detail
+    response = JSONResponse(body, status_code=status)
     response.headers["X-Error-Code"] = code
     if status == 429 or code == "SERVICE_BUSY":
         response.headers["Retry-After"] = "60"
@@ -382,7 +383,7 @@ def create_app(cfg=None):
 
     @app.exception_handler(Problem)
     async def problem(req, e):
-        return error(e.code, e.status)
+        return error(e.code, e.status, e.detail)
 
     @app.exception_handler(RequestValidationError)
     async def invalid(req, e):
@@ -832,6 +833,10 @@ def create_app(cfg=None):
             titles, groups = make(review, graph)
             config = editing.revised(old, graph, groups)
             change["title"] = "; ".join(titles)
+        elif body.mode == "shades":
+            config = editing.shaded(old)
+            change["title"] = "Read again with light and dark shades kept apart"
+            change["edits_left_behind"] = len(old.object_revisions)
         else:
             config = editing.enlarged(old, review, body.width_mm)
             change["title"] = f"Read again at a width of {config.width_mm:g} mm"

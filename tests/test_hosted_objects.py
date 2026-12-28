@@ -459,3 +459,81 @@ def test_more_thread_stops_are_searched_and_only_offered(w):
         else:
             with pytest.raises(ValueError, match="long (jump|travel)"):
                 compile_controller(document, "brother-pr1050x-j5", field)
+
+
+def test_a_drawn_correction_sews_new_stitches(w):
+    one = Finished(w)
+    graph = ObjectGraph.from_dict(one.json("object_graph.json"))
+    look = one.json("review.json")["look"]
+    assert look["measured"] and one.read("look.png").content[:4] == b"\x89PNG"
+    path = one.path + "/objects"
+    opening = [[-12, -3], [-8, -3], [-8, 1], [-12, 1]]
+    new = "ink-" + str(1 + max(int(c.split("-")[1]) for c in graph.colors))
+    edits = [
+        dict(op="protect_opening", outline=opening),
+        dict(op="add_thread", color=new, rgb=[20, 120, 60]),
+        dict(op="add_area", outline=[[15, 9], [24, 9], [24, 14], [15, 14]], color=new),
+    ]
+    child = w.post(path, edits=edits, expected=one.native)
+    done = Finished(w, child["id"])
+    after = ObjectGraph.from_dict(done.json("object_graph.json"))
+    assert after.colors[new] == [20, 120, 60] and after.metrics["protected"]
+    assert done.native != one.native
+    # The opening holds no stitch, the new area holds some.
+    scene = parse(done.read("design.stai").content)
+    points = [tuple(c["point"]) for c in scene["commands"] if c["op"] == "STITCH"]
+    assert not [p for p in points if -11.5 < p[0] < -8.5 and -2.5 < p[1] < 0.5]
+    assert len([p for p in points if 15 < p[0] < 24 and 9 < p[1] < 14]) > 30
+    # The first version stays as it was, and a changed design waits for its owner.
+    assert w.get(one.path)["state"] == "SUCCEEDED"
+    assert w.get(done.path + "/approval")["required"] is True
+    # A refused correction says why, in words.
+    bad = [dict(op="protect_opening", outline=[[28, 0], [28.1, 0], [28, 0.1]])]
+    said = w.call(path, "POST", json=dict(edits=bad, expected=one.native), expected=422)
+    assert said.json()["code"] == "INVALID_OBJECT_EDIT" and said.json()["detail"]
+
+
+def test_shades_can_be_kept_apart_in_a_new_version(w):
+    one = Finished(w)
+    path = one.path + "/candidates"
+    body = dict(mode="shades", expected=one.native)
+    close = w.post(path, **body)
+    assert (
+        close["config"]["shades"] == "close"
+        and "shades" not in w.get("/versions/" + one.job["version_id"])["config"]
+    )
+    assert close["change"]["kind"] == "shades"
+    done = Finished(w, close["id"])
+    # This drawing has no shades, so nothing new is found and nothing is lost.
+    assert len(done.json("object_graph.json")["colors"]) == 3
+    # It is offered once, and edits of one reading never reach the other.
+    again = dict(body, expected=done.native)
+    w.call(done.path + "/candidates", "POST", json=again, expected=404)
+    edits = dict(source_id=w.src["id"], keep_edits_from=close["id"], config=OBJECTS)
+    w.call(w.project + "/versions", "POST", json=edits, expected=409)
+
+
+def test_kept_readings_stay_in_their_workspace(w, tmp_path):
+    w.s = w.s.model_copy(update=dict(readings=tmp_path / "readings"))
+
+    def result(f):
+        return w.get(f.path + "/results")["diagnostics"]["reading"]
+
+    first = Finished(w)
+    graph = ObjectGraph.from_dict(first.json("object_graph.json"))
+    key = next(o.id for o in graph.active if o.kind in ("fill", "column"))
+    edits = [dict(op="set_spacing", object=key, spacing_mm=0.5)]
+    child = w.post(first.path + "/objects", edits=edits, expected=first.native)["id"]
+    second = Finished(w, child)
+    assert (result(first), result(second)) == ("miss", "hit")
+    # The kept reading leads to exactly the same stitches as a new one.
+    w.s = w.s.model_copy(update=dict(readings=None))
+    assert Finished(w, child).native == second.native != first.native
+    # The same picture in another workspace is read again.
+    w.s = w.s.model_copy(update=dict(readings=tmp_path / "readings"))
+    folders = {p.name for p in (tmp_path / "readings").iterdir()}
+    w.w = w.post("/workspaces", name="other")["id"]
+    w.p = w.post("/projects", name="other", workspace_id=w.w)["id"]
+    w.project = "/projects/" + w.p
+    assert result(Finished(w)) == "miss"
+    assert len({p.name for p in (tmp_path / "readings").iterdir()} - folders) == 1

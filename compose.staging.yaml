@@ -31,6 +31,11 @@ services:
       timeout: 8s
   worker:
     <<: *service
+    environment:
+      STITCHAI_ENV: production
+      STITCHAI_PROVIDER: supabase
+      STITCHAI_READINGS: /data/private/readings
+    volumes: ["readings:/data/private"]
     command: ["celery","-A","stitchai_api.worker:app","worker","-l","WARNING","--without-gossip","--without-mingle"]
     mem_limit: 2g
     stop_grace_period: 210s
@@ -65,3 +70,6 @@ services:
       test: ["CMD","node","-e","fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1))"]
       interval: 15s
       timeout: 5s
+volumes:
+  # Finished readings of artwork, for a day. It may be emptied at any time.
+  readings:

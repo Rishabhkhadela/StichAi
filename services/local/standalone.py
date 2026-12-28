@@ -30,6 +30,7 @@ from stitchai_api.pipeline import digest, png, process, validate
 from stitchai_engine.object_conversion import revise
 from stitchai_engine.object_graph import GraphError, ObjectGraph
 from stitchai_engine.palette_review import analyze
+from stitchai_engine.readings import Shelf
 from stitchai_engine.stai import canonical, parse
 
 if __package__:
@@ -60,6 +61,7 @@ PUBLIC = {
     "processed.png",
     "segmented.png",
     "direction.png",
+    "look.png",
     "normalized.png",
     "simulation_scene.json",
     "validation.json",
@@ -382,7 +384,10 @@ def convert(root, key, settings, channel, cancel, expected, diagnostics=False):
         if digest(data) != expected:
             raise ValueError("Changed source in worker")
         config = settings_model(settings)
-        report, files = process(data, config, limits(), stage, recovery=True)
+        kept = Shelf(protect(root, "readings"), "studio")
+        report, files = process(
+            data, config, limits(), stage, recovery=True, shelf=kept
+        )
         files["editing.json"] = json.dumps(
             editing_record(config, report, files), allow_nan=False
         ).encode()

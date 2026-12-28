@@ -46,6 +46,11 @@ class Settings(BaseSettings):
     preview: PositiveInt = 1024
     artifact_bytes: PositiveInt = 33554432
     temp_bytes: PositiveInt = 134217728
+    # Private folder on the worker for finished readings of artwork, so that a changed
+    # version does not read the same picture again. Without a folder nothing is kept.
+    readings: Path | None = None
+    readings_mib: int = Field(512, ge=16, le=65536)
+    readings_days: int = Field(1, ge=1, le=30)
     concurrency: PositiveInt = 1
     timeout: PositiveInt = 180
     active: PositiveInt = 2
@@ -150,6 +155,7 @@ LATER: dict = dict(
     cloth_rgb=None,
     surroundings_rgb=None,
     areas=[],
+    shades="few",
     object_revisions=[],
     visits=None,
 )
@@ -204,6 +210,8 @@ class Design(BaseModel):
     surroundings_rgb: tuple[Tone, Tone, Tone] | None = None
     # Outlines in pixels of the picture. They overrule the reading.
     areas: list[Area] = Field(default=[], max_length=64)
+    # "close" keeps light and dark shades of one color as threads of their own.
+    shades: Literal["few", "close"] = "few"
     object_revisions: list[dict] = Field(default=[], max_length=200)
     # Search a thread order with more stops that this machine setting can carry. The
     # result is only offered. The owner decides about the added stops.
@@ -228,6 +236,7 @@ class Design(BaseModel):
 
 
 class Problem(Exception):
-    def __init__(self, code, status=422):
-        self.code, self.status = code, status
+    def __init__(self, code, status=422, detail=None):
+        # `detail` is a short plain sentence for the person who sent the request.
+        self.code, self.status, self.detail = code, status, detail
         super().__init__(code)

@@ -20,6 +20,7 @@ READING = (
     "exclude",
     "cloth_rgb",
     "surroundings_rgb",
+    "shades",
 )
 
 
@@ -47,7 +48,9 @@ def revised(config, graph, groups):
     for edits in steps(groups):
         try:
             changed = revise(graph, edits)
-        except (GraphError, TypeError, KeyError, ValueError) as error:
+        except GraphError as error:
+            raise Problem("INVALID_OBJECT_EDIT", detail=str(error)[:300]) from error
+        except (TypeError, KeyError, ValueError) as error:
             raise Problem("INVALID_OBJECT_EDIT") from error
         revisions.append(dict(parent_sha256=graph.sha256, edits=edits))
         graph = changed
@@ -150,6 +153,21 @@ def searched(config, profile):
     """The same version once more, with a search for an order this machine carries."""
     return Design(
         **{**config.model_dump(), "interpretation": "objects", "visits": profile}
+    )
+
+
+def shaded(config):
+    """Settings for reading the artwork again with light and dark shades kept apart."""
+    if config.shades == "close":
+        raise Problem("PROPOSAL_NOT_FOUND", 404)
+    return Design(
+        **{
+            **config.model_dump(),
+            "interpretation": "objects",
+            "shades": "close",
+            "object_revisions": [],
+            "visits": None,
+        }
     )
 
 
