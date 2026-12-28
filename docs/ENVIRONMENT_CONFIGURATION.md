@@ -11,6 +11,7 @@ Backend names in the following table use the STITCHAI_ prefix. The canonical num
 | Operational inputs | MAX_UPLOAD_BYTES, MAX_SIDE, MAX_PIXELS, UPLOAD_SLOTS, REGIONS, EDGES, VERTICES | File, decoded geometry and concurrency ceilings. Browser relay caps uploads at 10 MiB. |
 | Operational outputs | STITCHES, RECORDS, EVENTS, PREVIEW, ARTIFACT_BYTES, TEMP_BYTES | Bound movement, raster and output size. DOWNLOAD_EXPIRY remains reserved. Downloads require live authorization. |
 | Scheduling | QUEUE, CONCURRENCY, TIMEOUT, ACTIVE, QUEUED, SERVICE_ACTIVE, SERVICE_QUEUED, LARGE_ACTIVE, WORKER_MEMORY_KIB, MEMORY_BUDGET_MIB | Match API, dispatcher and worker. Use separate queues per release boundary. |
+| Kept readings | READINGS, READINGS_DAYS, READINGS_MIB | Optional private folder of the worker, so that a changed version of the same artwork need not be read again. Kept 1 day (1 to 30) and 512 MiB (16 to 65536) at most, separated by workspace. Without READINGS nothing is kept. |
 | Monitoring and admission | LOG_LEVEL, REQUESTS_PER_MINUTE, READS_PER_MINUTE, INGRESS_PER_MINUTE | Default 60 mutations per subject across replicas, 600 reads per subject per process and 2400 incoming requests per peer per process. |
 | Machine tests | EXPERIMENTAL | Off by default. On, versions may ask for a test package for one unconfirmed machine profile. Leave it off for customers. |
 | Test only | CHROMIUM | Optional isolated browser binary. |

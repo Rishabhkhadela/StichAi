@@ -12,6 +12,7 @@ Found by reading `compose.staging.yaml` and `infrastructure/staging.env.example`
 - [ ] **Queue.** `STITCHAI_QUEUE=staging-v040` in the example is refused on purpose. Choose a name for this release.
 - [ ] **Origins.** `STITCHAI_ORIGINS=[]` is refused. Write the private HTTPS address as a list: `["https://YOUR_PRIVATE_HOST"]`.
 - [ ] **New settings.** The example does not name `STITCHAI_SERVICE_ACTIVE`, `STITCHAI_SERVICE_QUEUED`, `STITCHAI_LARGE_ACTIVE` or `STITCHAI_MEMORY_BUDGET_MIB`. See step 4. Leave out what you do not need, because an empty value stops the start (**tested**).
+- [ ] **Kept readings.** `compose.staging.yaml` gives the worker a volume for them, at `/data/private`. Check that the user of the container may write there. The volume was never created. Without a writable folder the jobs still run, only slower.
 - [ ] **Memory.** Only `worker` has a limit, 2 GB. `api`, `dispatcher` and `web` have none, and no service has a processor limit. Decide on limits before other programs share the host.
 - [ ] **Restart.** `on-failure:3` gives up after three failures. As Docker documents it, it also does not start containers again after a restart of the host. Plan for `up -d` after a reboot, or a rule of your own.
 - [ ] **Tables in the open schema.** The migrations write into the first schema of the search path, which is normally `public`. A Supabase project can offer that schema through its own data interface, and these tables have no row rules. Use a schema of its own, as in step 2.
@@ -74,7 +75,7 @@ One job is planned with 768 MB. The highest measured use was 783 MB, so leave so
 
   `BACKUP_URL` is the address without `+psycopg`. Without a schema of its own, leave out `-n stitchai`.
 - [ ] Copy the private bucket at the same moment, with a list of checksums. A copy of the database holds no pictures and no machine files. The repository has no tool for this copy.
-- [ ] Restore both into an empty place and compare: `pg_restore --exit-on-error -d EMPTY_DATABASE stitchai-before-004.dump`. A dump of a small database at revision `004` was restored with equal rows (**tested** on Windows, without a bucket). `scripts/recovery121.py` repeats a larger drill on an isolated Linux machine. It was not run now.
+- [ ] Restore both into an empty place and compare: `pg_restore --exit-on-error -d EMPTY_DATABASE stitchai-before-004.dump`. A dump of a small database at revision `004` was restored with equal rows (**tested** on Windows, without a bucket). `scripts/recovery121.py` repeats a larger drill on an isolated Linux machine. It was not run now. The database and a folder of files together were restored in the same way by `tests/test_hosted_recovery.py`, and the machine file written again was equal (**tested** on Windows).
 - [ ] Keep the backup encrypted and away from this host.
 
 ## 6. Migration 004 and the way back
