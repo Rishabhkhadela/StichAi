@@ -189,3 +189,87 @@ test("Disputed places, sizes and the production version", async ({
   ).toBe(true);
   expect(failures).toEqual([]);
 });
+
+test("A line and an opening drawn by hand get real stitches", async ({
+  page: p,
+}) => {
+  const failures: string[] = [];
+  p.on("pageerror", (e) => failures.push(e.message));
+  await signIn(p, "corrections");
+  await upload(p, "layers", "60");
+  await p.getByLabel("Read artwork as").selectOption("objects");
+  await button(p, "Continue").click();
+  await button(p, "Continue").click();
+  await button(p, "Generate stitches").click();
+  const first = await finished(p);
+  await button(p, "Objects").click();
+  const correct = "Correct lines, areas, openings and threads";
+  await button(p, correct).click();
+  const desk = p.getByRole("dialog"),
+    sheet = desk.getByRole("img", { name: "Click to correct the artwork" });
+  await expect(sheet.locator("image")).toBeVisible();
+  // Clicks at a place of the picture, in its pixels.
+  const at = async (...places: [number, number][]) => {
+    for (const [x, y] of places) {
+      const spot = await sheet.evaluate(
+        (svg, [x, y]) => {
+          const m = (svg as SVGSVGElement).getScreenCTM()!;
+          return { x: m.a * x + m.e, y: m.d * y + m.f };
+        },
+        [x, y],
+      );
+      await p.mouse.click(spot.x, spot.y);
+    }
+  };
+  const save = desk.getByRole("button", { name: /^Sew a new version with/ });
+  await expect(save).toBeDisabled();
+
+  // 1. A line that the picture lost, with one point too many.
+  await desk.getByLabel("Tool").selectOption("add_line");
+  await at([100, 14], [130, 22], [145, 40], [200, 40]);
+  await button(p, "Take back the last point").click();
+  await button(p, "Finish").click();
+  await expect(desk.getByText("Corrections · 1")).toBeVisible();
+  await button(p, "Undo").click();
+  await expect(desk.getByText("Corrections · 0")).toBeVisible();
+  await button(p, "Redo").click();
+  await expect(desk.getByText("Corrections · 1")).toBeVisible();
+
+  // 2. Cloth that has to stay free inside the blue bar.
+  await desk.getByLabel("Tool").selectOption("protect_opening");
+  await at([110, 63], [138, 63], [138, 75], [110, 75]);
+  await button(p, "Finish").click();
+  await expect(desk.getByText("Corrections · 2")).toBeVisible();
+  await shot(p, "corrections-drawn");
+  await save.click();
+
+  // 3. The new version was sewn again. Both changes are objects with stitches.
+  const second = await finished(p, first);
+  await button(p, "Objects").click();
+  await expect(p.getByText(/^Changed in this version/)).toBeVisible();
+  await expect(
+    p.getByText("Not approved yet.", { exact: false }),
+  ).toBeVisible();
+  const compare = async (name: string) => {
+    if (!(await button(p, "Compare picture and stitches").isVisible()))
+      await open(p, /^Does it look right/);
+    await button(p, "Compare picture and stitches").click();
+    await expect(p.getByRole("dialog").locator("image").nth(1)).toBeVisible();
+    await shot(p, name);
+    const drawn = await p.getByRole("dialog").locator("svg path").count();
+    await p.keyboard.press("Escape");
+    return drawn;
+  };
+  const after = await compare("corrections-sewn");
+
+  // 4. The version before stays as it was.
+  await p.goto(first);
+  await finished(p);
+  await button(p, "Objects").click();
+  await expect(
+    p.getByText("follows the artwork without changes"),
+  ).toBeVisible();
+  expect(await compare("corrections-before")).toBeLessThan(after);
+  expect(second).not.toBe(first);
+  expect(failures).toEqual([]);
+});

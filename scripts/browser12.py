@@ -28,7 +28,7 @@ pub = json.loads(jwt.algorithms.ECAlgorithm.to_jwk(private.public_key()))
 api.state.auth.keys.fetch_data = lambda: {
     "keys": [{**pub, "kid": "studio", "alg": "ES256", "use": "sig"}]
 }
-users = {x + "@test.invalid": str(uuid4()) for x in ["studio", "guest", "expired", "objects", "places"]}
+users = {x + "@test.invalid": str(uuid4()) for x in ["studio", "guest", "expired", "objects", "places", "corrections"]}
 if os.getenv("STUDIO_RECOVERY_SUBJECT"):
     from uuid import UUID
 
