@@ -140,7 +140,10 @@ class Cover:
         i, j = np.floor((np.array([x0, y0]) - self.sheet.corner) * FINE).astype(int)
         k, m = np.ceil((np.array([x1, y1]) - self.sheet.corner) * FINE).astype(int)
         wide = steps + 1
-        part = slice(max(0, j - wide), m + wide), slice(max(0, i - wide), k + wide)
+        part = (
+            slice(max(0, j - wide), max(0, m + wide)),
+            slice(max(0, i - wide), max(0, k + wide)),
+        )
         labels = self.rooms[color][part]
         if not labels.any():
             return []
@@ -231,6 +234,8 @@ class Cover:
         color, sheet = self.color[b], self.sheet
         ends = np.array([start, goal])
         at = np.round((ends - sheet.corner) * FINE - 0.5).astype(int)
+        if (at < 0).any() or (at >= sheet.size).any():
+            return None  # Beyond every covering shape nothing is hidden.
         around = round(min(AROUND + 0.5 * far, 12) * FINE)
         (i, j), (k, m) = at.min(axis=0) - around, at.max(axis=0) + around + 1
         part = slice(max(0, j), m), slice(max(0, i), k)

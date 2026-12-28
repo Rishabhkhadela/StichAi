@@ -1,5 +1,7 @@
 """Ways below later thread instead of cuts, and the estimate of the sewing time."""
 
+from dataclasses import replace
+
 import pytest
 from shapely.geometry import LineString, box
 from stitchai_engine import design_modes, hidden_ways, sewing_time
@@ -11,6 +13,7 @@ from stitchai_engine.object_graph import (
     Intent,
     ObjectGraph,
     Relation,
+    Stroke,
     apply_edits,
     polygon_record,
 )
@@ -114,6 +117,43 @@ def test_a_way_that_could_be_seen_stays_a_cut(case):
     after, _ = digitize(apply_edits(design(**case), HIDE))
     assert cuts(after) == cuts(before)
     assert not any("hidden_way" in p["object"] for p in after["plans"])
+
+
+@pytest.mark.parametrize("x", [-26, 26])
+def test_a_line_beyond_every_covering_shape_keeps_its_cut(x):
+    """Lines lie outside the map of the covers, on either side."""
+    line = LineString([(x, -4), (x, 4)]).segmentize(0.4)
+    graph = replace(
+        design(),
+        objects=(
+            EmbroideryObject(
+                "line",
+                "line",
+                "line_drawing",
+                "blue",
+                None,
+                (Stroke(0, 1, tuple(line.coords), (0.5,) * len(line.coords)),),
+                Evidence(1.0),
+                Intent("double_running"),
+            ),
+            *design().objects,
+        ),
+    )
+    plans = {p["object"]["id"]: p for p in digitize(graph)[0]["plans"]}
+    cover = hidden_ways.Cover(
+        {o.id: o for o in graph.objects},
+        plans,
+        ["color-blue", "color-sky"],
+        {f"color-{k}": v for k, v in graph.colors.items()},
+    )
+    for a, b, start, goal in (
+        ("left", "line", (-10.0, 0.0), (float(x), 0.0)),
+        ("line", "right", (float(x), 0.0), (10.0, 0.0)),
+    ):
+        assert cover.way(a, b, start, goal) is None
+    done, _ = digitize(apply_edits(graph, HIDE))
+    assert done["status"] == "supported"
+    assert sum("hidden_way" in p["object"] for p in done["plans"]) <= 1
 
 
 def test_nothing_is_hidden_without_the_decision():
