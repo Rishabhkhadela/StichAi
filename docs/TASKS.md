@@ -255,7 +255,7 @@ Open engineering work:
 - [x] Give a pale thread the color that the picture shows. Columbine has its files again, and the limit of 15 did not change.
 - [x] Give small accents a thread of their own. The flower centers of r04 are gold again.
 - [x] Reach a small thread that lies far apart by sewing it in two visits. It costs a stop, and the user has to ask for it.
-- [ ] Name a design as doubtful when many of its colors are lost, as in r02.
+- [x] Name a design as doubtful when many of its colors are lost, as in r02. The visual check `perceptual-1` compares the picture with the stitches, and the Studio shows the places.
 - [x] Compare all 30 complex pictures again after the work on large designs and pale parts. See ADVANCED_SCALABLE_SEMANTIC_DIGITIZING.md: all 30 convert, 22 give experimental files, 5 more after a confirmation.
 - [ ] Run `notebooks/FOREGROUND_T4.ipynb` once on a real T4. It was only read and checked here.
 - [x] Bring the designs above 180 s and the median time down. Alone, every design of the 30 now stays below 180 s, and the median is below 60 s. The profile is flat, so more needs work on several parts.
@@ -265,10 +265,10 @@ Open engineering work:
 - [x] Give the dark cloth between small dark red flowers back, as in patchwork. See PROFESSIONAL_EMBROIDERY_QUALITY_AND_FINAL_DIGITAL_QUALIFICATION.md for what is still lost.
 - [ ] Owner's decision on reference B: the two missing "dots" are places where black lines cross. Two candidates exist, one with dots and a better one that continues the lines. The approved version is unchanged.
 - [ ] A person has to look at the openings in `datasets/complex_artwork/opening_review.json`. So far two AI readers did.
-- [ ] Draw a missed line or dot in the Studio. The engine accepts such an edit already.
+- [x] Draw a missed line, area or opening in the web Studio, extend and join lines, move an outline, choose thread and stitches. Each correction gets new stitches and all checks.
 - [x] Try every offered change before it is offered, so that a changed version can still be sewn.
 - [ ] Finish the complete job of a design with about 1,900 shapes within 180 s. The conversion of patchwork fits, but the checks and previews after it do not.
 - [ ] Read a picture once for all of its versions. Each changed version and each search for more stops reads it again, up to two minutes for a large design. On the development computer this puts r07 above 180 s.
-- [ ] Say in the size table when a larger design would pass 2,000 shapes. Patchwork from 125 mm and coral from 150 mm are refused.
+- [x] Say in the size table when a larger design would pass 2,000 shapes. Patchwork from 125 mm and coral from 150 mm are refused.
 - [x] Let a person decide each disputed place as artwork or cloth, in both Studios.
 - [x] Offer three ways to sew one artwork, with sizes and the kind of every tiny mark.
