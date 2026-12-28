@@ -193,12 +193,12 @@ def convert(
     `first` receives the first plan of every object, see `digitize`. `shelf` keeps the
     reading of the picture for later versions, see `readings`. The result is the same.
     """
-    with _rare_collection():
+    with rare_collection():
         return _convert(raw, cfg, name, revisions, progress, first, shelf)
 
 
 @contextmanager
-def _rare_collection():
+def rare_collection():
     """Python looks for unused rings of objects less often during a conversion.
 
     A large design holds millions of small objects that all stay in use. Searching them

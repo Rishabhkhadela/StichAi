@@ -839,9 +839,14 @@ def sequence_hint(graph):
 
     spots = {o.id: middle(o) for o in graph.active}
     left = {o.id: o for o in graph.active}
+    above = {k: [] for k in below}
+    for k, lower in below.items():
+        for v in lower:
+            above[v].append(k)
+    waits = {k: len(lower) for k, lower in below.items()}
     out, here, color = [], None, None
     while left:
-        ready = [o for k, o in left.items() if not below[k] & left.keys()]
+        ready = [o for k, o in left.items() if not waits[k]]
         same = [o for o in ready if o.color == color]
         if not same:
             # Prefer the color that can finish the most objects now.
@@ -868,6 +873,8 @@ def sequence_hint(graph):
         out.append(o)
         here = spots[o.id]
         del left[o.id]
+        for k in above[o.id]:
+            waits[k] -= 1
     return out
 
 

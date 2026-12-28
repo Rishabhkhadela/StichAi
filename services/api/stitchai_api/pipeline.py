@@ -19,6 +19,7 @@ from stitchai_engine.image import load_image
 from stitchai_engine.layered import plan, profile
 from stitchai_engine.machine_export import Profile, compile_export
 from stitchai_engine.models import PreprocessConfig
+from stitchai_engine.object_conversion import rare_collection
 from stitchai_engine.recent import forget_all
 from stitchai_engine.recovery import full_fill
 from stitchai_engine.reliability import features, preprocess, select_satin, simplify
@@ -168,7 +169,8 @@ def process(
 ):
     """Report and files of one job. `shelf` keeps object readings for later versions."""
     try:
-        return _processed(data, c, s, stage, export, recovery, shelf)
+        with rare_collection():
+            return _processed(data, c, s, stage, export, recovery, shelf)
     finally:
         # A worker serves many people. Nothing of one job stays for the next one.
         forget_all()

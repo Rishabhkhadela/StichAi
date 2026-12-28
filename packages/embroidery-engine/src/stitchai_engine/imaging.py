@@ -581,6 +581,8 @@ _SIDES = {
     14: ((0, 3),),
 }
 
+_JOINED = np.array([_SIDES.get(k, ((0, 0),))[0] for k in range(16)])
+
 
 def contours(field, level=0.5):
     """Closed iso-lines of a continuous field, in pixel-edge coordinates.
@@ -600,41 +602,42 @@ def contours(field, level=0.5):
     ys, xs = np.nonzero((case > 0) & (case < 15))
     if len(ys) > 400_000:
         raise ImagingLimit("contour budget")
-    follow = {}
-    for y, x, c in zip(ys.tolist(), xs.tolist(), case[ys, xs].tolist()):
-        if c in (5, 10):
-            # Saddle. The cell mean decides whether the two inks are joined.
+    # Every cell joins two of its sides. A saddle joins all four, in two pairs.
+    case = case[ys, xs]
+    sides = _JOINED[case]
+    cells = np.arange(len(ys))
+    saddles = np.flatnonzero((case == 5) | (case == 10))
+    if len(saddles):
+        second = np.empty((len(saddles), 2), dtype=sides.dtype)
+        for n, k in enumerate(saddles.tolist()):
+            # The cell mean decides whether the two inks are joined.
+            y, x = ys[k], xs[k]
             joined = f[y : y + 2, x : x + 2].mean() > 0
-            if c == 5:
+            if case[k] == 5:
                 pairs = ((3, 2), (1, 0)) if joined else ((3, 0), (1, 2))
             else:
                 pairs = ((0, 3), (2, 1)) if joined else ((0, 1), (2, 3))
-        else:
-            pairs = _SIDES[c]
-        for a, b in pairs:
-            follow[(y, x, a)] = (y, x, b)
+            sides[k], second[n] = pairs
+        cells = np.insert(cells, saddles + 1, saddles)
+        sides = np.insert(sides, saddles + 1, second, axis=0)
+    wide = f.shape[1] + 1
+    upright = (f.shape[0] + 1) * wide
 
-    def key(y, x, side):
-        # Shared lattice edge: horizontal edges (0), vertical edges (1).
-        if side == 0:
-            return 0, y, x
-        if side == 2:
-            return 0, y + 1, x
-        if side == 3:
-            return 1, y, x
-        return 1, y, x + 1
+    def key(side):
+        # Shared lattice edge: horizontal edges first, then the vertical ones.
+        y, x = ys[cells] + (side == 2), xs[cells] + (side == 1)
+        return y * wide + x + upright * (side % 2)
 
-    links = {}
-    for (y, x, a), (_, _, b) in follow.items():
-        links[key(y, x, a)] = key(y, x, b)
-
-    def place(k):
-        kind, y, x = k
-        if kind == 0:
-            a, b = f[y, x], f[y, x + 1]
-            return x + a / (a - b) - 0.5, y - 0.5
-        a, b = f[y, x], f[y + 1, x]
-        return x - 0.5, y + a / (a - b) - 0.5
+    first, last = key(sides[:, 0]), key(sides[:, 1])
+    links = dict(zip(first.tolist(), last.tolist()))
+    # Where the line crosses each of these edges.
+    down = first >= upright
+    y, x = np.divmod(first - upright * down, wide)
+    a, b = f[y, x], f[y + down, x + ~down]
+    part = a / (a - b)
+    px = np.where(down, x - 0.5, x + part - 0.5)
+    py = np.where(down, y + part - 0.5, y - 0.5)
+    place = dict(zip(first.tolist(), zip(px.tolist(), py.tolist())))
 
     rings = []
     while links:
@@ -645,7 +648,7 @@ def contours(field, level=0.5):
             ring.append(node)
             node = links.pop(node)
         if len(ring) >= 3:
-            rings.append([place(k) for k in ring])
+            rings.append([place[k] for k in ring])
     return rings
 
 

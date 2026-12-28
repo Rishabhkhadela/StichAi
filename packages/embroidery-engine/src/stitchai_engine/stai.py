@@ -80,8 +80,16 @@ def read_json(path):
 
 
 def make_document(
-    name, plans, settings=None, constraints=None, threads=None, artwork=None
+    name,
+    plans,
+    settings=None,
+    constraints=None,
+    threads=None,
+    artwork=None,
+    *,
+    sealed=True,
 ):
+    """Same plans and settings, same bytes. `sealed` adds the document's checksum."""
     if not isinstance(name, str) or not name.strip() or not plans:
         raise ValueError("design name and source plans required")
     cfg = SequencingConfig(**(settings or {}))
@@ -175,8 +183,23 @@ def make_document(
         ):
             raise ValueError("invalid portable artwork reference")
         payload["artwork"] = artwork
-    payload["sha256"] = sha256(canonical(payload)).hexdigest()
+    if sealed:
+        payload["sha256"] = sha256(canonical(payload)).hexdigest()
     return payload
+
+
+def _written(doc):
+    """Canonical bytes of every entry of a document, in the order of its keys."""
+    return {k: canonical(doc[k]) for k in sorted(doc)}
+
+
+def _joined(parts):
+    """The canonical bytes of the document in pieces, so that no second copy is made."""
+    yield b"{"
+    for n, (key, value) in enumerate(parts.items()):
+        yield (b"," if n else b"") + canonical(key) + b":"
+        yield value
+    yield b"}"
 
 
 _verified = ContextVar("verified_stai", default=None)
@@ -203,11 +226,14 @@ def verify(doc):
         or doc.get("version") != "1.0.0"
     ):
         raise ValueError("unsupported STAI format or version")
-    raw = canonical(doc)
-    if len(raw) > WHOLE:
+    written, size, whole = _written(doc), 0, sha256()
+    for piece in _joined(written):
+        size += len(piece)
+        whole.update(piece)
+    if size > WHOLE:
         raise ValueError("native document size limit")
     known = _verified.get()
-    stamp = None if known is None else sha256(raw).digest()
+    stamp = None if known is None else whole.digest()
     if stamp is not None and stamp in known:
         return doc
     expected = make_document(
@@ -217,8 +243,19 @@ def verify(doc):
         doc["constraints"],
         doc["threads"],
         doc.get("artwork"),
+        sealed=False,
     )
-    if canonical(expected) != raw:
+    # The rebuilt document holds the same plans as objects. Only what was derived from
+    # them is written again. Every entry and the checksum have to agree.
+    again = {
+        k: written[k] if k in doc and v is doc[k] else canonical(v)
+        for k, v in sorted(expected.items())
+    }
+    check = sha256()
+    for piece in _joined(again):
+        check.update(piece)
+    again["sha256"] = canonical(check.hexdigest())
+    if again != written:
         raise ValueError("unsupported schema, integrity or source/stream disagreement")
     if stamp is not None and len(known) < 4:
         _verified.set(known | {stamp})

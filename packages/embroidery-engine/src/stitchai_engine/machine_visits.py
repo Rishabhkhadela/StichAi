@@ -336,10 +336,7 @@ def visits(graph, document, profile, *, first=None, most=6, progress=lambda *_: 
     except GraphError:
         return None
     # Only thread names changed, so every plan holds.
-    known = {
-        o.id: (o, _recolored(dict(plans[o.id], color="color-" + o.color)))
-        for o in now.active
-    }
+    known = {o.id: (o, _recolored(plans[o.id], "color-" + o.color)) for o in now.active}
     doc, _ = digitize(now, known=known, progress=progress)
     if long_moves(doc, profile):
         return None
@@ -357,9 +354,11 @@ def visits(graph, document, profile, *, first=None, most=6, progress=lambda *_: 
     return edits, now, doc, facts
 
 
-def _recolored(plan):
+def _recolored(plan, color):
     """The same plan under the name of another visit."""
-    color = plan["color"]
+    if plan["color"] == color:
+        # Most objects keep their thread. A copy of each would double a large design.
+        return plan
 
     def walk(v):
         if isinstance(v, dict):
@@ -371,7 +370,7 @@ def _recolored(plan):
             return type(v)(walk(x) for x in v)
         return v
 
-    return dict(plan, layers=walk(plan["layers"]))
+    return dict(plan, color=color, layers=walk(plan["layers"]))
 
 
 def offer(graph, document, profiles=("brother-pr1050x-j5",), **settings):

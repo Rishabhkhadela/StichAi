@@ -2621,18 +2621,25 @@ class _Builder:
         for o in self.objects:
             known = self.plans.get(o.id)
             if known and known[1]["layers"]:
-                path = known[1]["layers"][0]["paths"][-1]["needle_positions"]
-                out[o.id] = linework.imprint([(q["x_mm"], q["y_mm"]) for q in path])
+                out[o.id] = self.prints[o.id]
         return out
 
     # First plan of every object that was tried, or None for the older readings.
     plans = None
+    # Area under the thread of each of these plans.
+    prints = None
 
     def plan(self, o):
         from . import object_digitizer
 
-        self.plans[o.id] = o, object_digitizer.plan_object(o)
-        return _filled(self.plans[o.id][1])
+        plan = object_digitizer.plan_object(o)
+        self.plans[o.id] = o, plan
+        self.prints = self.prints or {}
+        if plan["layers"]:
+            # Measured a moment ago. Later it would have to be calculated again.
+            path = plan["layers"][0]["paths"][-1]["needle_positions"]
+            self.prints[o.id] = linework.imprint([(q["x_mm"], q["y_mm"]) for q in path])
+        return _filled(plan)
 
     def fit_all(self, inks, since=0):
         """Divide every object from number `since` on that no stitch path fills.
@@ -2720,11 +2727,11 @@ class _Builder:
         """The object with a run closer to its edge, if that covers more of it."""
         if o.intent.close_edge:
             return o
-        plan = self.plans[o.id]
+        plan, area = self.plans[o.id], self.prints.get(o.id)
         other = replace(o, intent=replace(o.intent, close_edge=True))
         if self.plan(other) > before:
             return other
-        self.plans[o.id] = plan
+        self.plans[o.id], self.prints[o.id] = plan, area
         return o
 
     def curl(self, o, ink):

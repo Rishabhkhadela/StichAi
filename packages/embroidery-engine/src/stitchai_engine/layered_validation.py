@@ -45,9 +45,14 @@ def validate(
     from shapely.ops import nearest_points
 
     radius_limit = min(cfg.max_compensation, max(cfg.left, cfg.right)) + 1e-8
-    residual = geom.difference(original.buffer(radius_limit))
     overflow = 0.0
-    for patch in components(residual):
+    # Without compensation both are one shape, and nothing lies beyond it.
+    residual = (
+        ()
+        if geom is original
+        else components(geom.difference(original.buffer(radius_limit)))
+    )
+    for patch in residual:
         if patch.is_empty:
             continue
         anchor = nearest_points(original, patch.representative_point())[0].coords[0]
@@ -70,7 +75,10 @@ def validate(
     ]:
         errors.append("incomplete layer order")
     for i, l in enumerate(layers):
-        guard = shape(l.permitted_geometry).intersection(geom).buffer(1e-8)
+        guard = shape(l.permitted_geometry)
+        if not guard.equals_exact(geom):
+            guard = guard.intersection(geom)
+        guard = guard.buffer(1e-8)
         prepare(guard)
         seen = Counter()
         if i != l.order:

@@ -14,6 +14,7 @@ import numpy as np
 from shapely import STRtree, points
 
 from .imaging import components, distance, rim, window_max
+from .recent import Recent
 
 
 @dataclass(frozen=True)
@@ -334,6 +335,19 @@ def _trace(skeleton):
     return centers, chains
 
 
+_WINDOWS = Recent(200)
+
+
+def _window(n, sigma):
+    """Neighbors of each of `n` points, their weights and the sum of these."""
+    radius = max(1, math.ceil(3 * sigma))
+    offsets = np.arange(-radius, radius + 1)
+    index = np.arange(n)[:, None] + offsets[None]
+    room = np.minimum(np.arange(n), np.arange(n)[::-1])[:, None]
+    weight = np.exp(-0.5 * (offsets[None] / sigma) ** 2) * (np.abs(offsets) <= room)
+    return np.clip(index, 0, n - 1), weight[..., None], weight.sum(axis=1)[:, None]
+
+
 def smooth(points, sigma, *, closed=False, anchors=True):
     """Arc-length Gaussian smoothing of a dense chain. Endpoints stay fixed.
 
@@ -354,11 +368,9 @@ def smooth(points, sigma, *, closed=False, anchors=True):
         index = (np.arange(m)[:, None] + offsets[None]) % m
         out = (ring[index] * weight[None, :, None]).sum(axis=1) / weight.sum()
         return np.vstack([out, out[:1]])
-    index = np.arange(n)[:, None] + offsets[None]
-    room = np.minimum(np.arange(n), np.arange(n)[::-1])[:, None]
-    weight = np.exp(-0.5 * (offsets[None] / sigma) ** 2) * (np.abs(offsets) <= room)
-    index = np.clip(index, 0, n - 1)
-    out = (p[index] * weight[..., None]).sum(axis=1) / weight.sum(axis=1)[:, None]
+    window = _window(n, sigma) if n > 300 else None
+    index, weight, total = window or _WINDOWS.get((n, sigma), lambda: _window(n, sigma))
+    out = (p[index] * weight).sum(axis=1) / total
     if anchors:
         out[0], out[-1] = p[0], p[-1]
     return out
@@ -414,6 +426,26 @@ def recenter(points, density, reach, *, closed=False):
     return moved
 
 
+# A thin shape is traced twice in a row, without and with its shades of gray.
+_MIDDLES = Recent(2)
+
+
+def _middle(mask, minimum_pixels):
+    """Thinned mask as chains of pixels, with the distance to the edge."""
+    labels, counts = components(mask)
+    specks = [int(v) for v in counts[1:] if v < minimum_pixels]
+    if specks:
+        keep = counts >= minimum_pixels
+        keep[0] = False
+        mask = keep[labels]
+    skeleton, _, converged = thin(np.pad(mask, 2))
+    if not converged:
+        raise ValueError("thinning did not converge")
+    radius = distance(mask)
+    skeleton, _ = restore(skeleton[2:-2, 2:-2], mask, radius)
+    return specks, radius, *_trace(skeleton)
+
+
 def build(
     mask,
     *,
@@ -434,24 +466,18 @@ def build(
     continuous faint ink of at least `support` along the way. Every closure is listed.
     """
     mask = np.asarray(mask, dtype=bool)
-    labels, counts = components(mask)
-    specks = [int(v) for v in counts[1:] if v < minimum_pixels]
-    if specks:
-        keep = counts >= minimum_pixels
-        keep[0] = False
-        mask = keep[labels]
-    skeleton, _, converged = thin(np.pad(mask, 2))
-    if not converged:
-        raise ValueError("thinning did not converge")
-    radius = distance(mask)
-    skeleton, _ = restore(skeleton[2:-2, 2:-2], mask, radius)
+    specks, radius, centers, chains = _MIDDLES.get(
+        (mask.shape, np.packbits(mask).tobytes(), minimum_pixels),
+        lambda: _middle(mask, minimum_pixels),
+    )
+    # The steps below move the centers.
+    centers = list(centers)
     h, w = radius.shape
 
     def disc(point):
         x, y = point
         return float(radius[min(int(y), h - 1), min(int(x), w - 1)])
 
-    centers, chains = _trace(skeleton)
     if len(chains) > max_strokes:
         raise ValueError("stroke graph budget")
     edges = []

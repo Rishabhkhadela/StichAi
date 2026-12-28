@@ -432,15 +432,25 @@ def read_inputs(plans, cfg, constraints):
     for a, b in region_edges:
         following[a].add(b)
     reachable = {}
-    for region in geoms:
-        pending = list(following[region])
-        visited = set()
-        while pending:
-            nxt = pending.pop()
-            if nxt not in visited:
-                visited.add(nxt)
-                pending.extend(following[nxt] - visited)
-        reachable[region] = visited
+
+    def ordered(a, b):
+        """Whether a declared order already decides which of two regions comes first."""
+        if a in place and b in place:
+            # Each region of the unbroken order follows the one before it.
+            return a != b
+        for start, goal in ((a, b), (b, a)):
+            if start not in reachable:
+                pending, visited = list(following[start]), set()
+                while pending:
+                    nxt = pending.pop()
+                    if nxt not in visited:
+                        visited.add(nxt)
+                        pending.extend(following[nxt] - visited)
+                reachable[start] = visited
+            if goal in reachable[start]:
+                return True
+        return False
+
     near = defaultdict(list)
     for i, (a, g) in enumerate(geoms.items()):
         others = (
@@ -454,7 +464,7 @@ def read_inputs(plans, cfg, constraints):
         for b in others:
             near[a].append(geoms[b])
             near[b].append(g)
-            if b in reachable[a] or a in reachable[b]:
+            if ordered(a, b):
                 continue
             if g.intersection(geoms[b]).area > 1e-8:
                 reviews.append(f"unresolved overlap {a}/{b}")

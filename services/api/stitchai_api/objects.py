@@ -1,7 +1,9 @@
 """Object interpretation behind the same report, files and gates as the region path."""
 
+import gc
 import json
 import math
+import pickle
 from dataclasses import replace
 from time import perf_counter
 
@@ -242,6 +244,9 @@ def process_objects(data, c, s, stage, export, *, why="chosen by user", shelf=No
         if any(k in text for k in ("budget", "limit", "more than", "too many")):
             raise Problem("RESOURCE_LIMIT_EXCEEDED", 413) from error
         raise Problem("UNSUPPORTED_GEOMETRY") from error
+    if wanted:
+        # Needed again at the end. Packed, the plans take a small part of the memory.
+        first = pickle.dumps(first, pickle.HIGHEST_PROTOCOL)
     graph, doc = result.graph, result.document
     limit(len(doc["commands"]) <= s.events)
     tick("validating_geometry", canonical(doc["commands"]))
@@ -265,13 +270,6 @@ def process_objects(data, c, s, stage, export, *, why="chosen by user", shelf=No
     limits = size_limits.analyse(data, graph, doc, result.audit, seen=seen)
     rows = mark_meaning.classify(None, graph, doc, seen, dots=True)
     offered = design_modes.proposals(graph, limits, seen, doc, rows)
-    looked = None
-    if wanted:
-        more = machine_visits.offer(
-            graph, doc, profiles=(wanted,), first=first, progress=progress
-        )
-        looked = dict(profile=wanted, found=more is not None)
-        offered += [more] if more else []
     review = design_modes.review(
         graph,
         doc,
@@ -282,7 +280,8 @@ def process_objects(data, c, s, stage, export, *, why="chosen by user", shelf=No
         hoop=(c.hoop_width, c.hoop_height),
         rows=rows,
     )
-    files["review.json"] = canonical(dict(review, visits=looked))
+    # Written below. The place in the list of files stays the same.
+    files["review.json"] = b""
     files["look.png"] = png(perceptual.drawn(seen, graph))
     look = review["look"]
     look = dict(
@@ -291,11 +290,25 @@ def process_objects(data, c, s, stage, export, *, why="chosen by user", shelf=No
         likeness=look.get("likeness"),
         major=sorted({f["kind"] for f in look["findings"] if f["major"]}),
     )
-    first = rows = review = None
+    rows = None
     ways = source_direction.look(doc, seen)
     direction = source_direction.compare(doc, seen, ways)
     files["direction.png"] = png(source_direction.picture(ways))
     del seen, ways
+    looked = None
+    if wanted:
+        # This plans the whole design a second time. The picture steps above need a lot
+        # of memory of their own, so the two never come together.
+        first = pickle.loads(first)
+        more = machine_visits.offer(
+            graph, doc, profiles=(wanted,), first=first, progress=progress
+        )
+        looked = dict(profile=wanted, found=more is not None)
+        review["proposals"] += [more] if more else []
+        first = None
+        gc.collect()
+    files["review.json"] = canonical(dict(review, visits=looked))
+    review = None
     files["segmented.png"] = png(_picture(graph, pre.image.size))
     tick("validating_export", native)
     status, reason = "NOT_REQUESTED", None
