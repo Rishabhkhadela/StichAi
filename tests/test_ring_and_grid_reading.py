@@ -359,3 +359,23 @@ def test_a_gap_or_another_thread_is_never_joined(b):
     a = line("a", [(0, 0), (10, 0)])
     done, _, report = hidden_travel.join([a, b], [])
     assert len(done) == 2 and report["touching_joined"] == 0
+
+
+@pytest.mark.parametrize("drawn", [False, True])
+def test_only_a_pale_field_with_a_drawing_is_an_artwork_card(drawn):
+    im = Image.new("RGB", (600, 600), "white")
+    d = ImageDraw.Draw(im)
+    d.rectangle((100, 100, 380, 380), fill=(235, 150, 150))
+    if drawn:
+        d.ellipse((200, 200, 260, 260), fill=(20, 20, 20))
+    else:
+        d.rectangle((420, 100, 520, 380), fill=(40, 70, 160))
+    assert len(imaging.find_panels(im)) == drawn
+    if not drawn:
+        out = io.BytesIO()
+        im.save(out, "PNG")
+        graph = interpret.interpret(
+            out.getvalue(), interpret.InterpretConfig(width_mm=42.0)
+        )
+        # The pale field belongs to the artwork, beside the blue one.
+        assert len(graph.colors) == 2 and len(graph.active) == 2

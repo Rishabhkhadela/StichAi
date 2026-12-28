@@ -726,6 +726,9 @@ def find_panels(image, *, minimum=0.08):
         plain = (np.abs(rim - base).max(axis=1) <= 40).mean()
         if base.min() < 150 or plain < 0.6:
             continue
+        if (np.abs(inner - base).max(axis=2) > 24).mean() < 0.0005:
+            # Nothing is drawn on it. It is a pale shape of the artwork itself.
+            continue
         found.append(
             Panel(
                 (int(x0), int(y0), int(x1), int(y1)),
