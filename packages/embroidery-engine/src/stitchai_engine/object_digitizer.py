@@ -1183,6 +1183,11 @@ def _hide(cover, objects, plans, a, b, entry, fabric, inset=hidden_ways.INSET):
         return None
     if soft and not any(i["code"] == "density" for i in plan["issues"]):
         return None
+    if (
+        plan["strategy"] != "running"
+        and hidden_ways.covered(whole, [*way, *path[1:]]) < TARGET + 0.001
+    ):
+        return None  # No machine file could be written. The cut stays.
     info = dict(plan["object"])
     info["hidden_way"] = dict(
         after=a,

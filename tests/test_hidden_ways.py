@@ -3,8 +3,10 @@
 from dataclasses import replace
 
 import pytest
-from shapely.geometry import LineString, box
+from shapely.geometry import LineString, box, shape
 from stitchai_engine import design_modes, hidden_ways, sewing_time
+from stitchai_engine.controller import compile_controller
+from stitchai_engine.machine_export import Profile
 from stitchai_engine.object_digitizer import digitize
 from stitchai_engine.object_graph import (
     EmbroideryObject,
@@ -154,6 +156,23 @@ def test_a_line_beyond_every_covering_shape_keeps_its_cut(x):
     done, _ = digitize(apply_edits(graph, HIDE))
     assert done["status"] == "supported"
     assert sum("hidden_way" in p["object"] for p in done["plans"]) <= 1
+
+
+def test_a_way_is_judged_like_the_machine_file(monkeypatch):
+    done, _ = digitize(apply_edits(design(), HIDE))
+    (plan,) = [p for p in done["plans"] if "hidden_way" in p["object"]]
+    points = [
+        (q["x_mm"], q["y_mm"])
+        for q in plan["layers"][0]["paths"][0]["needle_positions"]
+    ]
+    info = compile_controller(done, "brother-pr1050x-j8", Profile(width=60, height=40))
+    found = hidden_ways.covered(shape(plan["original"]), points)
+    assert found == pytest.approx(info[4]["coverage"][plan["region"]], abs=1e-9)
+    # A way that would leave the design without a machine file is not used.
+    monkeypatch.setattr(hidden_ways, "covered", lambda *_: 0.9505)
+    refused, _ = digitize(apply_edits(design(), HIDE))
+    assert cuts(refused) == cuts(done) + 1
+    assert not any("hidden_way" in p["object"] for p in refused["plans"])
 
 
 def test_nothing_is_hidden_without_the_decision():

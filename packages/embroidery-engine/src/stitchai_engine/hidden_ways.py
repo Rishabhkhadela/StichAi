@@ -15,6 +15,7 @@ import heapq
 import math
 
 import numpy as np
+import shapely
 from PIL import Image, ImageDraw
 from shapely import STRtree, prepare, union_all
 from shapely.geometry import LineString, Point
@@ -391,6 +392,18 @@ def corridor(points, polygon):
         raise ValueError("the way does not meet its object")
     prepare(whole)
     return whole
+
+
+def covered(whole, points):
+    """Share of the region below the thread, as the machine file is judged later.
+
+    Files hold positions of 0.1 mm. The ends of a way are not fully below its thread,
+    and that can take a tiny object under the limit that every file has to pass.
+    """
+    p = np.round(np.asarray(points, dtype=float), 1)
+    steps = np.stack([p[:-1], p[1:]], axis=1)[(p[1:] != p[:-1]).any(axis=1)]
+    thread = shapely.buffer(shapely.linestrings(steps), THREAD / 2, cap_style="flat")
+    return whole.intersection(union_all(thread)).area / whole.area
 
 
 def showing(steps, bounds, drawn):
