@@ -66,7 +66,7 @@ One job is planned with 768 MB. The highest measured use was 783 MB, so leave so
 
 - [ ] No new jobs, and none under way: `durable_jobs` in the report of step 7 shows no `QUEUED`, `RUNNING` or `CANCEL_REQUESTED`.
 - [ ] Note the release and the revision: `git rev-parse HEAD` and `alembic current`.
-- [ ] Save the database, with tools at least as new as the server:
+- [ ] Save the database, with `pg_dump` and `pg_restore` of the same main version as the server. Older tools refuse a newer server. Tools from 17 on write a setting that a server up to 16 refuses on restore (`transaction_timeout`, **tested** with 17 and 14):
 
   ```bash
   pg_dump -Fc --no-owner -n stitchai -f stitchai-before-004.dump "$BACKUP_URL"

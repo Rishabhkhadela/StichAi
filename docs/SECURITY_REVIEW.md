@@ -1,6 +1,6 @@
 # Security review of 2026-12-28
 
-Scope: the Pillow warning and the findings of the secret scan that stop the GitHub checks. Nothing was suppressed, no history was changed, and nothing was pushed for this review.
+Scope: the Pillow warning and the findings of the secret scan that stop the GitHub checks. No history was changed. On 2026-12-29 the owner approved the one exception and the run of the scan tool that are described below.
 
 ## The Pillow warning
 
@@ -26,14 +26,14 @@ Scope: the Pillow warning and the findings of the secret scan that stop the GitH
 **What can be done**
 
 1. Move to the fixed release on the day it exists. The lock files, `pip-audit` and the hashes of the libraries in kept readings then change together, and the byte comparison of the historical files has to run again.
-2. Until then the package check on GitHub stays red. An exception for this one advisory is defensible for the reasons above, but it is a change of a security check. It waits for the owner's decision.
+2. Until then the package check on GitHub skips this one advisory by its number, `--ignore-vuln GHSA-rr9w-vmjp-9cg9` in `.github/workflows/backend.yml`. The owner approved that on 2026-12-29 for the reasons above. On that day PyPI still named no fixed version, and none of the other 45 locked packages had a warning. Every other advisory still stops the check. The exception goes away with the fixed release.
 3. An older Pillow is no way out. All of them are affected.
 
 ## The secret scan
 
 The scan on GitHub (`detect-secrets` 1.5.0) compares the committed files with a list of reviewed findings, `infrastructure/secret-fingerprints.json`. Data files that were added since the list was made contain new checksums, so the scan stops.
 
-`detect-secrets` is not installed on this computer. The review below used its published limits instead: quoted hexadecimal text above 3.0 bits per character, quoted base64 text above 4.5 bits, names such as password, secret or token with a quoted value, and fixed patterns for the keys of common providers. **It is not the tool itself**, so the final list has to come from a run of the tool.
+The first review, on 2026-12-28, was made without the tool and used its published limits instead: quoted hexadecimal text above 3.0 bits per character, quoted base64 text above 4.5 bits, names such as password, secret or token with a quoted value, and fixed patterns for the keys of common providers. It was stricter than the tool, which leaves out lock files. The run of the tool itself is described at the end of this section.
 
 Result: 1,013 committed files, 1,064 findings, 327 of them in the reviewed list, 737 not, in 35 files. Each of the 737 was put into a class by its place and name.
 
@@ -55,7 +55,15 @@ The addresses with a password:
 
 **No real credential was found, so nothing has to be rotated.** Key files, `.env` files and account files were never committed in any branch. The four committed `*.env.example` files hold empty or local values.
 
-What remains is to run the tool once, compare its list with this table, and add the reviewed checksums to `infrastructure/secret-fingerprints.json`. That needs the download of `detect-secrets` 1.5.0, which waits for the owner's decision.
+**The run of the tool, 2026-12-29.** `detect-secrets` 1.5.0 ran on the committed files in an environment of its own, without asking any provider online. It found 429 places. 312 were in the reviewed list, 117 were not, in 27 files:
+
+| Finding | Number | What it is |
+|---|---|---|
+| 64 hexadecimal digits | 110 | SHA-256 of pictures, results, model files and archives, 8 of them in the two notebooks |
+| 40 hexadecimal digits | 5 | Public revisions of models and commits |
+| Made-up test values | 2 | A key of 36 times the letter x and an address on `localhost`, both in `tests/test_release_tools.py` |
+
+All 117 agree with the table above, and none is a credential. Their checksums were added to `infrastructure/secret-fingerprints.json`, and no entry was removed.
 
 ## Kept readings
 

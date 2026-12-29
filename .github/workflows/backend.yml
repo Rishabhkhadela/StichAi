@@ -29,7 +29,18 @@ jobs:
       - run: ruff check --select E4,E7,E9,F,I services/api tests/test_backend.py scripts/*11.py && ruff format --check services/api tests/test_backend.py scripts/*11.py
       - run: mypy --follow-imports=skip --ignore-missing-imports services/api/stitchai_api/config.py
       - run: alembic upgrade head && alembic check && alembic downgrade base && alembic upgrade head
+      - name: Database tools of the server's own version
+        run: |
+          # A newer pg_dump writes settings that an older server refuses on restore.
+          mkdir -p /tmp/pg16
+          for tool in pg_dump pg_restore; do
+            printf '#!/bin/sh\nexec docker run --rm --network host --user "$(id -u):$(id -g)" -e PGPASSWORD -v /tmp:/tmp --entrypoint %s postgres:16-alpine "$@"\n' "$tool" > "/tmp/pg16/$tool"
+            chmod +x "/tmp/pg16/$tool"
+            "/tmp/pg16/$tool" --version
+          done
       - run: python -m pytest -q
+        env:
+          STITCHAI_PG_BIN: /tmp/pg16
       - run: python -c "import json; from stitchai_api.main import app; print(json.dumps(app.openapi()))" > openapi.json
       - run: cp .env.example .env && POSTGRES_PASSWORD=ephemeraltest docker compose config --quiet && docker build -t stitchai-test . && docker build -f apps/web/Dockerfile -t studio-test .
       - uses: actions/setup-node@v4
@@ -56,6 +67,8 @@ jobs:
           python -m venv /tmp/stitch-scans
           /tmp/stitch-scans/bin/pip install pip-audit==2.10.1 detect-secrets==1.5.0
           export PATH="/tmp/stitch-scans/bin:$PATH"
-          pip-audit -r services/api/runtime.lock --no-deps --disable-pip
+          # One exception, approved by the owner on 2026-12-29: ImageMath in Pillow, no fixed
+          # release, never used here. Remove it with the fix. See docs/SECURITY_REVIEW.md.
+          pip-audit -r services/api/runtime.lock --no-deps --disable-pip --ignore-vuln GHSA-rr9w-vmjp-9cg9
           python scripts/check-secrets121.py
           npm --prefix apps/web audit --audit-level=high

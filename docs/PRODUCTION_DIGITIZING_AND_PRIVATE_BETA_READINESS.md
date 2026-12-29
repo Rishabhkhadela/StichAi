@@ -1,6 +1,6 @@
 # Production digitizing and private beta readiness
 
-2026-12-29. Work under the directive "Production-Grade Digitizing, Perceptual Fidelity and Private Beta Readiness", from commit `a99ea02`. **Nothing was sewn or deployed, no change of artwork was approved, and `main` on GitHub is unchanged at `fd4a6d7`.** The branch `feat/object-graph-digitizing` appeared on GitHub on 2026-12-28 at 15:23, up to `1aea083`. That push was not made by this work; it looks like VS Code's publish button.
+2026-12-29. Work under the directive "Production-Grade Digitizing, Perceptual Fidelity and Private Beta Readiness", from commit `a99ea02`. **Nothing was sewn or deployed, no change of artwork was approved, and no artwork was published.** The owner approved the push to `main` on 2026-12-29, after this work was finished. The branch `feat/object-graph-digitizing` appeared on GitHub on 2026-12-28 at 15:23, up to `1aea083`. That push was not made by this work; it looks like VS Code's publish button.
 
 These are development results on 30 known pictures at 100 mm. They say nothing about new artwork.
 
@@ -204,8 +204,8 @@ Two AI readers judged the openings, not a person. A package for a person is read
 
 [SECURITY_REVIEW.md](SECURITY_REVIEW.md) has the details.
 
-* **Pillow 13.0.0** has one open warning (GHSA-rr9w-vmjp-9cg9, CVE-2026-137940). No fixed version was named. StitchAI does not use the faulty function, and a test keeps it so. Nothing was suppressed.
-* **Secret scan:** 737 findings outside the reviewed list were checked. None is a real credential. They are checksums, revisions, names and test addresses. The review used the published rules of the tool, not the tool itself.
+* **Pillow 13.0.0** has one open warning (GHSA-rr9w-vmjp-9cg9, CVE-2026-137940). No fixed version was named. StitchAI does not use the faulty function, and a test keeps it so. With the owner's approval of 2026-12-29 GitHub's package check skips this one advisory, and no other. See SECURITY_REVIEW.md.
+* **Secret scan:** 737 findings outside the reviewed list were checked. None is a real credential. They are checksums, revisions, names and test addresses. On 2026-12-29 the tool itself ran too. It found 117 places outside the list, all of them public checksums or made-up test values, and they were added to the list.
 
 ## Private hosting
 
@@ -251,11 +251,11 @@ The last repairs touch only the hidden ways of Production and the speed of the v
 5. **Seven pale designs** wait for a person's confirmation: tulip, cipher, elephant, pencil, spray, r01, r04. They were not confirmed automatically.
 6. **Answers of the owner:** reference B, the opening package, the closer shades, the unseen artwork, the T4 notebook.
 7. **A private Linux host** with containers, Supabase and HTTPS. None of that could be tried here.
-8. **GitHub's checks stay red** until the owner decides on the Pillow warning and the reviewed checksums.
+8. **GitHub's checks** were red for `1aea083`. The local restore test failed there, because GitHub's computers now bring the tools of PostgreSQL 18 while the server is version 16. The same fault was shown here with the tools of 17 and a server of 14 (`unrecognized configuration parameter "transaction_timeout"`). The check now uses the tools of the server's own version, and the deployment checklist says the same for real backups.
 
 ## Commits
 
-Up to `1aea083` they are also on GitHub, in the branch and not in `main`. The later ones are only local.
+All of them go to `main` with the push the owner approved on 2026-12-29.
 
 * `561b533` Read a pale field without a drawing as artwork, not as an empty card
 * `5cefec7` Check what the eye sees, hide thread ways, keep readings, draw corrections
@@ -273,6 +273,7 @@ Up to `1aea083` they are also on GitHub, in the branch and not in `main`. The la
 * `49e994c` Make the visual check fast on large designs, with equal results
 * `a735229` Visual check: keep the quick way exact for any lightness
 * `1e0486c` Report: production digitizing and private beta readiness
+* `6730c4e` Report: say what is on GitHub
 
 ## Where everything is
 
