@@ -93,8 +93,10 @@ def _within(colors, middle, most):
     that alone, and the rest of the formula is not needed for them.
     """
     tone = colors[:, 0]
-    # The part in lightness is divided by 1.75 at the most.
-    maybe = np.flatnonzero(np.abs(tone - np.float32(middle[0])) <= 1.75 * most + 0.01)
+    # The part in lightness is divided by this at the most.
+    far = max(abs(float(k) - 50) for k in (tone.min(), tone.max(), middle[0]))
+    widest = most * (1 + 0.015 * far) + 0.01
+    maybe = np.flatnonzero(np.abs(tone - np.float32(middle[0])) <= widest)
     tone = tone[maybe]
     level = (tone + np.float32(middle[0])) / 2 - 50
     room = most * (1 + 0.015 * level**2 / np.sqrt(20 + level**2)) + 0.01
