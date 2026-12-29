@@ -267,8 +267,11 @@ Open engineering work:
 - [ ] A person has to look at the openings in `datasets/complex_artwork/opening_review.json`. So far two AI readers did.
 - [x] Draw a missed line, area or opening in the web Studio, extend and join lines, move an outline, choose thread and stitches. Each correction gets new stitches and all checks.
 - [x] Try every offered change before it is offered, so that a changed version can still be sewn.
-- [ ] Finish the complete job of a design with about 1,900 shapes within 180 s. The conversion of patchwork fits, but the checks and previews after it do not.
-- [ ] Read a picture once for all of its versions. Each changed version and each search for more stops reads it again, up to two minutes for a large design. On the development computer this puts r07 above 180 s.
+- [ ] Finish every complete job of a design with about 1,900 shapes within 180 s. Patchwork as drawn now needs 163 s. Its Production version needs 183 s when the picture is read anew, and 86 s with a kept reading.
+- [ ] Bring peacock in Production from 798 MB below 768 MB without leaving out a check.
+- [ ] Bring the first job of r07 safely below 180 s. See PRODUCTION_DIGITIZING_AND_PRIVATE_BETA_READINESS.md for the measured times.
+- [ ] Warn about the color that Production loses before it is chosen, not only afterwards (r03, r04, r07, r09).
+- [x] Read a picture once for all of its versions. A finished reading is kept per workspace, and the median changed version takes 45 s instead of 88 s. The stitches are the same.
 - [x] Say in the size table when a larger design would pass 2,000 shapes. Patchwork from 125 mm and coral from 150 mm are refused.
 - [x] Let a person decide each disputed place as artwork or cloth, in both Studios.
 - [x] Offer three ways to sew one artwork, with sizes and the kind of every tiny mark.

@@ -269,7 +269,7 @@ A qualified operator must supervise every sample.
 * Tracing looks at about 600 by 600 pixels, whatever the size of the design. When a picture shows more than 1,600 shapes and a pixel covers more than 0.2 mm, its colors are read again from up to two million pixels. Other large designs can still lose fine detail.
 * A native file may be up to 32 MB. A document that is larger is written in the shared form of STAI_SCHEMA_V1.md, which takes about a third of the space and says exactly the same.
 * Results on 20 real pictures, with every failure, are in REAL_WORLD_COMPLEX_ARTWORK_CHALLENGE.md.
-* A complete job of a detailed picture takes 35 to 200 seconds on a six-core laptop and up to 730 MB of memory. A changed version or a search for more thread stops can take 220 seconds and 800 MB. Measured times are in PROFESSIONAL_EMBROIDERY_QUALITY_AND_FINAL_DIGITAL_QUALIFICATION.md.
+* A complete job of a detailed picture takes 35 to 200 seconds on a six-core laptop and up to 730 MB of memory. A changed version uses the kept reading and takes about half as long. The most memory measured is 798 MB. Measured times are in PRODUCTION_DIGITIZING_AND_PRIVATE_BETA_READINESS.md.
 * Landings inside split satin no longer line up on the screen. Only a sewn sample shows whether a line is visible on cloth.
 * Digital checks say nothing about pull, puckering, tie security or thread breaks.
 
