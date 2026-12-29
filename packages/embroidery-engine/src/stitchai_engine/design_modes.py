@@ -441,13 +441,27 @@ def _joined(solid, colors, keep, drop):
     return error, float(far.mean()) * b / whole
 
 
+def another_color(colors, a, b):
+    """Whether a person clearly sees two colors where these two threads lie.
+
+    `CLOSE_THREADS` finds the pairs worth a question. It measures with CIE76, which rates
+    a gray beside a pale blue, or a brown beside a dark red, as close. This is the finer
+    CIEDE2000 with the limit of the visual check.
+    """
+    from . import perceptual
+
+    lab = [_lab(np.array([colors[n]], dtype=np.float32)) for n in (a, b)]
+    return bool(perceptual.difference(*lab)[0] >= perceptual.OTHER)
+
+
 def _threads(graph, seen=None):
     """Pairs of threads that look nearly alike, the closest first.
 
     Merging saves one spool. A pair is offered only when every object can change its
     thread, because the rest would keep the spool on the machine. With the picture, the
     thread of the larger solid area stays, and a pair that the comparison would refuse
-    is not offered.
+    is not offered. A pair of clearly different colors says so. No mode ever takes it on
+    its own, see `economized`.
     """
     known = getattr(seen, "merges", None)
     if known and known[0] is graph:
@@ -480,6 +494,7 @@ def _threads(graph, seen=None):
                     far_off=round(far, 4),
                 )
             moved = [o.id for o in graph.active if o.color == drop]
+            other = another_color(graph.colors, drop, keep)
             out.append(
                 dict(
                     key=f"merge_{drop}_into_{keep}",
@@ -494,7 +509,9 @@ def _threads(graph, seen=None):
                     visible_change=(
                         f"{sizes[drop]:.0f} mm² change from rgb {graph.colors[drop]} "
                         f"to rgb {graph.colors[keep]}"
+                        + (". This is clearly another color" if other else "")
                     ),
+                    another_color=other,
                     edits=[dict(op="set_color", object=k, color=keep) for k in moved],
                     details=[dict(objects=moved, edits=list(range(len(moved))))],
                     # A thread is a design decision. It is never part of a candidate.
@@ -731,7 +748,11 @@ def production(raw, better, *, progress=lambda *_: None):
 
 
 def economized(graph, offered):
-    """(changes that work together, the graph with them) from what `economies` found."""
+    """(changes that work together, the graph with them) from what `economies` found.
+
+    A merge into a clearly different color is left to its own button. It would take a
+    color out of the artwork, and one approval of a whole version must not hide that.
+    """
     used, gone, taken, far = [], set(), {}, 0.0
     for p in offered:
         # A merge can use up a thread that another merge was meant to keep or to drop.
@@ -739,6 +760,8 @@ def economized(graph, offered):
         # differences would add up to a color that nobody was asked about.
         drop, keep = p.get("threads") or (None, None)
         if gone & {drop, keep} - {None} or drop in taken:
+            continue
+        if drop is not None and another_color(graph.colors, drop, keep):
             continue
         part, main = p.get("solid_mm2", (0, 0))
         more, off = taken.get(keep, 0) + part, far + p.get("far_off", 0)

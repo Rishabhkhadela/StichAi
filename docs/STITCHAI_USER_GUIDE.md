@@ -14,7 +14,7 @@ Choose *Objects and layers* for a drawing, painting or photograph of embroidery.
 
 1. **Artwork or cloth.** Pale places are outlined on the picture. Answer each one you are sure about. Nothing is chosen for you.
 2. **Which size shows how much.** Compare the widths. The table names the smallest practical one and an advised one that fits the hoop. If the picture is small, a larger design shows its pixels and no new detail.
-3. **Three ways to sew it.** *Maximum Fidelity* is the artwork as read. *Professional Embroidery* enlarges tiny marks and keeps narrow openings visible. *Production Optimized* also joins similar threads and leaves out loose specks. Each one becomes a new version, and the first version stays.
+3. **Three ways to sew it.** *Maximum Fidelity* is the artwork as read. *Professional Embroidery* is recommended for most artwork. It keeps every thread, enlarges tiny marks and keeps narrow openings visible. *Production Optimized* also joins threads that hardly differ and leaves out loose specks. Joining two clearly different colors is always a question of its own. Each one becomes a new version, and the first version stays.
 4. **Check the stitches.** Open Simulation and compare it with your artwork. Approve the version only if you agree with every change. Its machine files open after that.
 5. **A blocked machine setting.** If a movement is too long, choose *Look for an order with more thread stops*. It sews one thread in several visits. The machine then stops more often, and you load the same spool again.
 

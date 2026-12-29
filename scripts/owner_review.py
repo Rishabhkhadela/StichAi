@@ -28,7 +28,7 @@ CHOICES = dict(
     reference=("approved", "candidate-1", "candidate-2"),
     shades=("accept", "reject"),
     pale=("artwork", "cloth"),
-    silver=("leave", "larger", "answer"),
+    silver=("leave", "answer-drawn", "answer-professional"),
 )
 
 
@@ -214,8 +214,23 @@ def build(out, jobs, reference, openings, plan, manifests):
             pictures=[
                 ["Picture", shot("silver", "picture")],
                 ["Stitches now", shot("silver", "drawn")],
+                *(
+                    [
+                        v,
+                        "pictures/"
+                        + _small(
+                            Image.open(jobs / f / "look.png"),
+                            shots / f"silver-{n}.webp",
+                        ),
+                    ]
+                    for n, (v, f) in enumerate(s["pictures"])
+                ),
             ],
-            designs=[design("silver", "drawn")],
+            rows=s["rows"],
+            designs=[
+                design("silver", "drawn"),
+                *(_sha(jobs / f / "design.stai") for _, f in s["pictures"]),
+            ],
         )
     )
     target = out / "openings"

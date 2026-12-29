@@ -43,6 +43,8 @@ export type Proposal = {
   reason: string;
   visible_change: string;
   separate?: boolean;
+  // Two clearly different colors. Only a decision of its own joins them.
+  another_color?: boolean;
   details: Place[];
 };
 export type Question = {
@@ -721,7 +723,7 @@ export function Objects({
           changed={!!review.changes.length}
           approved={approved}
           small={small}
-          savings={economies.length}
+          savings={economies.filter((p) => !p.another_color).length}
           busy={locked}
           make={(mode) => make("candidates", { mode })}
         />

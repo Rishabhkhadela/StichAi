@@ -647,6 +647,29 @@ def test_a_thread_that_took_over_another_one_is_not_given_away():
     assert design_modes.economized(graph, [far])[0] == []
 
 
+def test_no_mode_joins_two_clearly_different_colors():
+    """Gray-green into gray-blue is close by the old measure and another color to the eye."""
+    graph = patch()
+    tones = dict(red=[121, 138, 123], blue=[107, 136, 149])
+    graph = replace(graph, colors=dict(graph.colors, **tones))
+    lab = [
+        design_modes._lab(np.array([c], dtype=np.float32))[0] for c in tones.values()
+    ]
+    assert np.linalg.norm(lab[0] - lab[1]) < design_modes.CLOSE_THREADS
+    offers = design_modes._threads(graph)
+    # A person may still ask for it. The offer says what it does.
+    assert [p["another_color"] for p in offers] == [True]
+    assert "clearly another color" in offers[0]["visible_change"]
+    assert design_modes.economized(graph, offers) == ([], graph)
+    # Offers published before this rule carry no such note and are measured as well.
+    del offers[0]["another_color"]
+    assert design_modes.economized(graph, offers)[0] == []
+    near = replace(graph, colors=dict(graph.colors, blue=[116, 137, 128]))
+    offers = design_modes._threads(near)
+    assert [p["another_color"] for p in offers] == [False]
+    assert len(design_modes.economized(near, offers)[0]) == 1
+
+
 def looked_at(colors, width=200):
     """A picture with one block for each color, its graph, stitches and comparison."""
     image = Image.new("RGB", (width, 60 * len(colors) + 20), "white")

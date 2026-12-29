@@ -459,7 +459,8 @@ class Crowd:
         self.near = np.empty((n, n))
         for i in range(0, n, 32):
             gap = self.leave[i : i + 32][:, None, :, None] - self.enter[None, :, None]
-            hop = np.abs(gap).max(axis=4)
+            gap = np.abs(gap)
+            hop = np.maximum(gap[..., 0], gap[..., 1])
             self.near[i : i + 32] = _price(hop.min(axis=(2, 3)))
             if tie is not None:
                 # The cheapest pair of places counts, with a cut or with a hidden way.

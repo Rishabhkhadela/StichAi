@@ -11,7 +11,8 @@ import math
 import re
 from dataclasses import dataclass, field, fields, is_dataclass, replace
 
-from shapely import affinity
+import numpy as np
+from shapely import affinity, intersects
 from shapely.geometry import LineString, Polygon, mapping, shape
 
 from . import curved_fill, disputed, hand_edits, linework
@@ -790,15 +791,21 @@ def _grown(o, others):
 
 def _over(o, points, others):
     """The mark lies on top of every area that its line meets."""
-    line = LineString(points)
+    # The kind comes first. A drawing has far more marks than areas.
+    under = [
+        v
+        for v in others
+        if v.kind != "mark"
+        and v.review != "excluded"
+        and v.id != o.id
+        and v.polygon is not None
+    ]
+    # One call for all of them. A design asks this for thousands of marks.
+    met = intersects(np.array([v.polygon for v in under], object), LineString(points))
     return [
         Relation("above", o.id, v.id, "user", "small mark on top")
-        for v in others
-        if v.id != o.id
-        and v.kind != "mark"
-        and v.review != "excluded"
-        and v.polygon is not None
-        and v.polygon.intersects(line)
+        for v, hit in zip(under, met.tolist())
+        if hit
     ]
 
 

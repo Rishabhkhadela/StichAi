@@ -37,6 +37,8 @@ FRAME = 0.6
 OPENING_PX = 6
 # Rows of a picture that are measured together. A large picture needs less memory then.
 BAND = 96
+# Colors that are compared at a time.
+ROWS = 1 << 16
 
 
 def _paper(rgb, named=None):
@@ -810,7 +812,7 @@ def _compare(v, graph, ink):
         ]
         palette = np.array([graph.colors[n] for n in names], dtype=np.float32)
         thread = palette[owner[core] - 1]
-        gap = np.linalg.norm(_lab(seen) - _lab(thread), axis=1)
+        gap = _apart(seen, thread)
         # A line of two or three pixels is blended with the cloth all the way
         # through. There, any mix of this thread and the cloth is the right color.
         thin = inner[core] <= 2 * k
@@ -819,9 +821,7 @@ def _compare(v, graph, ink):
         ]
         for part in (0.4, 0.55, 0.7, 0.85):
             mix = part * thread[thin] + (1 - part) * cloth[thin]
-            gap[thin] = np.minimum(
-                gap[thin], np.linalg.norm(_lab(seen[thin]) - _lab(mix), axis=1)
-            )
+            gap[thin] = np.minimum(gap[thin], _apart(seen[thin], mix))
         blended_share = round(float((gap > COLOR_LIMIT).sum()) / total, 5)
         first, touching = gap > COLOR_LIMIT, np.zeros(len(gap), dtype=bool)
         # The picture also blends two threads that meet, over about one of its pixels.
@@ -833,9 +833,7 @@ def _compare(v, graph, ink):
             beside &= gap > COLOR_LIMIT
             for part in (0.4, 0.55, 0.7, 0.85):
                 mix = part * thread[beside] + (1 - part) * palette[i]
-                gap[beside] = np.minimum(
-                    gap[beside], np.linalg.norm(_lab(seen[beside]) - _lab(mix), axis=1)
-                )
+                gap[beside] = np.minimum(gap[beside], _apart(seen[beside], mix))
         beside_share = round(float((first & touching).sum()) / total, 5)
         mean_error = round(float(gap.mean()), 2)
         wrong[ys, xs] = gap > COLOR_LIMIT
@@ -1204,6 +1202,19 @@ def _lab_picture(rgb):
     out = np.empty(rgb.shape, dtype=np.float32)
     for y in range(0, len(rgb), BAND):
         out[y : y + BAND] = _lab(_levels()[rgb[y : y + BAND].astype(np.uint8)], True)
+    return out
+
+
+def _apart(a, b):
+    """CIE76 distance between two long lists of colors, taken in parts.
+
+    The steps of `_lab` hold several numbers of eight bytes for every channel. For all
+    pixels at once that was the highest memory use of a whole job.
+    """
+    out = np.empty(len(a))
+    for i in range(0, len(a), ROWS):
+        part = slice(i, i + ROWS)
+        out[part] = np.linalg.norm(_lab(a[part]) - _lab(b[part]), axis=1)
     return out
 
 

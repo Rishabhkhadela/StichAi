@@ -404,15 +404,21 @@ export function Ways({
         with the reason.
       </p>
       <p>
-        <b>Professional Embroidery</b> Small marks grow to one stitch, narrow
-        openings stay open and rows follow bent shapes.
+        <b>Professional Embroidery</b> Recommended for most artwork. It keeps
+        every thread. Small marks grow to one stitch, narrow openings stay open
+        and rows follow bent shapes.
       </p>
-      <button disabled={busy || !small} onClick={() => make("optimized")}>
+      <button
+        className="primary"
+        disabled={busy || !small}
+        onClick={() => make("optimized")}
+      >
         Prepare Professional Embroidery
       </button>
       <p>
-        <b>Production Optimized</b> The same, with fewer threads and cuts.
-        Threads that look alike share a spool and loose specks go.
+        <b>Production Optimized</b> The same, with fewer cuts. Only threads that
+        hardly differ share a spool, and loose specks go. Joining clearly
+        different colors stays a decision of its own.
       </p>
       <button
         disabled={busy || !(small || savings)}

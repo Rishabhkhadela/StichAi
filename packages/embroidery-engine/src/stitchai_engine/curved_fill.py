@@ -117,20 +117,25 @@ class Frame:
         self.rows = []
         rows = linestrings(line + levels[:, None, None] * self.normal)
         for level, row, g in zip(levels, rows, intersection(polygon, rows)):
-            spans = []
+            spans, spots = [], line + level * self.normal
             for part in getattr(g, "geoms", [g]):
                 if part.geom_type != "LineString" or part.length <= 1e-6:
                     continue
-                ends = [self._place(level, p) for p in part.coords]
+                ends = self._places(level, spots, part.coords)
                 if max(ends) - min(ends) > 1e-6:
                     spans.append((min(ends), max(ends)))
             self.rows.append((float(level), sorted(_joined(spans))))
 
-    def _place(self, level, p):
-        """Distance along the guide of a point that lies on one row."""
-        k = int(np.argmin(np.hypot(*(self.line + level * self.normal - p).T)))
-        off = float((np.asarray(p) - self.line[k]) @ self.along[k])
-        return float(self.u[k]) + off / max(0.2, 1 - float(self.bend[k]) * level)
+    def _places(self, level, row, spots):
+        """Distance along the guide of points that lie on one row."""
+        out = []
+        for p in np.asarray(spots):
+            k = int(np.argmin(np.hypot(row[:, 0] - p[0], row[:, 1] - p[1])))
+            off = float((p - self.line[k]) @ self.along[k])
+            out.append(
+                float(self.u[k]) + off / max(0.2, 1 - float(self.bend[k]) * level)
+            )
+        return out
 
     def spot(self, u, v):
         n = [np.interp(u, self.u, self.normal[:, i]) for i in (0, 1)]

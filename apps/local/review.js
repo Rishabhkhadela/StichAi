@@ -147,14 +147,14 @@ export function mountReview(
     [
       "optimized",
       "Professional Embroidery",
-      "Small marks grow to one stitch, narrow openings stay open and rows follow bent shapes.",
+      "Recommended for most artwork. It keeps every thread. Small marks grow to one stitch, narrow openings stay open and rows follow bent shapes.",
       small,
     ],
     [
       "production",
       "Production Optimized",
-      "The same, with fewer threads and cuts. Threads that look alike share a spool and loose specks go.",
-      small || (review.economies || []).length > 0,
+      "The same, with fewer cuts. Only threads that hardly differ share a spool, and loose specks go. Joining clearly different colors stays a decision of its own.",
+      small || (review.economies || []).some((p) => !p.another_color),
     ],
   ]) {
     make(ways, "p", title + ": " + text);

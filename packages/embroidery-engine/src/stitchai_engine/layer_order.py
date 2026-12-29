@@ -333,6 +333,17 @@ def junctions(a, b, *, touch=TOUCH, arm=1.1, skip=0.3, near=None):
     return result
 
 
+def _touching(other, q, touch):
+    """Which places of an outline lie within `touch` of a prepared shape."""
+    x0, y0, x1, y1 = other.bounds
+    # Mostly two areas meet along a short piece. The rest is far from the whole box.
+    far = touch + 1e-6
+    x, y = q.T
+    near = (x > x0 - far) & (x < x1 + far) & (y > y0 - far) & (y < y1 + far)
+    near[near] = dwithin(other, points(q[near]), touch)
+    return near
+
+
 def _turns(ring, other, touch, arm, skip):
     step = 0.12
     n = int(ring.length / step)
@@ -343,7 +354,7 @@ def _turns(ring, other, touch, arm, skip):
     s = np.arange(n) * d[-1] / n
     q = np.stack([np.interp(s, d, p[:, k]) for k in (0, 1)], axis=1)
     # `other` is prepared. This is much faster than the exact distance.
-    contact = dwithin(other, points(q), touch)
+    contact = _touching(other, q, touch)
     if contact.all() or not contact.any():
         return []
     k, m = int(arm / step), int(skip / step)

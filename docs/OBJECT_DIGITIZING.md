@@ -81,8 +81,8 @@ Where the fixed and the second measure disagree, the page *Artwork or cloth* out
 | Mode | What it does |
 |---|---|
 | Maximum Fidelity | The artwork as read, at the given size. Details below one stitch stay listed. |
-| Professional Embroidery | Proposes visible changes one by one: enlarging a tiny mark, keeping a narrow opening visible, or letting the rows of a bent shape follow it. Each accepted change is a version of its own. |
-| Production Optimized | The same, and it offers to join threads that look alike and to leave out loose specks. A thread is joined only as a whole, so that a spool is saved. |
+| Professional Embroidery | **Recommended for most artwork, because it keeps every thread.** Proposes visible changes one by one: enlarging a tiny mark, keeping a narrow opening visible, or letting the rows of a bent shape follow it. Each accepted change is a version of its own. |
+| Production Optimized | The same, and it joins threads that hardly differ and leaves out loose specks. A thread is joined only as a whole, so that a spool is saved. A pair from a CIEDE2000 distance of 10 on is clearly two colors. The mode never joins it. It stays a single offer that says so. |
 | Enlarged | Reads the picture again at a larger width and plans every physical value anew. |
 
 A mark is enlarged by up to three times. If it needs more, the only proposal is to leave it out, and that is never applied by itself. Two similar threads are never merged without a decision. A machine file made from proposed changes goes to an `experimental` folder.

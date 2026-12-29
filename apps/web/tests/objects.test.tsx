@@ -237,6 +237,10 @@ describe("Ways and sizes", () => {
     const props = { small: 1, savings: 2, busy: false, make };
     const view = render(<Ways changed={false} approved={false} {...props} />);
     expect(screen.getByText(/This is the version you see/)).toBeTruthy();
+    // Professional is the advice, because it never takes a color away.
+    expect(screen.getByText(/Recommended for most artwork/)).toBeTruthy();
+    expect(screen.getAllByText(/Recommended/)).toHaveLength(1);
+    expect(screen.getByText(/stays a decision of its own/)).toBeTruthy();
     fireEvent.click(button(/Prepare Production Optimized/));
     expect(make).toHaveBeenLastCalledWith("production");
     view.rerender(<Ways changed approved={false} {...props} small={0} />);
