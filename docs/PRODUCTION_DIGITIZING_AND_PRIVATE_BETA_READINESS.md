@@ -1,6 +1,6 @@
 # Production digitizing and private beta readiness
 
-2026-12-29. Work under the directive "Production-Grade Digitizing, Perceptual Fidelity and Private Beta Readiness", from commit `a99ea02`. **Nothing was sewn, pushed or deployed, and no change of artwork was approved.**
+2026-12-29. Work under the directive "Production-Grade Digitizing, Perceptual Fidelity and Private Beta Readiness", from commit `a99ea02`. **Nothing was sewn or deployed, no change of artwork was approved, and `main` on GitHub is unchanged at `fd4a6d7`.** The branch `feat/object-graph-digitizing` appeared on GitHub on 2026-12-28 at 15:23, up to `1aea083`. That push was not made by this work; it looks like VS Code's publish button.
 
 These are development results on 30 known pictures at 100 mm. They say nothing about new artwork.
 
@@ -253,7 +253,9 @@ The last repairs touch only the hidden ways of Production and the speed of the v
 7. **A private Linux host** with containers, Supabase and HTTPS. None of that could be tried here.
 8. **GitHub's checks stay red** until the owner decides on the Pillow warning and the reviewed checksums.
 
-## Commits, local only
+## Commits
+
+Up to `1aea083` they are also on GitHub, in the branch and not in `main`. The later ones are only local.
 
 * `561b533` Read a pale field without a drawing as artwork, not as an empty card
 * `5cefec7` Check what the eye sees, hide thread ways, keep readings, draw corrections
@@ -270,6 +272,7 @@ The last repairs touch only the hidden ways of Production and the speed of the v
 * `3d1f1e1` Refuse a hidden way that would leave a tiny object below the machine file's coverage
 * `49e994c` Make the visual check fast on large designs, with equal results
 * `a735229` Visual check: keep the quick way exact for any lightness
+* `1e0486c` Report: production digitizing and private beta readiness
 
 ## Where everything is
 
