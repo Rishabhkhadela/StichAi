@@ -41,3 +41,6 @@ test-results/
 
 apps/web/next-env.d.ts
 /apps/local/playback.js
+
+/infrastructure/private/certs/
+/infrastructure/private/certs.new/

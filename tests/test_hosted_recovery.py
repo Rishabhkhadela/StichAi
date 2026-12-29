@@ -8,11 +8,16 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 from PIL import Image, ImageDraw
 from sqlalchemy import create_engine, make_url, text
+from sqlalchemy.orm import Session
+from stitchai_api import backup
+from stitchai_api import db as d
+from stitchai_api.storage import Local, storage
 from stitchai_engine.dst_reader import decode
 from stitchai_engine.machine_export import Profile, compile_export
 from stitchai_engine.object_graph import ObjectGraph
@@ -135,8 +140,14 @@ def test_a_backup_gives_back_a_design_and_its_machine_file(w, spare, tmp_path):
         check=True,
         timeout=120,
     )
-    files = tmp_path / "backup"
-    shutil.copytree(w.s.root, files)
+    folder = tmp_path / "backup"
+    empty = Local(SimpleNamespace(root=tmp_path / "empty"))
+    with d.sessions(w.s)() as db:
+        done = backup.save(db, storage(w.s), folder)
+        assert done["files"] == done["copied"] > 0 and not done["failed"]
+        # A second copy only adds what is new.
+        assert backup.save(db, storage(w.s), folder)["copied"] == 0
+    assert backup.check(folder)["failed"] == 0
 
     target = spare()
     env, where = server(target)
@@ -152,6 +163,14 @@ def test_a_backup_gives_back_a_design_and_its_machine_file(w, spare, tmp_path):
         assert rows(target, count) == rows(source, count), table
     assert structure(target) == structure(source)
 
+    # The list of files comes from the restored database.
+    engine = create_engine(target)
+    with Session(engine) as db:
+        back = backup.restore(db, empty, folder)
+        assert back["copied"] == back["files"] == done["files"] and not back["failed"]
+        assert backup.restore(db, empty, folder)["copied"] == 0
+    engine.dispose()
+
     held = rows(
         target,
         f"""select a.key, a.sha256, a.name from artifacts a
@@ -161,7 +180,7 @@ def test_a_backup_gives_back_a_design_and_its_machine_file(w, spare, tmp_path):
     assert {name for _, _, name in held} == set(finished.files)
     kept = {}
     for key, sha, name in held:
-        kept[name] = (files / key).read_bytes()
+        kept[name] = (tmp_path / "empty" / key).read_bytes()
         assert hashlib.sha256(kept[name]).hexdigest() == sha, name
     # The design still verifies, and gives the same machine file bit by bit.
     document = verify(parse(kept["design.stai"]))

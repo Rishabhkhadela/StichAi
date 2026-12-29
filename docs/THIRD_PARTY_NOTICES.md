@@ -61,3 +61,11 @@ See [artwork provenance and CC BY 4.0 attribution](../datasets/release_candidate
 ## Optional foreground study
 
 MODEL_LICENSES.md lists BiRefNet lite, SAM 2.1 tiny and ONNX Runtime. They are used by a study script only. No runtime dependency was added.
+
+## Container images of the private host
+
+`compose.private.yaml` names images that Docker loads from their publishers. The project contains and distributes none of them.
+
+* `caddy:2-alpine`, the HTTPS gateway: Apache License 2.0.
+* `postgres:16-alpine`: PostgreSQL License.
+* `redis:7.2-alpine`: BSD 3-Clause. This is the last series under that license, so the version is fixed.

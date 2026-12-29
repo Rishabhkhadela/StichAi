@@ -1,0 +1,22 @@
+# Starts the package for one private host on Linux, with throwaway values and no Supabase.
+name: private stack
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - compose.staging.yaml
+      - compose.private.yaml
+      - Dockerfile
+      - apps/web/Dockerfile
+      - infrastructure/**
+      - services/api/**
+      - .github/workflows/private-stack.yml
+permissions:
+  contents: read
+jobs:
+  rehearsal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash infrastructure/private/rehearsal.sh

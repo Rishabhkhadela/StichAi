@@ -109,7 +109,8 @@ class Supabase(Storage):
 
     def exists(self, k):
         r = httpx.head(self.base + checked(k), headers=self.headers)
-        if r.status_code == 404:
+        # The service says 400 for some missing files. Its own clients read both alike.
+        if r.status_code in (400, 404):
             return False
         r.raise_for_status()
         return True

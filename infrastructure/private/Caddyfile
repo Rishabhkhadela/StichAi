@@ -1,0 +1,22 @@
+# HTTPS entrance of the private host. Certificates come from the folder, so nothing is
+# asked from a public authority and the host name appears in no public list.
+{
+	admin off
+	auto_https disable_redirects
+	servers {
+		protocols h1 h2
+	}
+}
+
+{$PRIVATE_HOST} {
+	tls /certs/gateway.crt /certs/gateway.key
+
+	@stranger not remote_ip {$ALLOWED_RANGES}
+	abort @stranger
+
+	request_body {
+		max_size 12MB
+	}
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy web:3000
+}

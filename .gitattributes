@@ -9,3 +9,6 @@ datasets/phase12_8/*.json text eol=lf
 datasets/creative131/*.json text eol=lf
 notebooks/*.ipynb text eol=lf
 datasets/dst1321/*.json text eol=lf
+infrastructure/private/* text eol=lf
+compose.private.yaml text eol=lf
+infrastructure/staging.env.example text eol=lf

@@ -1,21 +1,27 @@
 # Checklist for a private Linux host with Supabase
 
-Written on 2026-12-26. **Nothing here was deployed.** Docker is not installed on the computer where this was written. So no image was built, no container was started, and `compose.staging.yaml` was only read, not even checked with `docker compose config`. The hosted Supabase steps were not run either. What was tested is marked as **tested**.
+Written on 2026-12-26, renewed on 2026-12-29. **Nothing here was deployed.** Docker is not installed on the computer where this was written. So no image was built and no container was started. The hosted Supabase steps were not run either. What was tested is marked as **tested**, and where.
 
 Do these steps only after the owner has authorized a private test. Tick a line only after you saw the result yourself. Stop at the first line that fails.
 
-## 1. Close the gaps in the files first
+## 1. The package
 
-Found by reading `compose.staging.yaml` and `infrastructure/staging.env.example`:
+| File | What it does |
+|---|---|
+| `compose.staging.yaml` | web, API, dispatcher, worker and migration, with hosted services of your choice |
+| `compose.private.yaml` | on top of it: PostgreSQL, Redis and an HTTPS gateway on the same host, limits for memory and processors, a closed network, restarts |
+| `infrastructure/private/certificates.sh` | an authority of your own and three certificates. It never replaces one |
+| `infrastructure/private/Caddyfile` | the entrance: HTTPS only, and only from the address ranges that you name |
+| `infrastructure/private/rehearsal.sh` | starts everything once with throwaway values and checks it, then removes it |
+| `python -m stitchai_api.backup` | copies stored files with their checksums, and puts them back |
 
-- [ ] **Certificates.** Production demands `sslmode=verify-full` and `ssl_cert_reqs=required`, but the Compose file mounts no certificate. If the database or Redis uses an authority of its own, add a read-only mount to `migrate`, `dispatcher`, `worker` and `api`, and name the file in the addresses: `sslrootcert=` for PostgreSQL, `ssl_ca_certs=` for Redis. The check of step 3 accepts both forms (**tested**, without a connection).
+- [ ] **Rehearse first**, on the Linux host with Docker and before any real key is there: `bash infrastructure/private/rehearsal.sh`. It needs no Supabase project. It checks the start, limits, users, refused plain connections, HTTPS, the closed door without a sign-in, a restored dump, a killed worker and a lost Redis. It was only run against a stand-in for Docker (**tested**: a failure of any step stops it). GitHub can run it too, with `.github/workflows/private-stack.yml`. **It has not run anywhere yet.**
+- [ ] **Certificates:** `bash infrastructure/private/certificates.sh YOUR_PRIVATE_HOST`, then move `certs/ca.key` off this host. Testers have to trust `ca.crt`. The rules behind it were **tested** on Windows with PostgreSQL 17 and Memurai: verified connections work for the program, the migrations and the queue. A plain connection, another host name and an unknown authority are refused.
 - [ ] **Queue.** `STITCHAI_QUEUE=staging-v040` in the example is refused on purpose. Choose a name for this release.
-- [ ] **Origins.** `STITCHAI_ORIGINS=[]` is refused. Write the private HTTPS address as a list: `["https://YOUR_PRIVATE_HOST"]`.
-- [ ] **New settings.** The example does not name `STITCHAI_SERVICE_ACTIVE`, `STITCHAI_SERVICE_QUEUED`, `STITCHAI_LARGE_ACTIVE` or `STITCHAI_MEMORY_BUDGET_MIB`. See step 4. Leave out what you do not need, because an empty value stops the start (**tested**).
-- [ ] **Kept readings.** `compose.staging.yaml` gives the worker a volume for them, at `/data/private`. Check that the user of the container may write there. The volume was never created. Without a writable folder the jobs still run, only slower.
-- [ ] **Memory.** Only `worker` has a limit, 2 GB. `api`, `dispatcher` and `web` have none, and no service has a processor limit. Decide on limits before other programs share the host.
-- [ ] **Restart.** `on-failure:3` gives up after three failures. As Docker documents it, it also does not start containers again after a restart of the host. Plan for `up -d` after a reboot, or a rule of your own.
-- [ ] **Tables in the open schema.** The migrations write into the first schema of the search path, which is normally `public`. A Supabase project can offer that schema through its own data interface, and these tables have no row rules. Use a schema of its own, as in step 2.
+- [ ] **Leave out** optional settings that you do not need. An empty value stops the start (**tested**).
+- [ ] **A hosted database instead?** Use `compose.staging.yaml` alone, with a schema of its own as in step 2. That file sets a limit for the worker only.
+
+In every command below, add `-f compose.private.yaml` after `-f compose.staging.yaml` if you use the whole package.
 
 ## 2. Supabase and the services around it
 
@@ -49,7 +55,7 @@ Found by reading `compose.staging.yaml` and `infrastructure/staging.env.example`
 
 ## 4. Memory of the workers
 
-One job is planned with 768 MB. The highest measured use was 783 MB, so leave some room. HOSTED_SCHEDULING.md explains the rules.
+One job is planned with 768 MB. The report of the freeze names the highest measured use. Leave some room. HOSTED_SCHEDULING.md explains the rules.
 
 | Limit of the worker container | Jobs at once | Settings |
 |---|---:|---|
@@ -74,8 +80,15 @@ One job is planned with 768 MB. The highest measured use was 783 MB, so leave so
   ```
 
   `BACKUP_URL` is the address without `+psycopg`. Without a schema of its own, leave out `-n stitchai`.
-- [ ] Copy the private bucket at the same moment, with a list of checksums. A copy of the database holds no pictures and no machine files. The repository has no tool for this copy.
-- [ ] Restore both into an empty place and compare: `pg_restore --exit-on-error -d EMPTY_DATABASE stitchai-before-004.dump`. A dump of a small database at revision `004` was restored with equal rows (**tested** on Windows, without a bucket). `scripts/recovery121.py` repeats a larger drill on an isolated Linux machine. It was not run now. The database and a folder of files together were restored in the same way by `tests/test_hosted_recovery.py`, and the machine file written again was equal (**tested** on Windows).
+- [ ] Copy the stored files right after the dump, while no job runs. A dump holds no pictures and no machine files.
+
+  ```bash
+  docker compose ... run --rm -v "$PWD/backup:/backup" api python -m stitchai_api.backup save /backup
+  docker compose ... run --rm -v "$PWD/backup:/backup" api python -m stitchai_api.backup check /backup
+  ```
+
+  The folder must belong to user 10001. Every file is compared with its checksum in the database. The end is `"failed": 0`. **Tested** with PostgreSQL 17 and a local folder of files, not with a Supabase bucket.
+- [ ] Restore both into an empty place and compare: `pg_restore --exit-on-error -d EMPTY_DATABASE stitchai-before-004.dump`. A dump of a small database at revision `004` was restored with equal rows (**tested** on Windows, without a bucket). Then `... stitchai_api.backup restore /backup` fills the empty storage and never replaces a file. `scripts/recovery121.py` repeats a larger drill on an isolated Linux machine. It was not run now. The database and a folder of files together were restored in the same way by `tests/test_hosted_recovery.py`, and the machine file written again was equal (**tested** on Windows).
 - [ ] Keep the backup encrypted and away from this host.
 
 ## 6. Migration 004 and the way back
