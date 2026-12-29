@@ -45,6 +45,9 @@ PALE = 7.0
 MERGED = 9.0
 # So far apart without their lightness, or they are shades of one color.
 HUE = 6.0
+# Cells whose colors are compared together. So few stay in the processor cache.
+BLOCK = 8192
+ROWS = 16
 # Share of the artwork from which a finding is listed, and from which it is major.
 LEAST = dict(
     color_lost=0.003,
@@ -67,6 +70,41 @@ MAJOR = dict(
 def difference(a, b):
     """CIEDE2000 between two arrays of L*a*b* colors."""
     a, b = np.asarray(a, np.float32), np.asarray(b, np.float32)
+    if a.ndim != 2 or len(a) <= BLOCK:
+        return _difference(a, b)
+    parts = range(0, len(a), BLOCK)
+    each = b.ndim == 2
+    return np.concatenate(
+        [_difference(a[n : n + BLOCK], b[n : n + BLOCK] if each else b) for n in parts]
+    )
+
+
+def _between(a, b, mask):
+    """The difference where the mask holds, 0 elsewhere. No other cell is asked for."""
+    out = np.zeros(mask.shape, np.float32)
+    out[mask] = difference(a[mask], b[mask] if np.ndim(b) == a.ndim else b)
+    return out
+
+
+def _within(colors, middle, most):
+    """Whether each color lies this close to one color.
+
+    The difference is never smaller than its part in lightness. Most colors are out by
+    that alone, and the rest of the formula is not needed for them.
+    """
+    tone = colors[:, 0]
+    # The part in lightness is divided by 1.75 at the most.
+    maybe = np.flatnonzero(np.abs(tone - np.float32(middle[0])) <= 1.75 * most + 0.01)
+    tone = tone[maybe]
+    level = (tone + np.float32(middle[0])) / 2 - 50
+    room = most * (1 + 0.015 * level**2 / np.sqrt(20 + level**2)) + 0.01
+    maybe = maybe[np.abs(tone - np.float32(middle[0])) <= room]
+    out = np.zeros(len(colors), dtype=bool)
+    out[maybe] = difference(colors[maybe], middle) <= most
+    return out
+
+
+def _difference(a, b):
     la, lb = a[..., 0], b[..., 0]
     ca, cb = np.hypot(a[..., 1], a[..., 2]), np.hypot(b[..., 1], b[..., 2])
     mean = ((ca + cb) / 2) ** 7
@@ -137,6 +175,14 @@ def _pictures(v, graph):
     return original, sewn, artwork & scope, scope, cover, _lab(threads[0], True)
 
 
+def _colored(linear):
+    """L*a*b* of a raster in linear light, a few rows at a time."""
+    out = np.empty(linear.shape)
+    for y in range(0, len(linear), ROWS):
+        out[y : y + ROWS] = _lab(linear[y : y + ROWS], True)
+    return out
+
+
 def _tones(lab, mask):
     """Colors of the original, largest first: [(tone, cells of it)]. Deterministic."""
     left = np.flatnonzero(mask)
@@ -151,12 +197,12 @@ def _tones(lab, mask):
         names, count = np.unique(code, return_counts=True)
         middle = np.median(mine[code == names[np.argmax(count)]], axis=0)
         for _ in range(2):
-            close = difference(mine, middle) <= 8
+            close = _within(mine, middle, 8)
             if not close.any():
                 break
             middle = np.median(mine[close], axis=0)
         close = np.zeros(len(left), dtype=bool)
-        close[free] = difference(mine, middle) <= 8
+        close[free] = _within(mine, middle, 8)
         if not close.any():
             break
         free &= ~close
@@ -193,11 +239,14 @@ def _places(mask, v, most=MOST_PLACES, least=1.0):
     count[0] = 0
     out = []
     height, width = mask.shape
+    rows, columns = np.nonzero(mask)
+    mine = labels[rows, columns]
     for k in np.argsort(-count, kind="stable")[:most].tolist():
         area = float(count[k]) * CELL**2
         if area < least:
             break
-        ys, xs = np.nonzero((labels == k) & mask)
+        here = mine == k
+        ys, xs = rows[here], columns[here]
         sx, sy = v.im.width * v.k / width, v.im.height * v.k / height
         x0, y0 = v.place(float(xs.min()) * sx, float(ys.min()) * sy)
         x1, y1 = v.place(float(xs.max() + 1) * sx, float(ys.max() + 1) * sy)
@@ -219,9 +268,9 @@ def assess(v, graph):
     fine, near = SCALES[0], SCALES[1]
     seen, shown, off, color = {}, {}, {}, []
     for s in SCALES:
-        seen[s] = _lab(np.maximum(imaging.gaussian(original, s / CELL), 0), True)
-        shown[s] = _lab(np.maximum(imaging.gaussian(sewn, s / CELL), 0), True)
-        off[s] = difference(seen[s], shown[s])
+        seen[s] = _colored(np.maximum(imaging.gaussian(original, s / CELL), 0))
+        shown[s] = _colored(np.maximum(imaging.gaussian(sewn, s / CELL), 0))
+        off[s] = _between(seen[s], shown[s], artwork)
         d = off[s][artwork]
         color.append(
             dict(
@@ -234,16 +283,19 @@ def assess(v, graph):
         )
     tones, found = _colors(v, graph, seen, shown, off, artwork, cover)
     alike = likeness(seen[near], shown[near], 1.0)
-    edges = artwork & (slope(seen[fine]) > EDGE)
-    kept = imaging.window_max(slope(shown[fine]), 2) > 0.4 * slope(seen[fine])
-    strong = artwork & (relief(seen[near], 1.0) > RELIEF)
-    flat = strong & (relief(shown[near], 1.0) < 0.5 * relief(seen[near], 1.0))
+    steep = slope(seen[fine])
+    edges = artwork & (steep > EDGE)
+    kept = imaging.window_max(slope(shown[fine]), 2) > 0.4 * steep
+    contrast = relief(seen[near], 1.0)
+    strong = artwork & (contrast > RELIEF)
+    flat = strong & (relief(shown[near], 1.0) < 0.5 * contrast)
     crossed = artwork & (alike < UNLIKE)
     wrong = imaging.opening(artwork & (off[near] > PATCH), 0.4 / CELL)
     # Shading that the eye sees from close by, and that no thread can draw.
-    raw = relief(_lab(original, True), 0.5)
+    raw = relief(_colored(original), 0.5)
     tiny = artwork & (raw > RELIEF) & (relief(seen[near], 0.5) < 0.35 * raw)
-    pale = scope & (cover < 0.2) & (difference(seen[near], bare) > PALE)
+    open_ = scope & (cover < 0.2)
+    pale = open_ & (_between(seen[near], bare, open_) > PALE)
     pale = imaging.opening(pale, 0.6 / CELL)
     found += [
         ("wrong_patch", wrong, {}),
@@ -317,8 +369,10 @@ def _colors(v, graph, seen, shown, off, artwork, cover):
     cells = int(artwork.sum())
     chart = np.array([graph.colors[n] for n in v.names], dtype=float)
     thread = _lab(_linear(chart), True)
-    owner = np.argmin([difference(shown[fine], t) for t in thread], axis=0)
-    covered = cover > 0.5
+    covered = artwork & (cover > 0.5)
+    owner = np.zeros(artwork.shape, dtype=np.int64)
+    laid = shown[fine][covered]
+    owner[covered] = np.argmin([difference(laid, t) for t in thread], axis=0)
     rows, found, masks = [], [], []
     for tone, mine in _tones(seen[fine], artwork):
         mask = np.zeros(artwork.size, dtype=bool)

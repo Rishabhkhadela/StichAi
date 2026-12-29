@@ -201,3 +201,23 @@ def test_the_drawn_picture_shows_thread_and_cloth(good):
     red = im.getpixel((round(180 / 600 * w), round(180 / 600 * h)))
     assert sum(abs(a - b) for a, b in zip(red, RED)) < 60
     assert min(im.getpixel((2, 2))) > 240
+
+
+def test_the_quick_ways_decide_like_the_whole_formula():
+    rng = np.random.default_rng(5)
+    colors = rng.uniform((0, -90, -90), (100, 90, 90), (40_000, 3)).astype(np.float32)
+    whole = perceptual._difference
+    for middle in colors[:12]:
+        # Many colors close to the limit, on both sides of it.
+        near = middle + rng.normal(0, 6, (20_000, 3)).astype(np.float32)
+        mine = np.concatenate([colors, near])
+        expected = whole(mine, middle)
+        assert np.array_equal(perceptual._within(mine, middle, 8), expected <= 8)
+        assert np.allclose(perceptual.difference(mine, middle), expected, atol=1e-4)
+    a, b = colors[:20_000], colors[20_000:]
+    assert np.allclose(perceptual.difference(a, b), whole(a, b), atol=1e-4)
+    mask = rng.random((100, 200)) > 0.5
+    a, b = a.reshape(100, 200, 3), b.reshape(100, 200, 3)
+    found = perceptual._between(a, b, mask)
+    assert np.allclose(found[mask], whole(a, b)[mask], atol=1e-4)
+    assert not found[~mask].any()
