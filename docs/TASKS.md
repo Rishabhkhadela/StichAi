@@ -237,7 +237,8 @@ Waiting for the owner:
 Open engineering work:
 
 - [ ] Calibrate fabric amounts and promote a machine profile. Both need sewn samples first.
-- [ ] Build and restart the containers, and test the hard time limit and the memory limit on Linux. `infrastructure/private/rehearsal.sh` does this on a host with Docker. Its first run at GitHub on 2026-12-30 failed, because the worker lacked a package. That is repaired, and a passing run is still missing.
+- [x] Build, start and restart the containers on Linux with their memory limits set. `infrastructure/private/rehearsal.sh` passed on Docker at GitHub on 2026-12-30, at `933ddb3`.
+- [ ] Run a job into the hard time limit and the memory limit inside the containers. The rehearsal runs no job.
 - [ ] Separate shades of one hue in photographs.
 - [x] Let a person mark an area as artwork or as bare cloth, in both Studios. Pale parts with a clear edge are read as artwork, and the design waits for a confirmation when the fixed measure does not see them.
 - [ ] Offer the smallest area in Studio. The engine names it when it refuses a picture with too many shapes.

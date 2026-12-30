@@ -1,6 +1,6 @@
 # Checklist for a private Linux host with Supabase
 
-Written on 2026-12-26, renewed on 2026-12-29. **Nothing here was deployed.** Docker is not installed on the computer where this was written. So no image was built and no container was started here. GitHub did both once, see "Rehearse first". The hosted Supabase steps were not run either. What was tested is marked as **tested**, and where.
+Written on 2026-12-26, renewed on 2026-12-29. **Nothing here was deployed.** Docker is not installed on the computer where this was written. So no image was built and no container was started here. GitHub did both, see "Rehearse first". The hosted Supabase steps were not run either. What was tested is marked as **tested**, and where.
 
 Do these steps only after the owner has authorized a private test. Tick a line only after you saw the result yourself. Stop at the first line that fails.
 
@@ -15,7 +15,7 @@ Do these steps only after the owner has authorized a private test. Tick a line o
 | `infrastructure/private/rehearsal.sh` | starts everything once with throwaway values and checks it, then removes it |
 | `python -m stitchai_api.backup` | copies stored files with their checksums, and puts them back |
 
-- [ ] **Rehearse first**, on the Linux host with Docker and before any real key is there: `bash infrastructure/private/rehearsal.sh`. It needs no Supabase project. It checks the start, limits, users, refused plain connections, HTTPS, the closed door without a sign-in, a restored dump, a killed worker and a lost Redis. It was only run against a stand-in for Docker (**tested**: a failure of any step stops it). GitHub can run it too, with `.github/workflows/private-stack.yml`. **Its first run there, on 2026-12-30, failed: the worker lacked a package. That is repaired, but no run has passed yet.**
+- [ ] **Rehearse first**, on the Linux host with Docker and before any real key is there: `bash infrastructure/private/rehearsal.sh`. It needs no Supabase project. It checks the start, limits, users, refused plain connections, HTTPS, the closed door without a sign-in, a restored dump, a killed worker and a lost Redis. **Tested** on Docker at GitHub, with `.github/workflows/private-stack.yml`. **The first run on 2026-12-30 failed, because the worker lacked a package. After the repair it passed the same day, at `933ddb3`. Your own host still has to pass it.**
 - [ ] **Certificates:** `bash infrastructure/private/certificates.sh YOUR_PRIVATE_HOST`, then move `certs/ca.key` off this host. Testers have to trust `ca.crt`. The rules behind it were **tested** on Windows with PostgreSQL 17 and Memurai: verified connections work for the program, the migrations and the queue. A plain connection, another host name and an unknown authority are refused.
 - [ ] **Queue.** `STITCHAI_QUEUE=staging-v040` in the example is refused on purpose. Choose a name for this release.
 - [ ] **Leave out** optional settings that you do not need. An empty value stops the start (**tested**).

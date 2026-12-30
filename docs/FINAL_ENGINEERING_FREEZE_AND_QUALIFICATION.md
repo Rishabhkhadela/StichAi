@@ -139,7 +139,7 @@ The answers are saved as a file. `scripts/owner_review.py check` compares it wit
 
 | Part | Checked here | Still to be checked on a real host |
 |---|---|---|
-| Containers, start, restart, limits | the files are read and tested as text. The first run on real Docker, at GitHub, built the images and started PostgreSQL and Redis with TLS, then the worker stopped | a rehearsal that passes. See "After the push" |
+| Containers, start, restart, limits | the files are read and tested as text. The rehearsal passed on real Docker at GitHub with `933ddb3` | the same on the owner's own host, with real keys. See "After the push" |
 | PostgreSQL, Redis, jobs, cancel, retry, separated customers | hosted tests with real local services | under Linux, with the memory and time limits of the containers |
 | Encrypted connections | verified connections to PostgreSQL 17 and Memurai. Plain connections, wrong names and unknown authorities are refused | the HTTPS entrance |
 | Backup and restore | database and stored files saved, checked and put back in a test | a rehearsal with the real storage |
@@ -199,4 +199,4 @@ GitHub checked `2e3d0f9` on Linux and both checks failed. The stitches and the e
 
 A trial of the rehearsal's checks on Windows, with TLS and production settings, found one more fault before it could show: the list of addresses that must refuse a visitor was empty, so that check would have stopped the rehearsal. It is repaired. In that trial the service started, all three listed addresses refused a visitor without a sign-in, and it recovered after Redis was stopped.
 
-**Until the rehearsal has passed on Docker, the private package counts as not working.** The repairs came after `2e3d0f9`.
+The repairs are in `933ddb3`, pushed with the owner's permission. **Both checks passed there on 2026-12-30** (runs 52700941790 and 52700941952). The rehearsal took 3 minutes 19 seconds on Docker: start and health of all services, migration, memory limits, no root, refused plain connections, HTTPS, addresses closed without a sign-in, a restored dump, a killed worker, a lost Redis. It uses invented keys. So a real sign-in, the real file storage and a finished job in the containers are still untested, and there is still no private environment.
