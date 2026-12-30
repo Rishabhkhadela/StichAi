@@ -19,7 +19,7 @@ StitchAI uses three classes. A class needs all of its evidence. Converting every
 | Decoded files follow the makers' documents | Pass, on a model of each controller | MACHINE_CAPABILITY_PROFILES.md |
 | Hosted jobs, tenants, storage, cancel, retry, limits | Pass with local PostgreSQL, Redis and private file storage | AUTHORIZATION_POLICY.md, JOB_PROCESSING_SPECIFICATION.md |
 | Hosted checks with live Supabase, gateway, backup and alerts | Not done. Needs accounts and a private host | PRIVATE_STAGING_GUIDE.md |
-| Container images built and restarted | Not done here. No container engine on this computer. A package for one private host with a rehearsal script is ready | PRIVATE_LINUX_DEPLOYMENT_CHECKLIST.md |
+| Container images built and restarted | Not passed. No container engine on this computer. At GitHub the images were built on 2026-12-30, but the worker stopped at its start. The cause is repaired, the rehearsal has to pass next | PRIVATE_LINUX_DEPLOYMENT_CHECKLIST.md |
 | Independent evaluation | Run once: 5 of 5 converted. Too small and too simple for a claim about customer artwork | OBJECT_EVALUATION_PROTOCOL.md |
 | Complex artwork from museums, seen during development | At 100 mm 18 of 20 convert and 14 give experimental files, only 2 with every mark. No strict DST | REAL_WORLD_COMPLEX_ARTWORK_CHALLENGE.md |
 | Complex artwork not seen before | Ten pictures, run once. At 100 mm 8 convert and 4 give experimental files, none with every mark. Clearly worse than the pictures used for tuning | RESERVED_ARTWORK_RESULTS.md |

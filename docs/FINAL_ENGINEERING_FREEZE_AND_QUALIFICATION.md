@@ -1,6 +1,6 @@
 # Final engineering freeze and qualification
 
-2026-12-30. Work under the directive "Final Blocker Resolution and Engineering Freeze", from commit `0711c3c`. **Nothing was sewn, deployed, pushed or approved.** StitchAI stays an **engineering candidate** until a sewn sample, an independent evaluation and a private host have qualified it.
+2026-12-30. Work under the directive "Final Blocker Resolution and Engineering Freeze", from commit `0711c3c`. **Nothing was sewn, deployed or approved.** The commits up to `2e3d0f9` were pushed to `main` on 2026-12-30 with the owner's permission. See "After the push" for what GitHub found. StitchAI stays an **engineering candidate** until a sewn sample, an independent evaluation and a private host have qualified it.
 
 ## The freeze
 
@@ -139,7 +139,7 @@ The answers are saved as a file. `scripts/owner_review.py check` compares it wit
 
 | Part | Checked here | Still to be checked on a real host |
 |---|---|---|
-| Containers, start, restart, limits | the files are read and tested as text, the rehearsal script ran against a stand-in for Docker | everything. Docker is not installed on this computer |
+| Containers, start, restart, limits | the files are read and tested as text. The first run on real Docker, at GitHub, built the images and started PostgreSQL and Redis with TLS, then the worker stopped | a rehearsal that passes. See "After the push" |
 | PostgreSQL, Redis, jobs, cancel, retry, separated customers | hosted tests with real local services | under Linux, with the memory and time limits of the containers |
 | Encrypted connections | verified connections to PostgreSQL 17 and Memurai. Plain connections, wrong names and unknown authorities are refused | the HTTPS entrance |
 | Backup and restore | database and stored files saved, checked and put back in a test | a rehearsal with the real storage |
@@ -187,3 +187,16 @@ What stays open for the software: patchwork, with a fresh reading, and peacock i
 | The 30 designs of the freeze | `evidence/complex/final30` |
 | Times, silver, review page, operator package | `evidence/complex/freeze` |
 | Source, commits, evidence and checksums | `delivery` |
+
+## After the push
+
+GitHub checked `2e3d0f9` on Linux and both checks failed. The stitches and the engine are not concerned, so the freeze at `663afab` stands.
+
+| Check | What failed | Cause | Repair |
+|---|---|---|---|
+| Rehearsal on Docker | the worker stopped at its start | `packaging` was missing in the locked list. Celery needs it to reach Redis. The test tools bring it along, which hid the gap, and `pip check` does not see it | version 26.3 added, and a test that starts the services with the locked packages alone |
+| Software tests | 1 of 1,416: the backup test | the test expected every stored file of a shared database in its own folder. The backup itself was right | the test now counts its own files, and the files that other tests left behind as missing |
+
+A trial of the rehearsal's checks on Windows, with TLS and production settings, found one more fault before it could show: the list of addresses that must refuse a visitor was empty, so that check would have stopped the rehearsal. It is repaired. In that trial the service started, all three listed addresses refused a visitor without a sign-in, and it recovered after Redis was stopped.
+
+**Until the rehearsal has passed on Docker, the private package counts as not working.** The repairs came after `2e3d0f9`.

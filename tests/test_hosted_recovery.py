@@ -13,7 +13,7 @@ from uuid import uuid4
 
 import pytest
 from PIL import Image, ImageDraw
-from sqlalchemy import create_engine, make_url, text
+from sqlalchemy import create_engine, make_url, select, text
 from sqlalchemy.orm import Session
 from stitchai_api import backup
 from stitchai_api import db as d
@@ -143,11 +143,19 @@ def test_a_backup_gives_back_a_design_and_its_machine_file(w, spare, tmp_path):
     folder = tmp_path / "backup"
     empty = Local(SimpleNamespace(root=tmp_path / "empty"))
     with d.sessions(w.s)() as db:
+        # Other tests leave rows in this database whose files are gone. The copy
+        # counts them as failed, and still holds everything of this workspace.
+        keys = [
+            *db.scalars(select(d.SourceUpload.key)),
+            *db.scalars(select(d.Artifact.key)),
+        ]
+        mine = {key for key in keys if key.startswith(f"workspaces/{w.w}/")}
         done = backup.save(db, storage(w.s), folder)
-        assert done["files"] == done["copied"] > 0 and not done["failed"]
+        assert done["files"] == len(keys) and done["copied"] == len(mine) > 0
+        assert done["failed"] == len(keys) - len(mine)
         # A second copy only adds what is new.
         assert backup.save(db, storage(w.s), folder)["copied"] == 0
-    assert backup.check(folder)["failed"] == 0
+    assert backup.check(folder) == dict(files=len(mine), failed=0)
 
     target = spare()
     env, where = server(target)
@@ -167,7 +175,7 @@ def test_a_backup_gives_back_a_design_and_its_machine_file(w, spare, tmp_path):
     engine = create_engine(target)
     with Session(engine) as db:
         back = backup.restore(db, empty, folder)
-        assert back["copied"] == back["files"] == done["files"] and not back["failed"]
+        assert back == done
         assert backup.restore(db, empty, folder)["copied"] == 0
     engine.dispose()
 

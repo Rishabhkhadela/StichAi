@@ -23,7 +23,7 @@ Simulation reuses Pillow and Shapely. The shipped viewer uses browser Canvas and
 
 ## Phase 11 backend
 
-The backend pins direct dependencies in services/api/requirements.txt. FastAPI, Pydantic, pydantic-settings, SQLAlchemy, Alembic, PyJWT and redis-py use MIT terms. Celery, Uvicorn and HTTPX use BSD-family terms. Psycopg uses LGPL terms. Check libpq, OpenSSL and bundled binary wheel notices before redistribution. Cryptography offers Apache-2.0 or BSD options. PostgreSQL and Redis 7.2 run as separate local development services under the PostgreSQL and BSD-family licenses respectively. Recheck exact image contents and any server version change before deployment.
+The backend pins direct dependencies in services/api/requirements.txt. FastAPI, Pydantic, pydantic-settings, SQLAlchemy, Alembic, PyJWT and redis-py use MIT terms. Celery, Uvicorn and HTTPX use BSD-family terms. Packaging, which Celery needs to reach Redis, offers Apache-2.0 or BSD-2-Clause. Psycopg uses LGPL terms. Check libpq, OpenSSL and bundled binary wheel notices before redistribution. Cryptography offers Apache-2.0 or BSD options. PostgreSQL and Redis 7.2 run as separate local development services under the PostgreSQL and BSD-family licenses respectively. Recheck exact image contents and any server version change before deployment.
 
 Test tools include pytest (MIT), psutil (BSD), Ruff and mypy (MIT). Local measurement used PostgreSQL and Redis binaries supplied separately through pgserver and redislite, Chromium with Playwright and Swagger UI (Apache-2.0). Their executables and third-party JS bundles are excluded from the project ZIP. No additional embroidery engine is used. This inventory does not replace a release-specific dependency review.
 

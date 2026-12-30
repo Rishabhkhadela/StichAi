@@ -6,6 +6,7 @@ import re
 import shutil
 import ssl
 import subprocess
+import sys
 from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
@@ -136,6 +137,45 @@ def test_the_example_addresses_are_accepted_once_the_gaps_are_filled(monkeypatch
     assert settings.env == "production"
     assert settings.origins == ["https://stitchai.internal"]
     assert settings.database_url.get_secret_value().endswith("/certs/ca.crt")
+
+
+ONLY_LOCKED = """
+import re, sys
+from importlib import metadata
+
+
+def norm(name):
+    return re.sub("[-_.]+", "-", name.lower())
+
+
+locked = {norm(line.split("==")[0]) for line in open(sys.argv[1]) if "==" in line}
+known = metadata.packages_distributions()
+
+
+class Refuse:
+    def find_spec(self, name, path=None, target=None):
+        owners = {norm(n) for n in known.get(name.split(".")[0], ())}
+        if owners and not owners & locked and not any("stitchai" in n for n in owners):
+            raise ModuleNotFoundError(f"{name} is not in the locked list", name=name)
+
+
+sys.meta_path.insert(0, Refuse())
+import alembic.command, uvicorn.protocols.http.h11_impl
+import celery.bin.control, celery.bin.worker, celery.concurrency.prefork
+from stitchai_api import backup, main, worker
+
+main.create_app()
+worker.app.connection_for_read("rediss://:x@redis:6379/0?ssl_cert_reqs=required")
+"""
+
+
+def test_the_services_start_with_the_locked_packages_alone():
+    """The image holds only these. The test tools bring more, which hides a gap."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("STITCHAI_")}
+    env["PYTHONPATH"] = os.pathsep.join(p for p in sys.path if p)
+    call = [sys.executable, "-c", ONLY_LOCKED, str(ROOT / "services/api/runtime.lock")]
+    done = subprocess.run(call, env=env, capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stderr[-800:]
 
 
 def test_certificates_fit_their_services_and_are_never_replaced(tmp_path):

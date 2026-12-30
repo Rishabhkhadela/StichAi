@@ -116,10 +116,8 @@ def test_boundary(tmp_path, h):
 def test_hosted_separation(monkeypatch, tmp_path):
     from stitchai_api.main import create_app
 
-    assert not any(
-        getattr(r, "path", None) == "/api/jobs"
-        for r in create_app(Settings(env="test", root=tmp_path)).routes
-    )
+    paths = create_app(Settings(env="test", root=tmp_path)).openapi()["paths"]
+    assert "/api/v1/jobs" in paths and "/api/jobs" not in paths
     with pytest.raises(ValueError):
         Settings(env="production", issuer="")
     with pytest.raises(ValueError):

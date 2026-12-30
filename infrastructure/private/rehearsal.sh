@@ -16,7 +16,12 @@ stack() { docker compose -p "$name" --env-file .env.staging -f compose.staging.y
 finish() {
   code=$?
   set +e
-  if [ "$code" != 0 ]; then stack ps -a; stack logs --no-color --tail 40; fi
+  if [ "$code" != 0 ]; then
+    stack ps -a
+    stack logs --no-color --tail 40
+    # GitHub shows this line to everyone. The log needs an account.
+    echo "::error::The rehearsal stopped after: $last"
+  fi
   # Only this rehearsal has this project name, so only its own volumes go.
   stack down -v --remove-orphans > /dev/null 2>&1
   rm -rf .env.staging infrastructure/private/certs "$work"
@@ -24,7 +29,8 @@ finish() {
   exit "$code"
 }
 trap finish EXIT
-ok() { echo "ok: $*"; }
+last="the start"
+ok() { last="$*"; echo "ok: $*"; }
 # Every check stands on a line of its own. Before `&&` a failure would not stop the script.
 refuse() { if "$@" > "$work/out" 2>&1; then echo "this should have failed: $*" >&2; exit 1; fi; }
 healthy() {
@@ -92,8 +98,8 @@ ok "the start page comes over HTTPS"
 found=""
 for path in $(stack exec -T api python -c "
 from stitchai_api.main import create_app
-for r in create_app().routes:
-    if 'GET' in (getattr(r, 'methods', None) or ()) and r.path.startswith('/api/') and '{' not in r.path: print(r.path)" | tr -d '\r'); do
+for path, ways in create_app().openapi()['paths'].items():
+    if 'get' in ways and path.startswith('/api/') and '{' not in path: print(path)" | tr -d '\r'); do
   code="$(stack exec -T api python -c "
 import sys, urllib.error, urllib.request
 try: print(urllib.request.urlopen('http://127.0.0.1:8000' + sys.argv[1]).status)
