@@ -1,6 +1,6 @@
 # Tasks
 
-Updated 2026-12-25.
+Updated 2026-12-30.
 
 ## Phase 1: foundation and preprocessing
 
@@ -228,7 +228,8 @@ Waiting for the owner:
 - [x] Allow one run of the independent cohort. Run on 2026-12-24 at `305694c`: 5 of 5 converted. The set is now development.
 - [ ] Name a person outside the development who chooses new customer artwork and seals it with `scripts/unseen_set.py`. The rules are in UNSEEN_ARTWORK_PROTOCOL.md.
 - [ ] Run `diagnose-local.ps1` on the computer that reports WORKER INTERRUPTED. The cause there is not confirmed. Here the message appeared only after closing Studio during a job, and Retry finished the job.
-- [ ] Name a qualified operator and a machine for the sew-out packets.
+- [ ] Name a qualified operator and a machine for the sew-out packets. A package with only the first five strict samples is ready.
+- [ ] Answer the 203 questions of the private review page: reference B, pale parts, closer shades and silver. The 112 openings have their own page. Nothing is answered beforehand.
 - [ ] Provide a private host and test accounts for the live checks in PRIVATE_STAGING_GUIDE.md.
 - [ ] Supply larger pictures of the references. They would help more than any setting.
 - [x] Allow the run of the ten reserved complex pictures at the frozen commit. Run on 2026-12-25 at `118c265`: at 100 mm 8 of 10 converted, 4 with experimental files. The set is now development. See RESERVED_ARTWORK_RESULTS.md.
@@ -236,7 +237,7 @@ Waiting for the owner:
 Open engineering work:
 
 - [ ] Calibrate fabric amounts and promote a machine profile. Both need sewn samples first.
-- [ ] Build and restart the containers, and test the hard time limit and the memory limit on Linux.
+- [ ] Build and restart the containers, and test the hard time limit and the memory limit on Linux. `infrastructure/private/rehearsal.sh` does this on a host with Docker. It has not run there yet.
 - [ ] Separate shades of one hue in photographs.
 - [x] Let a person mark an area as artwork or as bare cloth, in both Studios. Pale parts with a clear edge are read as artwork, and the design waits for a confirmation when the fixed measure does not see them.
 - [ ] Offer the smallest area in Studio. The engine names it when it refuses a picture with too many shapes.
@@ -267,10 +268,11 @@ Open engineering work:
 - [ ] A person has to look at the openings in `datasets/complex_artwork/opening_review.json`. So far two AI readers did.
 - [x] Draw a missed line, area or opening in the web Studio, extend and join lines, move an outline, choose thread and stitches. Each correction gets new stitches and all checks.
 - [x] Try every offered change before it is offered, so that a changed version can still be sewn.
-- [ ] Finish every complete job of a design with about 1,900 shapes within 180 s. Patchwork as drawn now needs 163 s. Its Production version needs 183 s when the picture is read anew, and 86 s with a kept reading.
-- [ ] Bring peacock in Production from 798 MB below 768 MB without leaving out a check.
-- [ ] Bring the first job of r07 safely below 180 s. See PRODUCTION_DIGITIZING_AND_PRIVATE_BETA_READINESS.md for the measured times.
-- [ ] Warn about the color that Production loses before it is chosen, not only afterwards (r03, r04, r07, r09).
+- [ ] Finish every complete job of a design with about 1,900 shapes within 180 s. Patchwork needs 188 s as drawn. In Production it needs 194 to 199 s when the picture is read anew, and 86 s with a kept reading. Peacock in Production needs 188 to 194 s and 99 s. No single part stands out any more. See FINAL_ENGINEERING_FREEZE_AND_QUALIFICATION.md.
+- [x] Bring peacock in Production from 798 MB below 768 MB without leaving out a check. It needs 636 MB, and the highest use of all 30 designs is 728 MB.
+- [x] Bring the first job of r07 below 180 s. It needs 152 s on a quiet computer.
+- [x] Keep Production from losing visible color (r03, r04, r07, r09). It joins only threads that hardly differ, and any other pair is a question of its own.
+- [x] Freeze the engine at `663afab`. See FINAL_ENGINEERING_FREEZE_AND_QUALIFICATION.md.
 - [x] Read a picture once for all of its versions. A finished reading is kept per workspace, and the median changed version takes 45 s instead of 88 s. The stitches are the same.
 - [x] Say in the size table when a larger design would pass 2,000 shapes. Patchwork from 125 mm and coral from 150 mm are refused.
 - [x] Let a person decide each disputed place as artwork or cloth, in both Studios.
